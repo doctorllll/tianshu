@@ -14,7 +14,7 @@ import { TodayMentionDecorators } from "../editor/today-mention-decorators";
 import { TODAY_INDENT_PX } from "../editor/today-editor-controller";
 import type { TodayNodeView } from "../model/outline";
 import type { TodayPageStore } from "../store/page-store";
-import { TodayMention } from "./MentionChip";
+import { TodayMention, todayMentionGaps } from "./MentionChip";
 
 /**
  * At the window's edge (pinned, sidebar hidden) a top row has no margin left of its fold toggle,
@@ -145,8 +145,9 @@ export const TodayRow = memo(function TodayRow(props: {
         >
           <span
             className={cn(
-              "box-border inline-flex size-3.5 items-center justify-center rounded-sm border-2 border-solid border-muted-foreground/60 text-white hover:border-muted-foreground",
-              done && "border-info bg-info hover:border-info",
+              "box-border inline-flex size-3.5 items-center justify-center rounded-sm border-2 border-solid border-muted-foreground/60 hover:border-muted-foreground",
+              done &&
+                "border-border bg-accent text-muted-foreground hover:border-muted-foreground/60",
             )}
           >
             {done ? <CheckIcon className="size-2.5" strokeWidth={3.5} /> : null}
@@ -212,7 +213,13 @@ function TodayStaticText(props: { node: TodayNodeView }) {
     if (mention.start > cursor) {
       parts.push(<Fragment key={`text-${cursor}`}>{text.slice(cursor, mention.start)}</Fragment>);
     }
-    parts.push(<TodayMention key={`mention-${mention.start}`} mention={mention} />);
+    parts.push(
+      <TodayMention
+        key={`mention-${mention.start}`}
+        mention={mention}
+        gaps={todayMentionGaps(text, mention.start)}
+      />,
+    );
     cursor = mention.start + 1;
   }
   if (cursor < text.length) {

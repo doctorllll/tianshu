@@ -36,7 +36,14 @@ const STATUS_SHAPES: Record<Exclude<ThreadMentionStatus, "waiting">, ReactNode> 
       <path d="M6 2.5 A3.5 3.5 0 0 1 6 9.5 Z" fill="currentColor" />
     </>
   ),
-  unread: <circle cx="6" cy="6" r="3.5" fill="currentColor" />,
+  // A ring like every other state, with a dot inside: a bare dot beside the bullet of a line
+  // that starts with the mention reads as a second bullet.
+  unread: (
+    <>
+      <circle {...RING} />
+      <circle cx="6" cy="6" r="2.25" fill="currentColor" />
+    </>
+  ),
   later: (
     <>
       <circle {...RING} />
@@ -68,8 +75,29 @@ function StatusGlyph(props: { status: ThreadMentionStatus }) {
   );
 }
 
+// The chip spaces itself only from text that touches it: a space or punctuation beside it already
+// separates it, so there its end padding overhangs (negative margin) instead of adding to a word
+// space; text touching the start (CJK has no spaces) gets one word space of room.
 const MENTION_CLASS =
   "inline select-none pe-1 ps-px [box-decoration-break:clone] [-webkit-box-decoration-break:clone]";
+
+export type TodayMentionGaps = { before: boolean; after: boolean };
+export const NO_MENTION_GAPS: TodayMentionGaps = { before: false, after: false };
+
+/** Whether a mention needs its own gap from the character just before or after it. */
+function needsGap(neighbour: string | undefined): boolean {
+  return neighbour !== undefined && !/[\s\p{P}]/u.test(neighbour);
+}
+
+/**
+ * Which sides of the mention at `index` of `text` need their own gap. Static rows and the editor
+ * decide it from the same node text, so a row keeps its metrics when the editor mounts.
+ */
+export function todayMentionGaps(text: string, index: number): TodayMentionGaps {
+  return { before: needsGap(text[index - 1]), after: needsGap(text[index + 1]) };
+}
+
+const gapClass = (gaps: TodayMentionGaps) => cn(gaps.before && "ms-1", !gaps.after && "-me-1");
 
 /**
  * One thread mention: its status icon (a button opening the status menu) and its live title
@@ -77,13 +105,22 @@ const MENTION_CLASS =
  * metrics match; its root carries `data-today-mention`, which caret geometry counts as one
  * character. Pointer presses never reach the row, so they never activate the editor.
  */
-export function TodayMention(props: { mention: { kind: string; id: string }; selected?: boolean }) {
+export function TodayMention(props: {
+  mention: { kind: string; id: string };
+  selected?: boolean;
+  gaps: TodayMentionGaps;
+}) {
   const uiText = useUiText();
-  const { mention, selected = false } = props;
+  const { mention, selected = false, gaps } = props;
   if (mention.kind !== THREAD_MENTION_KIND || !mention.id) {
     return (
       <span
-        className={cn(MENTION_CLASS, "italic text-muted-foreground/60", selected && "bg-info/25")}
+        className={cn(
+          MENTION_CLASS,
+          gapClass(gaps),
+          "italic text-muted-foreground/60",
+          selected && "bg-info/25",
+        )}
         data-today-mention=""
         contentEditable={false}
       >
@@ -91,10 +128,10 @@ export function TodayMention(props: { mention: { kind: string; id: string }; sel
       </span>
     );
   }
-  return <ThreadMention mentionId={mention.id} selected={selected} />;
+  return <ThreadMention mentionId={mention.id} selected={selected} gaps={gaps} />;
 }
 
-function ThreadMention(props: { mentionId: string; selected: boolean }) {
+function ThreadMention(props: { mentionId: string; selected: boolean; gaps: TodayMentionGaps }) {
   const uiText = useUiText();
   const controller = useTodayEditor();
   const display = useThreadMentionDisplay(props.mentionId);
@@ -110,6 +147,7 @@ function ThreadMention(props: { mentionId: string; selected: boolean }) {
       <span
         className={cn(
           MENTION_CLASS,
+          gapClass(props.gaps),
           "italic text-muted-foreground/60",
           props.selected && "bg-info/25",
         )}
@@ -130,13 +168,13 @@ function ThreadMention(props: { mentionId: string; selected: boolean }) {
   }[display.status];
   return (
     <span
-      className={cn(MENTION_CLASS, props.selected && "bg-info/25")}
+      className={cn(MENTION_CLASS, gapClass(props.gaps), props.selected && "bg-info/25")}
       {...rootProps}
       data-today-status={display.status}
     >
       <button
         type="button"
-        className="inline-block min-w-4.5 cursor-pointer rounded-sm border-0 bg-transparent py-0 ps-0 pe-0.75 ms-px me-[1px] align-baseline text-start leading-5 text-inherit outline-none hover:bg-accent focus-visible:outline-2 focus-visible:outline-info"
+        className="inline-block cursor-pointer rounded-sm border-0 bg-transparent py-0 ps-0.5 pe-0.5 ms-0 me-0.5 align-baseline text-start leading-5 text-inherit outline-none hover:bg-accent focus-visible:outline-2 focus-visible:outline-info"
         data-today-mention-status=""
         aria-haspopup="menu"
         aria-label={uiText("Status: {status}. Change status", { status: statusLabel })}
