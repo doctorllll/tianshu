@@ -1,7 +1,13 @@
 import type { OrchestrationLoop } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isActiveLoop, parseVerdict, reviewInstruction, step } from "./loopMachine.ts";
+import {
+  isActiveLoop,
+  parseVerdict,
+  reviewBlockIn,
+  reviewInstruction,
+  step,
+} from "./loopMachine.ts";
 
 const target = { providerInstanceId: "claudeAgent", model: "m", options: [] } as never;
 const AT = "2026-11-30T00:00:00.000Z";
@@ -143,5 +149,13 @@ describe("loop steps", () => {
   it("tells the reviewer when this is the last round", () => {
     expect(reviewInstruction({ round: 3, maxRounds: 3 })).toContain("last round");
     expect(reviewInstruction({ round: 1, maxRounds: 3 })).not.toContain("last round");
+  });
+});
+
+describe("reviewBlockIn", () => {
+  it("finds the review instruction in a wake message and nothing in a plain one", () => {
+    const block = reviewInstruction({ round: 2, maxRounds: 3 });
+    expect(reviewBlockIn(`Delegated task done.\n\n${block}\n\ntrailing`)).toBe(block);
+    expect(reviewBlockIn("Delegated task done.")).toBeUndefined();
   });
 });

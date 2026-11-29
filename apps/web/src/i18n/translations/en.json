@@ -12499,5 +12499,10 @@
   "b200a4277c6411e9": "Orchestration is working",
   "cad0672b011853a2": "Wait for it to finish, or stop it first.",
   "291313b5f5fbc77a": "Could not start orchestration",
-  "9674db214aa4767c": "The review still failed in the last round."
+  "9674db214aa4767c": "The review still failed in the last round.",
+  "671232cca2252df6": "Orchestrate",
+  "ffa7f6ddbab2f48f": "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.",
+  "a4521cadfb03c0ec": "The planner's last run did not finish with a plan. Send your message again.",
+  "d30223cbab715343": "The planner's review run did not finish, so there is no verdict.",
+  "2a1dcf11a42e419e": "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped."
 }

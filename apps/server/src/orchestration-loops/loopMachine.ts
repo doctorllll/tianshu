@@ -126,6 +126,13 @@ export function reviewInstruction(loop: Pick<OrchestrationLoop, "round" | "maxRo
   ].join("\n");
 }
 
+const REVIEW_BLOCK = /<tianshu_loop role="reviewer"[^>]*>[\s\S]*?<\/tianshu_loop>/;
+
+/** The review instruction inside a wake message's command text, if the thread is in a loop. */
+export function reviewBlockIn(text: string): string | undefined {
+  return REVIEW_BLOCK.exec(text)?.[0];
+}
+
 const NOTES = {
   planFailed: "The planner's last run did not finish with a plan. Send your message again.",
   reviewFailed: "The planner's review run did not finish, so there is no verdict.",

@@ -17,6 +17,7 @@ import {
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
+import { reviewBlockIn } from "../orchestration-loops/loopMachine.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
   normalizeThreadPullRequestKey,
@@ -1012,6 +1013,12 @@ function delegatedCompletionWakeDetail(
       return `${label}. Use task_status with taskId ${taskId} to read the result.`;
     })
     .join("\n\n");
+}
+
+// The wake text is rebuilt from the tasks, so a loop's review instruction rides along from the command.
+function withLoopReview(detail: string, commandText: string): string {
+  const review = reviewBlockIn(commandText);
+  return review === undefined ? detail : `${detail}\n\n${review}`;
 }
 
 // Startup recovery settles whatever is still missed after this window.
@@ -7893,7 +7900,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? ""
         : delegatedCompletion === undefined
           ? command.text
-          : delegatedCompletionWakeDetail(delegatedCompletion.taskIds, projection.subagents);
+          : withLoopReview(
+              delegatedCompletionWakeDetail(delegatedCompletion.taskIds, projection.subagents),
+              command.text,
+            );
     const sourcePlanProjection =
       command.sourcePlanRef === undefined
         ? null
