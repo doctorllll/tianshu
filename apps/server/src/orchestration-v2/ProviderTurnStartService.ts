@@ -67,6 +67,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
+import { planModeNote } from "../plans/planMode.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -2052,6 +2053,11 @@ export const layer: Layer.Layer<
                   }).pipe(Effect.as("")),
                 ),
               );
+      // An agent without a plan mode of its own is told to plan, not act, while the thread is in plan mode.
+      const planModeNoteForRun = planModeNote({
+        interactionMode: resolvedRuntimePolicy.interactionMode,
+        driver: session.driver,
+      });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
@@ -2106,6 +2112,7 @@ export const layer: Layer.Layer<
                     ),
                   );
           const planRule = compact || goalCommand || turnInput.resume ? "" : planRuleForRun;
+          const planModeText = compact || goalCommand || turnInput.resume ? "" : planModeNoteForRun;
           const start = compact ? session.compactThread! : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
@@ -2120,6 +2127,7 @@ export const layer: Layer.Layer<
             delivery.context,
             planContext,
             planRule,
+            planModeText,
             sideChatContext,
             restartNote,
           ]
@@ -2214,6 +2222,7 @@ export const layer: Layer.Layer<
       const deliverySession =
         approvedMemoryContext === "" &&
         planRuleForRun === "" &&
+        planModeNoteForRun === "" &&
         effectiveHandoffs.length === 0 &&
         retryHandoff.handoffs.length === 0 &&
         retryHandoff.attachments.length === 0 &&

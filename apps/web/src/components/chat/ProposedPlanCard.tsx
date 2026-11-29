@@ -16,10 +16,9 @@ import {
   buildProposedPlanMarkdownFilename,
   downloadPlanAsTextFile,
   normalizePlanMarkdownForExport,
-  PLAN_IMPLEMENTATION_PROMPT_PREFIX,
 } from "../../proposedPlan";
-import { useComposerDraftStore } from "../../composerDraftStore";
-import { dispatchSnapShotComposerFocus } from "../../lib/desktopSnapShot";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { requestImplementPlan } from "../../planImplement";
 import { useUiText } from "~/i18n/useUiText";
 import ChatMarkdown from "../ChatMarkdown";
 import { EllipsisIcon } from "lucide-react";
@@ -69,15 +68,11 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   const writeProjectFile = useAtomCommand(projectEnvironment.writeFile, {
     reportFailure: false,
   });
-  const setComposerInteractionMode = useComposerDraftStore((store) => store.setInteractionMode);
-  const setComposerPrompt = useComposerDraftStore((store) => store.setPrompt);
-  // Back to the default mode with the plan as the prompt, so the next turn (and its model, with
-  // Claude's opusplan) is the implementation. Sending stays the user's key press, to add notes.
+  // The thread's composer leaves plan mode, returns to the execution model and fills in the prompt;
+  // sending stays the user's key press, to add notes first.
   const handleImplement = () => {
     if (threadRef === undefined) return;
-    setComposerInteractionMode(threadRef, "default");
-    setComposerPrompt(threadRef, `${PLAN_IMPLEMENTATION_PROMPT_PREFIX}${planMarkdown}`);
-    dispatchSnapShotComposerFocus();
+    requestImplementPlan(scopedThreadKey(threadRef), planMarkdown);
   };
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {

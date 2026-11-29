@@ -235,7 +235,14 @@ import {
 } from "./ComposerAttachmentStrip";
 import "./composerV9.css";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { ComposerFooterPrimaryActions, ComposerPlanModeToggle } from "./ComposerFooterControls";
+import {
+  ComposerFooterPrimaryActions,
+  ComposerImplementPlanButton,
+  ComposerPlanModeToggle,
+} from "./ComposerFooterControls";
+import { registerPlanImplementer } from "../../planImplement";
+import { usePlanModeStore } from "../../planModeStore";
+import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -860,6 +867,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftInteractionMode = useComposerDraftStore(
     (store) => store.setInteractionMode,
   );
+  const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
   const removeComposerDraftImage = useComposerDraftStore((store) => store.removeImage);
   const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
@@ -1010,12 +1018,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const planModeAvailable = selectedProviderStatus?.showInteractionModeToggle === true;
-  const handleTogglePlanMode = () =>
-    setComposerDraftInteractionMode(
-      composerDraftTarget,
-      interactionMode === "plan" ? "default" : "plan",
-    );
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
@@ -1037,6 +1039,44 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModelOptionsForDispatch,
   );
   const selectedModelForPicker = selectedModel;
+  // Plan mode is Tianshu's own: Claude and Codex run theirs, any other agent is told to plan, not act.
+  const planModeAvailable = selectedProviderStatus?.showInteractionModeToggle !== false;
+  // Planning and execution keep separate model picks (any agent, any model); switching the mode swaps them.
+  const switchInteractionMode = (next: ProviderInteractionMode) => {
+    if (next === interactionMode) return;
+    const planModePicks = usePlanModeStore.getState();
+    const pick =
+      next === "plan"
+        ? planModePicks.enter(composerDraftTargetKey, selectedModelSelection)
+        : planModePicks.leave(composerDraftTargetKey, selectedModelSelection);
+    if (
+      pick !== null &&
+      providerInstanceEntries.some((entry) => entry.instanceId === pick.instanceId)
+    ) {
+      setComposerDraftModelSelection(composerDraftTarget, pick, {
+        explicit: true,
+        replaceOptions: true,
+      });
+    }
+    setComposerDraftInteractionMode(composerDraftTarget, next);
+  };
+  const handleTogglePlanMode = () =>
+    switchInteractionMode(interactionMode === "plan" ? "default" : "plan");
+  // Leave plan mode, return to the execution model, and put the plan in the prompt for the user to send.
+  const handleImplementPlan = (planMarkdown: string) => {
+    switchInteractionMode("default");
+    setComposerDraftPrompt(
+      composerDraftTarget,
+      `${PLAN_IMPLEMENTATION_PROMPT_PREFIX}${planMarkdown}`,
+    );
+    focusComposer();
+  };
+  const handleImplementPlanStable = useStableCallback(handleImplementPlan);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this composer with the plan card's implement request and unregisters on unmount
+  useEffect(
+    () => registerPlanImplementer(composerDraftTargetKey, handleImplementPlanStable),
+    [composerDraftTargetKey, handleImplementPlanStable],
+  );
   const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
   for (const entry of providerInstanceEntries) {
     modelOptionsByInstance.set(
@@ -4082,6 +4122,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       <ComposerPlanModeToggle
                         active={interactionMode === "plan"}
                         onToggle={handleTogglePlanMode}
+                      />
+                    ) : null}
+                    {planModeAvailable && interactionMode === "plan" ? (
+                      <ComposerImplementPlanButton
+                        threadRef={
+                          typeof composerDraftTarget === "string" ? null : composerDraftTarget
+                        }
+                        onImplement={handleImplementPlan}
                       />
                     ) : null}
                     {speechInput.available ? (

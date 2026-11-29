@@ -1,6 +1,13 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  RuntimeMode,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useUiText } from "~/i18n/useUiText";
+import { latestImplementablePlan } from "../../proposedPlan";
+import { useTimelineVisibleTurnItems } from "../../state/entities";
 import { T, useGT, useMessages } from "gt-react";
 import { ClipboardListIcon, MessageSquareIcon } from "lucide-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
@@ -303,6 +310,30 @@ export const ComposerPlanModeToggle = memo(function ComposerPlanModeToggle(props
       </TooltipTrigger>
       <TooltipPopup side="top">{tooltip}</TooltipPopup>
     </Tooltip>
+  );
+});
+
+/**
+ * Starts the implementation of the thread's latest plan: the proposed plan, or the last reply of an
+ * agent that has no plan mode. It reads the timeline itself, so only this button follows a stream.
+ */
+export const ComposerImplementPlanButton = memo(function ComposerImplementPlanButton(props: {
+  threadRef: ScopedThreadRef | null;
+  size?: "sm" | "xs";
+  onImplement: (planMarkdown: string) => void;
+}) {
+  const uiText = useUiText();
+  const plan = latestImplementablePlan(useTimelineVisibleTurnItems(props.threadRef));
+  if (plan === null) return null;
+  return (
+    <ComposerControl
+      size={props.size ?? "sm"}
+      data-composer-implement-plan=""
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => props.onImplement(plan)}
+    >
+      <span data-composer-control-label>{uiText("Implement")}</span>
+    </ComposerControl>
   );
 });
 

@@ -77,3 +77,32 @@ export function downloadPlanAsTextFile(filename: string, contents: string): void
     URL.revokeObjectURL(url);
   }, 0);
 }
+
+/** The turn items a plan can be read from: only the fields this reads. */
+interface PlanSourceItem {
+  readonly item: {
+    readonly type: string;
+    readonly text?: string;
+    readonly markdown?: string;
+    readonly streaming?: boolean;
+  };
+}
+
+/**
+ * The plan to implement: after the user's last message, the latest proposed plan, else the last
+ * finished assistant message (an agent with no plan mode of its own just answers). Null while the
+ * reply is still streaming or there is none.
+ */
+export function latestImplementablePlan(items: ReadonlyArray<PlanSourceItem>): string | null {
+  const lastUser = items.findLastIndex((entry) => entry.item.type === "user_message");
+  const after = items.slice(lastUser + 1);
+  const plan = after.findLast((entry) => entry.item.type === "proposed_plan");
+  if (plan !== undefined) {
+    const markdown = plan.item.markdown?.trim() ?? "";
+    return markdown === "" || plan.item.streaming === true ? null : markdown;
+  }
+  const reply = after.findLast((entry) => entry.item.type === "assistant_message");
+  if (reply === undefined || reply.item.streaming === true) return null;
+  const text = reply.item.text?.trim() ?? "";
+  return text === "" ? null : text;
+}
