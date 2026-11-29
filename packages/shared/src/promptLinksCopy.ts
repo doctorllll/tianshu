@@ -31,6 +31,8 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MFunctionType):
       return resolve(msg("This link has no prompt."));
     case "unreadable-repository":
       return resolve(msg("This link names a repository T3 Code cannot read."));
+    case "unreadable-workspace":
+      return resolve(msg("This link names a folder T3 Code cannot read."));
   }
 }
 

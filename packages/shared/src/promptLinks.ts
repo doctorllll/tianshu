@@ -22,6 +22,8 @@ export type NewThreadLink =
       readonly kind: "new";
       readonly prompt: LinkedPrompt;
       readonly repository: PromptLinkRepository | null;
+      /** An absolute folder on this computer; the thread opens in the project rooted there. */
+      readonly workspaceRoot?: string | undefined;
       readonly provider: string | null;
       readonly model: string | null;
     }
@@ -107,7 +109,8 @@ export type PromptLinkError =
   | "prompt-only-hidden"
   | "unreadable-pull-request"
   | "missing-prompt"
-  | "unreadable-repository";
+  | "unreadable-repository"
+  | "unreadable-workspace";
 
 function englishPromptLinkError(error: PromptLinkError): string {
   switch (error) {
@@ -121,7 +124,22 @@ function englishPromptLinkError(error: PromptLinkError): string {
       return "This link has no prompt.";
     case "unreadable-repository":
       return "This link names a repository T3 Code cannot read.";
+    case "unreadable-workspace":
+      return "This link names a folder T3 Code cannot read.";
   }
+}
+
+const MAX_WORKSPACE_ROOT_LENGTH = 1_024;
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
+
+/** An absolute path with no `..` step and nothing a reader cannot see; anything else is refused. */
+function parseWorkspaceRoot(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_WORKSPACE_ROOT_LENGTH) return null;
+  if (!ABSOLUTE_PATH.test(trimmed)) return null;
+  if (sanitizeLinkedPrompt(trimmed).text !== trimmed || /[\n\t]/.test(trimmed)) return null;
+  if (trimmed.split(/[\\/]/).includes("..")) return null;
+  return trimmed;
 }
 
 function readPrompt(
@@ -163,12 +181,18 @@ export function parseNewThreadLink(
   if (repo !== null && repository === null) {
     return { ok: false, error: describe("unreadable-repository") };
   }
+  const cwd = params.get("cwd");
+  const workspaceRoot = cwd === null ? null : parseWorkspaceRoot(cwd);
+  if (cwd !== null && workspaceRoot === null) {
+    return { ok: false, error: describe("unreadable-workspace") };
+  }
   return {
     ok: true,
     value: {
       kind: "new",
       prompt: prompt.value,
       repository,
+      ...(workspaceRoot === null ? {} : { workspaceRoot }),
       provider: optionalParam(params, "provider")?.toLowerCase() ?? null,
       model: optionalParam(params, "model"),
     },
@@ -184,7 +208,7 @@ export function parseThreadLinkPrompt(
 
 export function withoutPromptLinkParams(search: string): string {
   const params = new URLSearchParams(search);
-  for (const key of ["prompt", "repo", "pr", "provider", "model"]) params.delete(key);
+  for (const key of ["prompt", "repo", "cwd", "pr", "provider", "model"]) params.delete(key);
   const rest = params.toString();
   return rest ? `?${rest}` : "";
 }
@@ -192,6 +216,7 @@ export function withoutPromptLinkParams(search: string): string {
 export function buildNewThreadLink(input: {
   readonly prompt: string;
   readonly repository?: PromptLinkRepository | null;
+  readonly workspaceRoot?: string | null;
   readonly provider?: string | null;
   readonly model?: string | null;
   readonly origin?: string;
@@ -201,12 +226,15 @@ export function buildNewThreadLink(input: {
   if (input.repository) {
     url.searchParams.set("repo", `${input.repository.owner}/${input.repository.name}`);
   }
+  if (input.workspaceRoot) url.searchParams.set("cwd", input.workspaceRoot);
   if (input.provider) url.searchParams.set("provider", input.provider);
   if (input.provider && input.model) url.searchParams.set("model", input.model);
   return url.toString();
 }
 
-const APP_SCHEME = /^t3code(?:-[a-z]+)?:$/;
+// Tianshu registers its own scheme (`tianshu`, and `tianshu-dev` for dev builds); the upstream
+// `t3code` links keep working so links copied from T3 Code still open here.
+const APP_SCHEME = /^(?:t3code|tianshu)(?:-[a-z]+)?:$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(

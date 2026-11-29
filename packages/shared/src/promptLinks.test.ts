@@ -72,6 +72,43 @@ describe("parseNewThreadLink", () => {
     }
   });
 
+  it("reads the local folder a link starts its thread in", () => {
+    const link = buildNewThreadLink({
+      prompt: "接手待办 t20261129-001\n\n标题：测试",
+      workspaceRoot: "/Users/me/code/some repo",
+    });
+    expect(parseNewThreadLink(new URL(link).search)).toEqual({
+      ok: true,
+      value: {
+        kind: "new",
+        prompt: { text: "接手待办 t20261129-001\n\n标题：测试", hiddenCharacters: 0 },
+        repository: null,
+        workspaceRoot: "/Users/me/code/some repo",
+        provider: null,
+        model: null,
+      },
+    });
+    const windows = parseNewThreadLink("?prompt=x&cwd=C%3A%5CUsers%5Cme%5Crepo");
+    expect(windows.ok && windows.value.kind === "new" && windows.value.workspaceRoot).toBe(
+      "C:\\Users\\me\\repo",
+    );
+    expect(withoutPromptLinkParams("?prompt=x&cwd=/a&panel=diff")).toBe("?panel=diff");
+  });
+
+  it("refuses a folder that is not a plain absolute path", () => {
+    for (const cwd of [
+      "relative/path",
+      "~/code/repo",
+      "/Users/me/../../etc",
+      "/Users/me/a\nb",
+      "/Users/me/a‮b",
+      "",
+      `/${"a".repeat(1_100)}`,
+    ]) {
+      expect(parseNewThreadLink(`?prompt=x&cwd=${encodeURIComponent(cwd)}`).ok, cwd).toBe(false);
+    }
+  });
+
   it("refuses links it cannot open safely", () => {
     expect(parseNewThreadLink("?repo=a/b").ok).toBe(false);
     expect(parseNewThreadLink("?prompt=%E2%80%8B").ok).toBe(false);
@@ -123,6 +160,14 @@ describe("link round trips", () => {
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("t3code://new?prompt=hi")).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("t3code-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    // Tianshu's own scheme, and its dev build's, open the same pages.
+    expect(promptLinkAppPath("tianshu://new?prompt=hi&cwd=%2FUsers%2Fme%2Frepo")).toBe(
+      "/new?prompt=hi&cwd=%2FUsers%2Fme%2Frepo",
+    );
+    expect(promptLinkAppPath("tianshu-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
+    // The packaged window's own origin is no link.
+    expect(promptLinkAppPath("tianshu://app/index.html")).toBeNull();
+    expect(promptLinkAppPath("tianshu://app/welcome")).toBeNull();
     expect(promptLinkAppPath("https://app.t3.codes/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );

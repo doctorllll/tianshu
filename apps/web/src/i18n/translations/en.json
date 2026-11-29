@@ -12476,5 +12476,9 @@
   "abd70526e929ba7a": "Daily notes",
   "731cc7c326be2892": "Daily notes ({shortcut})",
   "0443676f963c6a2c": "beta journal today outline memo diary notes",
-  "15b85998d81673b3": "Outline notes by day, with prompts you plan to send and the threads you are driving. Turning it off only hides it; your notes stay on disk. Stored on this device only."
+  "15b85998d81673b3": "Outline notes by day, with prompts you plan to send and the threads you are driving. Turning it off only hides it; your notes stay on disk. Stored on this device only.",
+  "8a873cbbc6d2c0a2": "This link names a folder Tianshu cannot read.",
+  "a029d42fa558126f": "Add {folder} as a project?",
+  "0dfcfbbc5d2bf308": "This link starts a thread in {path}, which is not a project here yet.",
+  "9b357b595a672c35": "Add and open"
 }

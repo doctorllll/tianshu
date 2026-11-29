@@ -454,6 +454,9 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("t3code://new?prompt=hi"), 1);
       assert.strictEqual(open("t3code://threads/env-1/thread-1"), 1);
       assert.strictEqual(open(pairLink), 1);
+      assert.strictEqual(open("tianshu://new?prompt=hi&cwd=%2FUsers%2Fme%2Frepo"), 1);
+      assert.strictEqual(open("tianshu-dev://threads/env-1/thread-1"), 1);
+      assert.strictEqual(open("tianshu://app/welcome"), 0);
       assert.strictEqual(open("t3code://pair"), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
       assert.strictEqual(open("t3code://somewhere-else"), 0);
@@ -464,6 +467,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "t3code://new?prompt=hi",
         "t3code://threads/env-1/thread-1",
         pairLink,
+        "tianshu://new?prompt=hi&cwd=%2FUsers%2Fme%2Frepo",
+        "tianshu-dev://threads/env-1/thread-1",
       ]);
     }).pipe(
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),

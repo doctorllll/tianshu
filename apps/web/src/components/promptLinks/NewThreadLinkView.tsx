@@ -13,6 +13,10 @@ import {
   resolvePromptLinkModelSelection,
 } from "@t3tools/client-runtime/prompt-links";
 import {
+  findProjectByPath,
+  inferProjectTitleFromPath,
+} from "@t3tools/client-runtime/state/projects";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -32,16 +36,20 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { reportProjectFailure } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
 import { useProjects, useThreadShells, waitForProject } from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentPresentations } from "~/state/presentation";
+import { projectEnvironment } from "~/state/projects";
 import { allReachableShellsLiveAtom, environmentShell } from "~/state/shell";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { usePullRequestHandoffs } from "../pullRequest/usePullRequestActions";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
@@ -58,6 +66,7 @@ type LinkState =
   | { readonly status: "opened" }
   | { readonly status: "failed"; readonly message: string; readonly title?: string }
   | { readonly status: "missing-repository"; readonly repository: PromptLinkRepository }
+  | { readonly status: "missing-workspace"; readonly workspaceRoot: string }
   | {
       readonly status: "pull-request-checkout";
       readonly project: EnvironmentProject;
@@ -118,6 +127,11 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
+  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const updateProject = useOrchestrationCommand(projectEnvironment.update, {
+    label: "project unarchive",
+  });
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const [state, setState] = useState<LinkState>(() =>
     openedLinkKeys.has(locationKey) ? { status: "opened" } : { status: "opening" },
   );
@@ -186,6 +200,58 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       { text, hiddenCharacters: link.prompt?.hiddenCharacters ?? 0 },
       notes,
     );
+  };
+
+  // A folder link names a path on this computer, so only this computer's projects can answer it.
+  const findWorkspaceProject = (workspaceRoot: string) =>
+    findProjectByPath(
+      projects.filter(
+        (project) =>
+          project.isScratch !== true &&
+          project.environmentId === (localEnvironmentId ?? primaryEnvironmentId),
+      ),
+      workspaceRoot,
+    );
+
+  const addWorkspace = async (workspaceRoot: string) => {
+    const environmentId = localEnvironmentId ?? primaryEnvironmentId;
+    if (environmentId === null) {
+      setState({ status: "failed", message: gt("T3 Code could not add the project.") });
+      return;
+    }
+    setState({ status: "opening" });
+    const projectId = newProjectId();
+    const result = await createProject({
+      environmentId,
+      input: {
+        projectId,
+        title: inferProjectTitleFromPath(workspaceRoot),
+        workspaceRoot,
+        createWorkspaceRootIfMissing: false,
+        defaultModelSelection: null,
+      },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        setState({
+          status: "failed",
+          title: gt("T3 Code could not add the project."),
+          message: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+        });
+      } else {
+        setState({ status: "missing-workspace", workspaceRoot });
+      }
+      return;
+    }
+    const project = await waitForProject(scopeProjectRef(environmentId, projectId), 5_000).catch(
+      () => null,
+    );
+    if (project === null) {
+      setState({ status: "failed", message: gt("T3 Code could not add the project.") });
+      return;
+    }
+    await openDraft(project);
   };
 
   const openScratchDraft = async () => {
@@ -317,6 +383,14 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     if (pullRequestThread !== undefined) {
       setState({ status: "opened" });
       setLaunch({ kind: "thread", thread: pullRequestThread });
+    } else if (link.kind === "new" && link.workspaceRoot !== undefined) {
+      const known = findWorkspaceProject(link.workspaceRoot);
+      if (known !== undefined) {
+        setLaunch({ kind: "draft", project: known });
+      } else {
+        setState({ status: "missing-workspace", workspaceRoot: link.workspaceRoot });
+        setLaunch({ kind: "settled" });
+      }
     } else if (repository === null) {
       setLaunch({ kind: "scratch" });
     } else if (project === undefined) {
@@ -347,6 +421,13 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         void openScratchDraft();
         return;
       case "draft":
+        // Opening an archived project's folder again brings the project back.
+        if (next.project.archivedAt != null) {
+          void updateProject({
+            environmentId: next.project.environmentId,
+            input: { projectId: next.project.id, archived: false },
+          }).then((result) => reportProjectFailure(gt("Failed to unarchive project"), result));
+        }
         void openDraft(next.project);
         return;
       case "settled":
@@ -402,6 +483,24 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         </LinkPage>
       );
     }
+    case "missing-workspace":
+      return (
+        <LinkPage
+          title={gt("Add {folder} as a project?", {
+            folder: inferProjectTitleFromPath(state.workspaceRoot),
+          })}
+          description={gt("This link starts a thread in {path}, which is not a project here yet.", {
+            path: state.workspaceRoot,
+          })}
+        >
+          <Button size="sm" onClick={() => void addWorkspace(state.workspaceRoot)}>
+            <T>Add and open</T>
+          </Button>
+          <Button size="sm" variant="outline" onClick={openWithoutProject}>
+            <T>Use without project</T>
+          </Button>
+        </LinkPage>
+      );
     case "pull-request-checkout":
       return link.kind === "pull-request" ? (
         <PullRequestLinkCheckout link={link} project={state.project} />
