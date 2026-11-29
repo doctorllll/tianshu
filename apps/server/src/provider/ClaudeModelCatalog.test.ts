@@ -570,7 +570,7 @@ describe("Claude model catalog", () => {
     const catalog = BUNDLED_CLAUDE_MODEL_CATALOG;
     const aliasesOnly = [
       { value: "opus", displayName: "Opus" },
-      { value: "sonnet[1m]", displayName: "Sonnet", resolvedModel: "auto/kimi-k3.1-pro[1m]" },
+      { value: "sonnet[1m]", displayName: "Sonnet", resolvedModel: "claude-sonnet-5-5" },
       { value: "haiku", displayName: "Haiku" },
       { value: "default", displayName: "Default" },
     ] as unknown as ReadonlyArray<Parameters<typeof claudeReportedGatewayModels>[2]>[number];
@@ -591,5 +591,40 @@ describe("Claude model catalog", () => {
       claudeReportedGatewayModels(catalog, ["ds/deepseek-v4.1-flash"], withGateway),
       false,
     );
+  });
+
+  it("lists a family alias the gateway points at its own model, under that model's id", () => {
+    const catalog = BUNDLED_CLAUDE_MODEL_CATALOG;
+    type Reported = Parameters<typeof claudeReportedGatewayModels>[2];
+    const reported = [
+      { value: "default", displayName: "Default", resolvedModel: "group/example-main[1m]" },
+      { value: "opus", displayName: "Example main", resolvedModel: "group/example-main[1m]" },
+      { value: "sonnet", displayName: "Example fast", resolvedModel: "group/example-fast[1m]" },
+      // Still the first-party model: bare, dated and Bedrock-decorated all stay the catalog's.
+      { value: "haiku", displayName: "Haiku", resolvedModel: "claude-haiku-5-5" },
+      { value: "fable", displayName: "Fable", resolvedModel: "claude-fable-5-2-20260101" },
+      {
+        value: "opus[1m]",
+        displayName: "Opus 1M",
+        resolvedModel: "us.anthropic.claude-opus-5-5-v1:0",
+      },
+      // The same id listed again under its own value is not a second row.
+      { value: "group/example-main[1m]", displayName: "Example main again" },
+    ] as unknown as Reported;
+
+    const models = claudeReportedModels(catalog, [], reported);
+    assert.deepStrictEqual(
+      models.map((model) => [model.slug, model.name]),
+      [
+        ["group/example-main[1m]", "Example main"],
+        ["group/example-fast[1m]", "Example fast"],
+      ],
+    );
+    // Where an alias points is settings, not the gateway's own list, so it is no proof of one.
+    assert.strictEqual(
+      claudeReportedGatewayModels(catalog, [], reported?.slice(0, 6) as unknown as Reported),
+      false,
+    );
+    assert.strictEqual(claudeReportedGatewayModels(catalog, [], reported), true);
   });
 });

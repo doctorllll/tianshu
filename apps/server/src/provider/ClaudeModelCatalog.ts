@@ -175,14 +175,25 @@ function stripClaudeContextWindowSuffix(value: string): string {
   return value.replace(/\[[^\]]*\]$/, "").trim();
 }
 
+function isClaudeFamilyAlias(value: string): boolean {
+  return CLAUDE_CODE_FAMILY_ALIASES.has(stripClaudeContextWindowSuffix(value).toLowerCase());
+}
+
 /** Whether the CLI itself named a model the catalog does not hold, which only a gateway it can
- * reach adds: its own aliases (`opus`, `sonnet`, `haiku`) are reported even with none reachable. */
+ * reach adds: its own aliases (`opus`, `sonnet`, `haiku`) are reported even with none reachable,
+ * and where they point comes from settings, not from the gateway's model list. */
 export function claudeReportedGatewayModels(
   catalog: ClaudeModelCatalog,
   customModels: ReadonlyArray<CustomModelSetting>,
   reported: ReadonlyArray<ClaudeModelInfo> | undefined,
 ): boolean {
-  return claudeReportedModels(catalog, customModels, reported).length > 0;
+  return (
+    claudeReportedModels(
+      catalog,
+      customModels,
+      reported?.filter((info) => !isClaudeFamilyAlias(info.value)),
+    ).length > 0
+  );
 }
 
 export function claudeReportedModels(
@@ -199,9 +210,18 @@ export function claudeReportedModels(
   );
   const models: Array<ServerProviderModel> = [];
   for (const info of reported) {
-    const slug = info.value.trim();
+    let slug = info.value.trim();
     // `default` is Claude Code's pointer at its own default model, not a model.
     if (!slug || slug === "default") continue;
+    // An alias pointed outside the catalog (a gateway's routing group) is that model's only row, and
+    // sent as `opus` it would run the catalog's first-party model, so list it under the id it resolves
+    // to. One that still resolves to a first-party model, even dated or decorated, is the catalog's.
+    const resolved = info.resolvedModel?.trim() ?? "";
+    if (isClaudeFamilyAlias(slug) && resolved) {
+      const bare = stripClaudeContextWindowSuffix(resolved).toLowerCase();
+      const firstParty = stripClaudeBackendDecoration(bare).replace(/-\d{8}$/, "");
+      if (bare && !known.has(bare) && !known.has(firstParty)) slug = resolved;
+    }
     const ids = [slug, info.resolvedModel ?? ""]
       .map((id) => stripClaudeContextWindowSuffix(id).toLowerCase())
       .filter((id) => id.length > 0);
