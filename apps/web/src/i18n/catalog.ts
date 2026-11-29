@@ -9861,4 +9861,32 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Unsupported reference": "不支持的引用",
   Untitled: "未命名",
   "Write something…": "写点什么…",
+  Orchestrate: "编排",
+  Orchestration: "编排模式",
+  "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.":
+    "一个 agent 做计划，另一个执行，规划方验收结果、不通过就打回，直到通过。",
+  Planner: "规划方",
+  Executor: "执行方",
+  "Review rounds at most": "最多验收几轮",
+  "Let me confirm the plan before it runs": "计划出来后先让我确认再执行",
+  "Turn off orchestration": "关闭编排",
+  "Use orchestration": "启用编排",
+  Planning: "规划中",
+  "The plan is ready": "计划已就绪",
+  "Round {round} of {max}: executing": "第 {round}/{max} 轮：执行中",
+  "Round {round} of {max}: reviewing": "第 {round}/{max} 轮：验收中",
+  "Not passed after the last round": "最后一轮仍未通过",
+  "Stopped by an error": "因出错而停止",
+  "Keep editing the plan": "继续补充 / 修改计划",
+  "Another round": "再来一轮",
+  "Orchestration is working": "编排进行中",
+  "Wait for it to finish, or stop it first.": "等它完成，或先停止。",
+  "Could not start orchestration": "无法启动编排",
+  "The planner's last run did not finish with a plan. Send your message again.":
+    "规划方上一轮没有给出计划，请重新发送。",
+  "The planner's review run did not finish, so there is no verdict.":
+    "规划方的验收没有完成，没有结论。",
+  "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped.":
+    "验收没有以 VERDICT: PASS 或 VERDICT: FAIL 开头，编排已停止。",
+  "The review still failed in the last round.": "最后一轮验收仍未通过。",
 };

@@ -35,6 +35,7 @@ import type {
   ChatFileAttachment,
   EnvironmentId,
   ModelSelection,
+  OrchestrationLoopTarget,
   ProjectId,
   PreviewAnnotationPayload,
   ProviderInteractionMode,
@@ -225,6 +226,15 @@ import {
 } from "./ComposerCommandMenu";
 import { ComposerAttachButton } from "./ComposerAttachButton";
 import { SubSessionButton } from "./SubSessionButton";
+import {
+  ComposerOrchestrationToggle,
+  isLoopActive,
+  OrchestrationDialog,
+  OrchestrationLoopBar,
+  toModelSelection,
+  useLoopConfirm,
+  useThreadOrchestrationLoop,
+} from "./OrchestrationControls";
 import { SubSessionProposalCards } from "./SubSessionProposalCards";
 import {
   ComposerAttachmentFileList,
@@ -1062,8 +1072,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const handleTogglePlanMode = () =>
     switchInteractionMode(interactionMode === "plan" ? "default" : "plan");
+  // A loop on this thread plans and then runs on its own: its Start takes the place of Implement.
+  const orchestrationLoop = useThreadOrchestrationLoop(environmentId, activeThreadId ?? null);
+  const confirmOrchestrationLoop = useLoopConfirm(environmentId, activeThreadId ?? null);
+  const orchestrationActive = isLoopActive(orchestrationLoop);
+  const handleOrchestrationEnabled = (planner: OrchestrationLoopTarget) => {
+    const pick = toModelSelection(planner);
+    if (providerInstanceEntries.some((entry) => entry.instanceId === pick.instanceId)) {
+      setComposerDraftModelSelection(composerDraftTarget, pick, {
+        explicit: true,
+        replaceOptions: true,
+      });
+    }
+    setComposerDraftInteractionMode(composerDraftTarget, "plan");
+  };
+  const handleOrchestrationDisabled = () =>
+    setComposerDraftInteractionMode(composerDraftTarget, "default");
   // Leave plan mode, return to the execution model, and put the plan in the prompt for the user to send.
   const handleImplementPlan = (planMarkdown: string) => {
+    if (orchestrationActive) {
+      if (orchestrationLoop?.status === "plan_ready") void confirmOrchestrationLoop();
+      return;
+    }
     switchInteractionMode("default");
     setComposerDraftPrompt(
       composerDraftTarget,
@@ -3682,6 +3712,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           providers={providerStatuses}
         />
       ) : null}
+      {activeThreadId ? (
+        <OrchestrationLoopBar
+          environmentId={environmentId}
+          threadId={activeThreadId}
+          composerKey={composerDraftTargetKey}
+          providers={providerStatuses}
+          onKeepEditing={focusComposer}
+        />
+      ) : null}
+      <OrchestrationDialog
+        composerKey={composerDraftTargetKey}
+        providers={providerStatuses}
+        onEnabled={handleOrchestrationEnabled}
+        onDisabled={handleOrchestrationDisabled}
+      />
       <DraftPersistenceNotice />
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
@@ -4124,7 +4169,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         onToggle={handleTogglePlanMode}
                       />
                     ) : null}
-                    {planModeAvailable && interactionMode === "plan" ? (
+                    {planModeAvailable ? (
+                      <ComposerOrchestrationToggle composerKey={composerDraftTargetKey} />
+                    ) : null}
+                    {planModeAvailable && interactionMode === "plan" && !orchestrationActive ? (
                       <ComposerImplementPlanButton
                         threadRef={
                           typeof composerDraftTarget === "string" ? null : composerDraftTarget

@@ -3,6 +3,7 @@ import {
   type RunId,
   isProviderAvailable,
   MessageId,
+  type OrchestrationLoop,
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -127,6 +128,8 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import { subSessionPromptApproves } from "@t3tools/shared/subSessionPrompt";
 import * as SubSessionProposals from "./SubSessionProposals.ts";
+import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
+import type { LoopAction } from "../orchestration-loops/loopMachine.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { withParentPlan } from "../plans/planHandoff.ts";
 import {
@@ -1346,6 +1349,10 @@ const make = Effect.gen(function* () {
   );
   // Optional, so servers and tests built without plans delegate as before.
   const threadPlans = Option.getOrUndefined(yield* Effect.serviceOption(ThreadPlans.ThreadPlans));
+  // Absent in tests that build this service alone: no loop runs there.
+  const orchestrationLoops = Option.getOrUndefined(
+    yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
+  );
 
   /** The sub-session's first message: its task, then the parent's plan to align with. */
   const delegatedTaskText = (parentThreadId: ThreadId, task: string) =>
@@ -2698,6 +2705,141 @@ const make = Effect.gen(function* () {
     }
     return task;
   });
+
+  /**
+   * Carries out what a plan → execute → review loop asks of the threads: start its executor as
+   * a delegated task of the planner thread (the user already confirmed the plan, so no card),
+   * send a failed review's findings back to that same task's thread, or stop it all.
+   */
+  const runLoopAction = Effect.fn("OrchestratorMcpService.runLoopAction")(
+    function* (loop: OrchestrationLoop, action: LoopAction) {
+      const orchestrationError = (message: string, error: unknown) =>
+        failure(
+          "orchestration_error",
+          `${message}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+        );
+      if (action.type === "stop_runs") {
+        yield* threadManagement
+          .dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`server:loop:${loop.id}:stop`),
+            threadId: loop.threadId,
+            reason: "The user stopped the loop.",
+          })
+          .pipe(Effect.mapError((error) => orchestrationError("Unable to stop the loop", error)));
+        return {};
+      }
+      const parent = yield* loadCallerRecords(loop.threadId, ["runs"]);
+      if (action.type === "send_feedback") {
+        if (loop.childThreadId === null) {
+          return yield* failure("task_not_found", "The loop has no executor to send findings to.");
+        }
+        const result = yield* threadManagement
+          .sendToThread({
+            projectId: parent.thread.projectId,
+            commandId: CommandId.make(`server:loop:${loop.id}:round:${loop.round}:feedback`),
+            threadId: loop.childThreadId,
+            senderThreadId: loop.threadId,
+            messageId: MessageId.make(`message:loop:${loop.id}:round:${loop.round}:feedback`),
+            text: action.text,
+            attachments: [],
+            // Queued, never steered: the executor's last round has already finished.
+            mode: "queue",
+            // Only an MCP-style message from the parent opens a follow-up task that wakes it again.
+            createdBy: "agent",
+            creationSource: "mcp",
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              orchestrationError("Unable to send the findings to the executor", error),
+            ),
+          );
+        return result.run.delegatedTaskId === undefined
+          ? {}
+          : { taskId: result.run.delegatedTaskId };
+      }
+      // The executor may not be broader than its parent, which was planning: back to default.
+      yield* threadManagement
+        .dispatch({
+          type: "thread.interaction-mode.set",
+          commandId: CommandId.make(`server:loop:${loop.id}:mode`),
+          threadId: loop.threadId,
+          interactionMode: "default",
+        })
+        .pipe(Effect.mapError((error) => orchestrationError("Unable to leave plan mode", error)));
+      const planner = yield* loadCallerRecords(loop.threadId, ["runs"]);
+      const parentRun =
+        ThreadManagementService.latestActiveRun(planner) ?? (yield* latestRunOf(loop.threadId));
+      if (parentRun === undefined || parentRun.rootNodeId === null) {
+        return yield* failure(
+          "parent_not_active",
+          "The planner thread has no run to start the executor from.",
+        );
+      }
+      const target = yield* resolveTargetRechecking({
+        parent: planner,
+        target: {
+          providerInstanceId: loop.executor.providerInstanceId,
+          model: loop.executor.model,
+          options: loop.executor.options,
+        },
+        providers: yield* loadProviders,
+        cwd: yield* parentWorkspaceCwd(planner),
+        skipProjectEnablementFilter: false,
+      });
+      const runtimeMode = yield* resolveRuntimeMode(planner.thread.runtimeMode, undefined, target);
+      const interactionMode = yield* resolveInteractionMode(
+        planner.thread.interactionMode,
+        "default",
+      );
+      const task = yield* delegatedTaskText(loop.threadId, action.task);
+      const result = yield* threadManagement
+        .dispatch({
+          type: "delegated_task.request",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make(`server:loop:${loop.id}:executor`),
+          parentThreadId: loop.threadId,
+          parentRunId: parentRun.id,
+          parentNodeId: parentRun.rootNodeId,
+          task,
+          title: "Plan executor",
+          modelSelection: target.modelSelection,
+          runtimeMode,
+          interactionMode,
+          completionWake: "always",
+          userConfirmed: true,
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "ThreadManagementProviderInstanceDisabledError"
+              ? threadManagementFailure(error)
+              : orchestrationError("Unable to start the executor", error),
+          ),
+        );
+      const taskEvent = result.storedEvents.find(
+        (stored) =>
+          stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",
+      );
+      if (
+        taskEvent?.event.type !== "subagent.updated" ||
+        taskEvent.event.payload.childThreadId === null
+      ) {
+        return yield* failure(
+          "orchestration_error",
+          "The executor's delegated task did not produce a sub-session.",
+        );
+      }
+      return {
+        childThreadId: taskEvent.event.payload.childThreadId,
+        taskId: taskEvent.event.payload.id,
+      };
+    },
+    Effect.mapError((error) => ({ message: error.message })),
+  );
+  if (orchestrationLoops !== undefined) {
+    yield* orchestrationLoops.setRunner(runLoopAction);
+  }
 
   // Requests that waited through a restart start here too, once this service is up.
   if (subSessionProposals !== undefined) {

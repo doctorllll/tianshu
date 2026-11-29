@@ -52,6 +52,7 @@ import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
+import { useOrchestrationBeforeSend } from "./chat/OrchestrationControls";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -266,6 +267,7 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
@@ -3073,6 +3075,11 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const orchestrationBeforeSend = useOrchestrationBeforeSend({
+    environmentId,
+    threadId: activeThread?.id ?? null,
+    composerKey: composerTargetKey(composerDraftTarget),
+  });
   const { onSend, sendFeedback, captureDetachedSend } = useComposerSend({
     environmentId,
     routeThreadKey,
@@ -3092,6 +3099,7 @@ export default function ChatView(props: ChatViewProps) {
     phase,
     runtimeMode,
     interactionMode,
+    beforeSend: orchestrationBeforeSend,
     sendEnvMode,
     worktreeRepositories,
     startFromOrigin,

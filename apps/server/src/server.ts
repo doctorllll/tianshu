@@ -111,6 +111,8 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DailyNotes from "./dailyNotes/DailyNotes.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
+import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLoopReactor.ts";
+import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "./plans/ThreadPlans.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -652,6 +654,8 @@ const layerThreadPlans = ThreadPlans.layer.pipe(Layer.provide(ProjectionStoreV2.
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   // A switched or forked thread's first turn brings the plan of the work it takes over.
   Layer.provide(layerThreadPlans),
+  // The planner woken by its executor is told to review; one instance, shared with /mcp.
+  Layer.provide(OrchestrationLoops.layer),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
@@ -774,6 +778,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* service.start();
     }),
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const service = yield* OrchestrationLoopReactor.OrchestrationLoopReactor;
+      yield* service.start();
+    }),
+  ).pipe(
+    Layer.provide(OrchestrationLoopReactor.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(OrchestrationLoops.layer),
+  ),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -945,7 +959,8 @@ const layerMakeRoutes = Layer.mergeAll(
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Sub-sessions agents ask for: held from /mcp until the user answers over WebSocket.
-  Layer.provide(SubSessionProposals.layer),
+  // Plan → execute → review loops share this layer: /mcp, the reactor and WebSocket use one.
+  Layer.provide(Layer.mergeAll(SubSessionProposals.layer, OrchestrationLoops.layer)),
   // Each thread's plan: shown in the side panel, read and written by agents over /mcp.
   Layer.provide(layerThreadPlans),
   // One page of notes per day, saved as snapshots under the state directory.

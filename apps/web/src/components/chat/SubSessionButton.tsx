@@ -83,7 +83,7 @@ export function SubSessionButton({
 }
 
 /** The model's reasoning select, the one choice a sub-session form offers besides the model. */
-function subSessionEffortControl(
+export function subSessionEffortControl(
   provider: ServerProvider | undefined,
   model: string | null,
 ): Extract<ProviderOptionDescriptor, { type: "select" }> | undefined {
@@ -91,7 +91,7 @@ function subSessionEffortControl(
   return entry?.capabilities?.optionDescriptors?.find(isReasoningSelect);
 }
 
-function defaultEffort(
+export function defaultEffort(
   control: Extract<ProviderOptionDescriptor, { type: "select" }> | undefined,
 ): string | null {
   if (control === undefined) return null;

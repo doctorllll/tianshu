@@ -1,0 +1,147 @@
+import type { OrchestrationLoop } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { isActiveLoop, parseVerdict, reviewInstruction, step } from "./loopMachine.ts";
+
+const target = { providerInstanceId: "claudeAgent", model: "m", options: [] } as never;
+const AT = "2026-11-30T00:00:00.000Z";
+
+const loop = (patch: Partial<OrchestrationLoop> = {}): OrchestrationLoop => ({
+  id: "loop-1",
+  threadId: "thread-1" as never,
+  planner: target,
+  executor: target,
+  maxRounds: 3,
+  confirmPlan: true,
+  status: "planning",
+  round: 0,
+  plan: null,
+  childThreadId: null,
+  taskId: null,
+  verdicts: [],
+  note: null,
+  createdAt: AT,
+  updatedAt: AT,
+  ...patch,
+});
+
+describe("parseVerdict", () => {
+  it("reads the verdict line and keeps what follows", () => {
+    expect(parseVerdict("VERDICT: PASS\nAll done.\nTested.")).toEqual({
+      verdict: "pass",
+      body: "All done.\nTested.",
+    });
+    expect(parseVerdict("verdict: fail — no tests\n- add a test")).toEqual({
+      verdict: "fail",
+      body: "no tests\n- add a test",
+    });
+  });
+
+  it("tolerates markdown around the line and a code fence above it", () => {
+    expect(parseVerdict("**VERDICT: FAIL**\nfix x").verdict).toBe("fail");
+    expect(parseVerdict("```\nVERDICT: PASS\n```").verdict).toBe("pass");
+    expect(parseVerdict("\n\n**VERDICT:** PASS\nok").verdict).toBe("pass");
+  });
+
+  it("does not guess when the line is missing or too deep", () => {
+    expect(parseVerdict("Looks good to me").verdict).toBe("missing");
+    expect(parseVerdict("a\nb\nc\nd\ne\nf\nVERDICT: PASS").verdict).toBe("missing");
+    expect(parseVerdict("the VERDICT: PASS is later in a sentence").verdict).toBe("missing");
+  });
+});
+
+describe("loop steps", () => {
+  it("holds a finished plan for the user and lets them revise it", () => {
+    const ready = step(loop(), { type: "plan_settled", ok: true, plan: "Plan A", at: AT });
+    expect(ready.loop.status).toBe("plan_ready");
+    expect(ready.loop.plan).toBe("Plan A");
+    expect(ready.actions).toEqual([]);
+    const revised = step(ready.loop, { type: "plan_settled", ok: true, plan: "Plan B", at: AT });
+    expect(revised.loop.status).toBe("plan_ready");
+    expect(revised.loop.plan).toBe("Plan B");
+  });
+
+  it("starts the executor only after the user confirms", () => {
+    const ready = loop({ status: "plan_ready", plan: "Plan A" });
+    const started = step(ready, { type: "confirm", at: AT });
+    expect(started.loop).toMatchObject({ status: "executing", round: 1 });
+    expect(started.actions).toHaveLength(1);
+    expect(started.actions[0]).toMatchObject({ type: "start_executor" });
+    expect(step(loop(), { type: "confirm", at: AT }).actions).toEqual([]);
+  });
+
+  it("starts at once when the plan needs no confirmation", () => {
+    const result = step(loop({ confirmPlan: false }), {
+      type: "plan_settled",
+      ok: true,
+      plan: "Plan A",
+      at: AT,
+    });
+    expect(result.loop.status).toBe("executing");
+    expect(result.actions[0]).toMatchObject({ type: "start_executor" });
+  });
+
+  it("stays in planning when the planner run failed or wrote nothing", () => {
+    const failed = step(loop(), { type: "plan_settled", ok: false, plan: null, at: AT });
+    expect(failed.loop.status).toBe("planning");
+    expect(failed.loop.note).not.toBeNull();
+    const empty = step(loop(), { type: "plan_settled", ok: true, plan: "  ", at: AT });
+    expect(empty.loop.status).toBe("planning");
+  });
+
+  it("sends a failed review back to the same executor until the rounds run out", () => {
+    let current = loop({ status: "executing", round: 1, maxRounds: 2 });
+    current = step(current, { type: "executor_settled", at: AT }).loop;
+    expect(current.status).toBe("reviewing");
+    const back = step(current, {
+      type: "review_settled",
+      ok: true,
+      text: "VERDICT: FAIL\nfix a",
+      at: AT,
+    });
+    expect(back.loop).toMatchObject({ status: "executing", round: 2 });
+    expect(back.actions[0]).toMatchObject({ type: "send_feedback" });
+    expect((back.actions[0] as { text: string }).text).toContain("fix a");
+    const again = step(step(back.loop, { type: "executor_settled", at: AT }).loop, {
+      type: "review_settled",
+      ok: true,
+      text: "VERDICT: FAIL\nstill wrong",
+      at: AT,
+    });
+    expect(again.loop.status).toBe("exhausted");
+    expect(again.loop.verdicts.map((entry) => entry.verdict)).toEqual(["fail", "fail"]);
+    expect(again.actions).toEqual([]);
+  });
+
+  it("ends on PASS, and on a review without a verdict or a failed review run", () => {
+    const reviewing = loop({ status: "reviewing", round: 1 });
+    expect(
+      step(reviewing, { type: "review_settled", ok: true, text: "VERDICT: PASS\nok", at: AT }).loop
+        .status,
+    ).toBe("passed");
+    expect(
+      step(reviewing, { type: "review_settled", ok: true, text: "fine I guess", at: AT }).loop
+        .status,
+    ).toBe("failed");
+    expect(
+      step(reviewing, { type: "review_settled", ok: false, text: "", at: AT }).loop.status,
+    ).toBe("failed");
+  });
+
+  it("stops from any active state and ignores events once it ended", () => {
+    for (const status of ["planning", "plan_ready", "executing", "reviewing"] as const) {
+      const stopped = step(loop({ status }), { type: "stop", at: AT });
+      expect(stopped.loop.status).toBe("stopped");
+      expect(stopped.actions).toEqual([{ type: "stop_runs" }]);
+    }
+    const done = loop({ status: "passed" });
+    expect(isActiveLoop(done)).toBe(false);
+    expect(step(done, { type: "stop", at: AT }).loop).toBe(done);
+    expect(step(done, { type: "confirm", at: AT }).actions).toEqual([]);
+  });
+
+  it("tells the reviewer when this is the last round", () => {
+    expect(reviewInstruction({ round: 3, maxRounds: 3 })).toContain("last round");
+    expect(reviewInstruction({ round: 1, maxRounds: 3 })).not.toContain("last round");
+  });
+});

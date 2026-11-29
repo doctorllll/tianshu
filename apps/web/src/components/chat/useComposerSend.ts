@@ -219,6 +219,8 @@ interface ComposerSendInput {
   readonly runtimeMode: RuntimeMode;
   /** Plan mode is Claude's plan permission mode: it ends in a proposed plan, no edits. */
   readonly interactionMode: ProviderInteractionMode;
+  /** Runs once the send is accepted, before it starts; resolving false holds the message back. */
+  readonly beforeSend?: (() => Promise<boolean>) | undefined;
   readonly sendEnvMode: DraftThreadEnvMode;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
@@ -323,6 +325,7 @@ export function useComposerSend(input: ComposerSendInput) {
     phase,
     runtimeMode,
     interactionMode,
+    beforeSend,
     sendEnvMode,
     worktreeRepositories,
     startFromOrigin,
@@ -1094,6 +1097,10 @@ export function useComposerSend(input: ComposerSendInput) {
     };
     sendInFlightRef.current = true;
     const sendGeneration = ++composerSendGenerationRef.current;
+    if (beforeSend !== undefined && !(await beforeSend())) {
+      sendInFlightRef.current = false;
+      return;
+    }
     const attachmentCapabilitiesBeforeUpload = readLiveAttachmentCapabilities();
     if (attachmentCapabilitiesBeforeUpload.fileBlockReason !== null) {
       sendInFlightRef.current = false;

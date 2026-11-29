@@ -12,6 +12,14 @@ import {
 } from "./storageManagement.ts";
 import { DiskSpaceInput, DiskSpaceReport } from "./diskSpace.ts";
 import {
+  OrchestrationLoopAckResult,
+  OrchestrationLoopError,
+  OrchestrationLoopList,
+  OrchestrationLoopThreadInput,
+  StartOrchestrationLoopInput,
+  StartOrchestrationLoopResult,
+} from "./orchestrationLoop.ts";
+import {
   RespondSubSessionProposalInput,
   RespondSubSessionProposalResult,
   SubSessionProposalError,
@@ -757,6 +765,10 @@ export const WS_METHODS = {
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   subscribeSubSessionProposals: "subscribeSubSessionProposals",
   respondSubSessionProposal: "subSessionProposal.respond",
+  subscribeOrchestrationLoops: "subscribeOrchestrationLoops",
+  startOrchestrationLoop: "orchestrationLoop.start",
+  confirmOrchestrationLoop: "orchestrationLoop.confirm",
+  stopOrchestrationLoop: "orchestrationLoop.stop",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2109,6 +2121,31 @@ const WsRespondSubSessionProposalRpc = Rpc.make(WS_METHODS.respondSubSessionProp
   error: Schema.Union([SubSessionProposalError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeOrchestrationLoopsRpc = Rpc.make(WS_METHODS.subscribeOrchestrationLoops, {
+  payload: Schema.Struct({}),
+  success: OrchestrationLoopList,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsStartOrchestrationLoopRpc = Rpc.make(WS_METHODS.startOrchestrationLoop, {
+  payload: StartOrchestrationLoopInput,
+  success: StartOrchestrationLoopResult,
+  error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
+});
+
+const WsConfirmOrchestrationLoopRpc = Rpc.make(WS_METHODS.confirmOrchestrationLoop, {
+  payload: OrchestrationLoopThreadInput,
+  success: OrchestrationLoopAckResult,
+  error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
+});
+
+const WsStopOrchestrationLoopRpc = Rpc.make(WS_METHODS.stopOrchestrationLoop, {
+  payload: OrchestrationLoopThreadInput,
+  success: OrchestrationLoopAckResult,
+  error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2725,6 +2762,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDiscoveredLocalServersRpc,
   WsSubscribeSubSessionProposalsRpc,
   WsRespondSubSessionProposalRpc,
+  WsSubscribeOrchestrationLoopsRpc,
+  WsStartOrchestrationLoopRpc,
+  WsConfirmOrchestrationLoopRpc,
+  WsStopOrchestrationLoopRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,
