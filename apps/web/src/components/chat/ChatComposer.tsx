@@ -37,6 +37,7 @@ import type {
   ModelSelection,
   ProjectId,
   PreviewAnnotationPayload,
+  ProviderInteractionMode,
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResolvedKeybindingsConfig,
@@ -234,7 +235,7 @@ import {
 } from "./ComposerAttachmentStrip";
 import "./composerV9.css";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerFooterPrimaryActions, ComposerPlanModeToggle } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -432,6 +433,8 @@ export interface ChatComposerProps {
   respondingRequestIds: RuntimeRequestId[];
 
   runtimeMode: RuntimeMode;
+  /** Plan or default; the draft's toggle wins over what the thread last ran in. */
+  interactionMode: ProviderInteractionMode;
   defaultRuntimeMode?: RuntimeMode;
 
   lockedProvider: ProviderDriverKind | null;
@@ -573,6 +576,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingIsResponding: incomingPendingIsResponding,
     respondingRequestIds,
     runtimeMode,
+    interactionMode,
     lockedProvider,
     providerStatuses,
     providerCatalogKnown,
@@ -853,6 +857,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           : null
       : null);
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
+  const setComposerDraftInteractionMode = useComposerDraftStore(
+    (store) => store.setInteractionMode,
+  );
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
   const removeComposerDraftImage = useComposerDraftStore((store) => store.removeImage);
   const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
@@ -1003,6 +1010,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const planModeAvailable = selectedProviderStatus?.showInteractionModeToggle === true;
+  const handleTogglePlanMode = () =>
+    setComposerDraftInteractionMode(
+      composerDraftTarget,
+      interactionMode === "plan" ? "default" : "plan",
+    );
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
@@ -4065,6 +4078,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
+                    {planModeAvailable ? (
+                      <ComposerPlanModeToggle
+                        active={interactionMode === "plan"}
+                        onToggle={handleTogglePlanMode}
+                      />
+                    ) : null}
                     {speechInput.available ? (
                       <>
                         <ComposerSpeechRecordingPill

@@ -1,6 +1,8 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { useUiText } from "~/i18n/useUiText";
 import { T, useGT, useMessages } from "gt-react";
+import { ClipboardListIcon, MessageSquareIcon } from "lucide-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
@@ -261,6 +263,46 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         {props.children}
       </ComposerPrimaryActions>
     </>
+  );
+});
+
+/**
+ * Chat / Plan switch. Plan is Claude's plan permission mode: the turn reads and thinks, ends in a
+ * proposed plan, and edits nothing. The thread keeps the mode until it is switched back.
+ */
+export const ComposerPlanModeToggle = memo(function ComposerPlanModeToggle(props: {
+  active: boolean;
+  size?: "sm" | "xs";
+  onToggle: () => void;
+}) {
+  const uiText = useUiText();
+  const size = props.size ?? "sm";
+  const tooltip = props.active
+    ? uiText("Plan mode - click to return to normal build mode")
+    : uiText("Default mode - click to enter plan mode");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ComposerControl
+            size={size}
+            aria-pressed={props.active}
+            aria-label={tooltip}
+            data-composer-plan-mode={props.active ? "plan" : "default"}
+            // Keep the caret and selection in the prompt while the toggle is pressed.
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={props.onToggle}
+          />
+        }
+      >
+        <ComposerControlIcon
+          icon={props.active ? ClipboardListIcon : MessageSquareIcon}
+          size={size}
+        />
+        <span data-composer-control-label>{props.active ? uiText("Plan") : uiText("Chat")}</span>
+      </TooltipTrigger>
+      <TooltipPopup side="top">{tooltip}</TooltipPopup>
+    </Tooltip>
   );
 });
 

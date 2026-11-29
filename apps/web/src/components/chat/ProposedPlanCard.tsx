@@ -16,7 +16,11 @@ import {
   buildProposedPlanMarkdownFilename,
   downloadPlanAsTextFile,
   normalizePlanMarkdownForExport,
+  PLAN_IMPLEMENTATION_PROMPT_PREFIX,
 } from "../../proposedPlan";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { dispatchSnapShotComposerFocus } from "../../lib/desktopSnapShot";
+import { useUiText } from "~/i18n/useUiText";
 import ChatMarkdown from "../ChatMarkdown";
 import { EllipsisIcon } from "lucide-react";
 import { Button } from "../ui/button";
@@ -55,6 +59,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   findActive?: boolean;
 }) {
   const gt = useGT();
+  const uiText = useUiText();
   const messages = useMessages();
   const [expanded, setExpanded] = useState(false);
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -64,6 +69,16 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   const writeProjectFile = useAtomCommand(projectEnvironment.writeFile, {
     reportFailure: false,
   });
+  const setComposerInteractionMode = useComposerDraftStore((store) => store.setInteractionMode);
+  const setComposerPrompt = useComposerDraftStore((store) => store.setPrompt);
+  // Back to the default mode with the plan as the prompt, so the next turn (and its model, with
+  // Claude's opusplan) is the implementation. Sending stays the user's key press, to add notes.
+  const handleImplement = () => {
+    if (threadRef === undefined) return;
+    setComposerInteractionMode(threadRef, "default");
+    setComposerPrompt(threadRef, `${PLAN_IMPLEMENTATION_PROMPT_PREFIX}${planMarkdown}`);
+    dispatchSnapShotComposerFocus();
+  };
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
       target: "plan",
@@ -176,27 +191,32 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             {title}
           </h3>
         </div>
-        <Menu>
-          <MenuTrigger
-            render={<Button aria-label={gt("Plan actions")} size="icon-xs" variant="outline" />}
-          >
-            <EllipsisIcon aria-hidden="true" className="size-4" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={handleCopyPlan}>
-              {isCopied ? gt("Copied!") : gt("Copy to clipboard")}
-            </MenuItem>
-            <MenuItem onClick={handleDownload}>
-              <T>Download as markdown</T>
-            </MenuItem>
-            <MenuItem
-              onClick={openSaveDialog}
-              disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+        <div className="flex items-center gap-1.5">
+          <Button size="xs" onClick={handleImplement} disabled={threadRef === undefined}>
+            {uiText("Implement")}
+          </Button>
+          <Menu>
+            <MenuTrigger
+              render={<Button aria-label={gt("Plan actions")} size="icon-xs" variant="outline" />}
             >
-              <T>Save to workspace</T>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={handleCopyPlan}>
+                {isCopied ? gt("Copied!") : gt("Copy to clipboard")}
+              </MenuItem>
+              <MenuItem onClick={handleDownload}>
+                <T>Download as markdown</T>
+              </MenuItem>
+              <MenuItem
+                onClick={openSaveDialog}
+                disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+              >
+                <T>Save to workspace</T>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </div>
       </div>
       <div className="mt-4">
         <div
