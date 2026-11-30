@@ -34,6 +34,7 @@ import {
   type LoopAction,
   type LoopEvent,
   isActiveLoop,
+  plannerInstruction,
   reviewInstruction,
   step,
 } from "./loopMachine.ts";
@@ -80,6 +81,8 @@ export class OrchestrationLoops extends Context.Service<
     readonly handle: (threadId: ThreadId, event: LoopEvent) => Effect.Effect<void>;
     /** Set by the service that can start sub-sessions and run threads, once it is up. */
     readonly setRunner: (run: LoopActionRunner) => Effect.Effect<void>;
+    /** What the planner is told while it writes the plan; none outside that stage of a loop. */
+    readonly plannerInstructionFor: (threadId: ThreadId) => Effect.Effect<string | undefined>;
     /** What the planner is asked when it wakes after its executor finished; none outside a loop. */
     readonly reviewInstructionFor: (threadId: ThreadId) => Effect.Effect<string | undefined>;
   }
@@ -271,6 +274,14 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
     handle,
     setRunner: Effect.fn("OrchestrationLoops.setRunner")(function* (run: LoopActionRunner) {
       yield* Ref.set(runner, run);
+    }),
+    plannerInstructionFor: Effect.fn("OrchestrationLoops.plannerInstructionFor")(function* (
+      threadId: ThreadId,
+    ) {
+      const loop = yield* activeFor(threadId);
+      return loop !== undefined && (loop.status === "planning" || loop.status === "plan_ready")
+        ? plannerInstruction()
+        : undefined;
     }),
     reviewInstructionFor: Effect.fn("OrchestrationLoops.reviewInstructionFor")(function* (
       threadId: ThreadId,

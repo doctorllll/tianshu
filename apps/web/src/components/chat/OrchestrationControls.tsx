@@ -12,6 +12,7 @@ import { useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { memo, useState } from "react";
 
+import { useScratchProject } from "~/hooks/useScratchProject";
 import { useUiText } from "~/i18n/useUiText";
 import {
   useOrchestrationStore,
@@ -484,9 +485,12 @@ export function OrchestrationLoopBar(props: {
   threadId: ThreadId;
   composerKey: string;
   providers: ReadonlyArray<ServerProvider>;
+  /** The folder the thread works in, which is where the executor will work too. */
+  cwd?: string | null;
   onKeepEditing: () => void;
 }) {
   const uiText = useUiText();
+  const { scratchWorkspaceRootFor } = useScratchProject();
   const loop = useThreadOrchestrationLoop(props.environmentId, props.threadId);
   const confirm = useAtomCommand(orchestrationLoops.confirm);
   const stop = useAtomCommand(orchestrationLoops.stop);
@@ -500,6 +504,12 @@ export function OrchestrationLoopBar(props: {
     setBusy(false);
   };
   const finished = !isLoopActive(loop);
+  const folder = props.cwd ?? null;
+  const scratchRoot = scratchWorkspaceRootFor(props.environmentId);
+  const inScratch =
+    folder !== null &&
+    ((scratchRoot != null && folder.startsWith(scratchRoot)) ||
+      folder.includes("/.tianshu/scratch/"));
   const title =
     loop.status === "planning"
       ? uiText("Planning")
@@ -533,6 +543,18 @@ export function OrchestrationLoopBar(props: {
           {agentLabel(props.providers, loop.planner)} → {agentLabel(props.providers, loop.executor)}
         </span>
       </div>
+      {folder === null || finished ? null : (
+        <div className="min-w-0 truncate text-muted-foreground text-xs">
+          {uiText("The executor works in {folder}", { folder })}
+        </div>
+      )}
+      {folder !== null && inScratch && !finished && loop.status !== "executing" ? (
+        <div className="text-warning-foreground text-xs">
+          {uiText(
+            "This thread has no project, so the executor would work in an empty temporary folder and cannot see your files. Start a thread in the folder's project and turn orchestration on there.",
+          )}
+        </div>
+      ) : null}
       {loop.note ? <div className="text-muted-foreground text-xs">{uiText(loop.note)}</div> : null}
       <div className="flex justify-end gap-2">
         {loop.status === "plan_ready" ? (

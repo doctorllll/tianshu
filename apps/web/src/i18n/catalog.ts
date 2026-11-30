@@ -9890,6 +9890,9 @@ export const zhCN: Readonly<Record<string, string>> = {
     "验收没有以 VERDICT: PASS 或 VERDICT: FAIL 开头，编排已停止。",
   "The review still failed in the last round.": "最后一轮验收仍未通过。",
   "Same as the session": "跟随会话",
+  "The executor works in {folder}": "执行方在这个文件夹里干活：{folder}",
+  "This thread has no project, so the executor would work in an empty temporary folder and cannot see your files. Start a thread in the folder's project and turn orchestration on there.":
+    "这个线程没有项目，执行方会落在一个空的临时文件夹里，看不到你的材料。请在目标文件夹对应的项目里新开线程，再开编排。",
   "The plan waits in the new thread until you start it.": "计划写好后会在新会话里等你点开始。",
   "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.":
     "执行方没能完成工作。先解决卡住它的问题（权限、文件或信息），再开下一轮。",

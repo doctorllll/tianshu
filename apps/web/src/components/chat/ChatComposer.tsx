@@ -3720,6 +3720,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           threadId={activeThreadId}
           composerKey={composerDraftTargetKey}
           providers={providerStatuses}
+          cwd={gitCwd ?? null}
           onKeepEditing={focusComposer}
         />
       ) : null}

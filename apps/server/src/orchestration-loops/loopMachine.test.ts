@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isActiveLoop,
   parseVerdict,
+  plannerInstruction,
   reviewBlockIn,
   reviewInstruction,
   step,
@@ -82,6 +83,18 @@ describe("loop steps", () => {
     expect(started.actions).toHaveLength(1);
     expect(started.actions[0]).toMatchObject({ type: "start_executor" });
     expect(step(loop(), { type: "confirm", at: AT }).actions).toEqual([]);
+  });
+
+  it("gives the executor the whole plan, groundwork included, and nothing from the planner", () => {
+    const started = step(loop({ status: "plan_ready", plan: "Plan A" }), {
+      type: "confirm",
+      at: AT,
+    });
+    const task = (started.actions[0] as { task: string }).task;
+    expect(task).toContain("<plan>\nPlan A\n</plan>");
+    expect(task).toContain("The whole plan is yours, including any groundwork");
+    expect(task).toContain("the planner only plans and reviews");
+    expect(task).not.toContain("parent_plan");
   });
 
   it("starts at once when the plan needs no confirmation", () => {
@@ -178,6 +191,17 @@ describe("loop steps", () => {
   it("tells the reviewer when this is the last round", () => {
     expect(reviewInstruction({ round: 3, maxRounds: 3 })).toContain("last round");
     expect(reviewInstruction({ round: 1, maxRounds: 3 })).not.toContain("last round");
+  });
+});
+
+describe("plannerInstruction", () => {
+  it("keeps every step, preparation included, off the planner", () => {
+    const text = plannerInstruction();
+    expect(text).toContain('<tianshu_loop role="planner">');
+    expect(text).toContain("You only plan, and later review");
+    expect(text).toContain("including every preparatory step");
+    expect(text).toContain("give no step to yourself");
+    expect(text).toContain("groundwork first");
   });
 });
 

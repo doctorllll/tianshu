@@ -66,6 +66,7 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { planModeNote } from "../plans/planMode.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -294,6 +295,10 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     // Optional, so turn starts built without plans, as in tests, take no plan over.
     const threadPlans = Option.getOrUndefined(yield* Effect.serviceOption(ThreadPlans.ThreadPlans));
+    // Absent where no loops run, as in tests: a thread's prompt then never carries a loop note.
+    const loops = Option.getOrUndefined(
+      yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
+    );
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
@@ -2053,11 +2058,19 @@ export const layer: Layer.Layer<
                   }).pipe(Effect.as("")),
                 ),
               );
-      // An agent without a plan mode of its own is told to plan, not act, while the thread is in plan mode.
-      const planModeNoteForRun = planModeNote({
-        interactionMode: resolvedRuntimePolicy.interactionMode,
-        driver: session.driver,
-      });
+      // While a loop's planner writes the plan, every driver is also told the executor does the work.
+      const loopPlannerNote =
+        loops === undefined ? undefined : yield* loops.plannerInstructionFor(input.threadId);
+      // An agent without a plan mode of its own is told to plan, not act, while in plan mode.
+      const planModeNoteForRun = [
+        planModeNote({
+          interactionMode: resolvedRuntimePolicy.interactionMode,
+          driver: session.driver,
+        }),
+        loopPlannerNote ?? "",
+      ]
+        .filter((part) => part !== "")
+        .join("\n\n");
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({

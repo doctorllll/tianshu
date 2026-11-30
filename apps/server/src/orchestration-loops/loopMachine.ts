@@ -94,7 +94,21 @@ function executorTask(plan: string): string {
     `</plan>`,
     ``,
     `<tianshu_loop role="executor">`,
+    `The whole plan is yours, including any groundwork it mentions: gathering or organising materials, creating folders and files, setting up tools. Nobody has done any of it for you; the planner only plans and reviews. If something blocks you (no access, missing files or information), say so at the start of your reply instead of guessing.`,
     `When you finish, reply with what you changed, the files you touched and how you verified it. A reviewer checks your work afterwards and may send you back with findings.`,
+    `</tianshu_loop>`,
+  ].join("\n");
+}
+
+/**
+ * Added to the planner's prompt while it writes the plan. Every step, groundwork included,
+ * belongs to the executor: the planner never acts, so the plan must not leave it any step.
+ */
+export function plannerInstruction(): string {
+  return [
+    `<tianshu_loop role="planner">`,
+    `This thread is an orchestration loop. You only plan, and later review. A separate executor agent carries out the whole plan, including every preparatory step: gathering and organising materials, creating folders and files, setting tools up, running commands. Do none of it yourself and give no step to yourself.`,
+    `Write the plan so the executor can work from it alone: the goal, every step in order (groundwork first), the absolute paths it needs, what it must not touch, and how its result will be checked. You may read files and look things up without changing anything, so the plan is exact.`,
     `</tianshu_loop>`,
   ].join("\n");
 }

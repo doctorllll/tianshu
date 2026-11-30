@@ -2798,7 +2798,8 @@ const make = Effect.gen(function* () {
         planner.thread.interactionMode,
         "default",
       );
-      const task = yield* delegatedTaskText(loop.threadId, action.task);
+      // The task already holds the whole plan; the parent-plan block would repeat it cut short.
+      const task = action.task;
       const result = yield* threadManagement
         .dispatch({
           type: "delegated_task.request",
