@@ -2787,7 +2787,13 @@ const make = Effect.gen(function* () {
         cwd: yield* parentWorkspaceCwd(planner),
         skipProjectEnablementFilter: false,
       });
-      const runtimeMode = yield* resolveRuntimeMode(planner.thread.runtimeMode, undefined, target);
+      // The user chose the executor's mode when starting the loop, so it is not held to the
+      // planner thread's; only what the provider offers can lower it.
+      const runtimeMode = yield* resolveRuntimeMode(
+        loop.executor.runtimeMode ?? planner.thread.runtimeMode,
+        undefined,
+        target,
+      );
       const interactionMode = yield* resolveInteractionMode(
         planner.thread.interactionMode,
         "default",

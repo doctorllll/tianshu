@@ -12,6 +12,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ProviderOptionDescriptor, ServerProvider } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 
+import {
+  OrchestrationFields,
+  toModelSelection,
+  useOrchestrationDraft,
+} from "~/components/chat/OrchestrationControls";
 import { defaultSubSessionModel, rankSubSessionAgents } from "~/components/chat/subSessionPrompt";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -37,10 +42,13 @@ import { readLastUsedProjectKey } from "~/hooks/useHandleNewThread";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useUiText } from "~/i18n/useUiText";
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { useOrchestrationStore } from "~/orchestrationStore";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { orchestrationLoops } from "~/state/orchestrationLoops";
 import { primaryServerProvidersAtom } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { encodeThreadMentionId } from "../thread-mention";
@@ -105,6 +113,12 @@ function ConvertForm(props: {
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const runtimeMode = usePrimarySettings((settings) => settings.defaultRuntimeMode);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const startLoop = useAtomCommand(orchestrationLoops.start, { reportFailure: false });
+  const lastOrchestration = useOrchestrationStore((state) => state.last);
+  const rememberOrchestration = useOrchestrationStore((state) => state.remember);
+  // Plan first, hand the plan to another agent and have it checked, instead of one agent doing it.
+  const [orchestrate, setOrchestrate] = useState(false);
+  const orchestration = useOrchestrationDraft(providers, lastOrchestration);
 
   const [openedAt] = useState(() => Date.now());
   const ranked = rankSubSessionAgents(providers, openedAt);
@@ -135,8 +149,8 @@ function ConvertForm(props: {
   const ready =
     environmentId !== null &&
     project !== undefined &&
-    agent !== undefined &&
-    prompt.trim().length > 0;
+    prompt.trim().length > 0 &&
+    (orchestrate ? orchestration.config !== null : agent !== undefined);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the effect adopts state owned outside React (store, controller or DOM) into a React mirror
   useEffect(() => {
@@ -153,20 +167,48 @@ function ConvertForm(props: {
   };
 
   const start = async () => {
-    if (!ready || model === null || environmentId === null) return;
+    if (!ready || environmentId === null || project === undefined) return;
+    const plan = orchestrate ? orchestration.config : null;
+    const single =
+      agent !== undefined && model !== null
+        ? {
+            instanceId: agent.instanceId,
+            model,
+            ...(control !== undefined && effort !== null
+              ? { options: [{ id: control.id, value: effort }] }
+              : {}),
+          }
+        : null;
+    const modelSelection = plan !== null ? toModelSelection(plan.planner) : single;
+    if (modelSelection === null) return;
     setSending(true);
     setError(null);
     const threadId = newThreadId();
     const title = titleSeedOf(prompt);
     // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
     const createdAt = new Date().toISOString();
-    const options =
-      control !== undefined && effort !== null ? [{ id: control.id, value: effort }] : undefined;
-    const modelSelection = {
-      instanceId: agent.instanceId,
-      model,
-      ...(options ? { options } : {}),
-    };
+    // The loop is registered before the thread exists, as the composer does; its first message
+    // is the request, and the planner runs in plan mode with the permissions chosen for it.
+    if (plan !== null) {
+      const started = await startLoop({
+        environmentId,
+        input: {
+          threadId,
+          planner: plan.planner,
+          executor: plan.executor,
+          maxRounds: plan.maxRounds,
+          confirmPlan: plan.confirmPlan,
+        },
+      });
+      if (started._tag === "Failure") {
+        setSending(false);
+        setError(thrownErrorMessage(squashAtomCommandFailure(started)));
+        return;
+      }
+      rememberOrchestration(plan);
+    }
+    const interactionMode = plan !== null ? "plan" : "default";
+    const threadRuntimeMode = plan?.planner.runtimeMode ?? runtimeMode;
     const result = await startTurn({
       environmentId,
       input: {
@@ -174,15 +216,15 @@ function ConvertForm(props: {
         message: { messageId: newMessageId(), role: "user", text: prompt, attachments: [] },
         modelSelection,
         titleSeed: title,
-        runtimeMode,
-        interactionMode: "default",
+        runtimeMode: threadRuntimeMode,
+        interactionMode,
         bootstrap: {
           createThread: {
             projectId: project.id,
             title,
             modelSelection,
-            runtimeMode,
-            interactionMode: "default",
+            runtimeMode: threadRuntimeMode,
+            interactionMode,
             branch: null,
             worktreePath: null,
             createdAt,
@@ -230,79 +272,105 @@ function ConvertForm(props: {
               </SelectPopup>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label>{uiText("Agent")}</Label>
-              <Select
-                value={instanceId}
-                onValueChange={(value) => {
-                  if (value === null) return;
-                  setInstanceId(value);
-                  const next = agents.find((item) => item.instanceId === value);
-                  pickModel(next, defaultSubSessionModel(next));
-                }}
-              >
-                <SelectTrigger aria-label={uiText("Agent")}>
-                  <SelectValue>{agent?.displayName ?? agent?.instanceId ?? ""}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false}>
-                  {agents.map((candidate) => (
-                    <SelectItem key={candidate.instanceId} value={candidate.instanceId}>
-                      {candidate.displayName ?? candidate.instanceId}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label>{uiText("Model")}</Label>
-              <Select
-                value={model ?? ""}
-                onValueChange={(value) => {
-                  if (value !== null) pickModel(agent, value);
-                }}
-              >
-                <SelectTrigger aria-label={uiText("Model")}>
-                  <SelectValue>
-                    {agent?.models.find((item) => item.slug === model)?.name ?? model ?? ""}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false}>
-                  {(agent?.models ?? []).map((item) => (
-                    <SelectItem key={item.slug} value={item.slug}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          </div>
-          {control !== undefined ? (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label>{uiText("Thinking level")}</Label>
-              <Select
-                value={effort ?? ""}
-                onValueChange={(value) => {
-                  if (value !== null) setEffort(value);
-                }}
-              >
-                <SelectTrigger aria-label={uiText("Thinking level")}>
-                  <SelectValue>
-                    {uiText(
-                      control.options.find((choice) => choice.id === effort)?.label ?? effort ?? "",
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={orchestrate}
+                onCheckedChange={(checked) => setOrchestrate(checked === true)}
+              />
+              {uiText("Use orchestration")}
+            </label>
+            {orchestrate ? (
+              <p className="text-muted-foreground text-xs">
+                {orchestration.confirmPlan
+                  ? uiText("The plan waits in the new thread until you start it.")
+                  : uiText(
+                      "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.",
                     )}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false}>
-                  {control.options.map((choice) => (
-                    <SelectItem key={choice.id} value={choice.id}>
-                      {uiText(choice.label)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          ) : null}
+              </p>
+            ) : null}
+          </div>
+          {orchestrate ? (
+            <OrchestrationFields providers={providers} draft={orchestration} />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label>{uiText("Agent")}</Label>
+                  <Select
+                    value={instanceId}
+                    onValueChange={(value) => {
+                      if (value === null) return;
+                      setInstanceId(value);
+                      const next = agents.find((item) => item.instanceId === value);
+                      pickModel(next, defaultSubSessionModel(next));
+                    }}
+                  >
+                    <SelectTrigger aria-label={uiText("Agent")}>
+                      <SelectValue>{agent?.displayName ?? agent?.instanceId ?? ""}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {agents.map((candidate) => (
+                        <SelectItem key={candidate.instanceId} value={candidate.instanceId}>
+                          {candidate.displayName ?? candidate.instanceId}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label>{uiText("Model")}</Label>
+                  <Select
+                    value={model ?? ""}
+                    onValueChange={(value) => {
+                      if (value !== null) pickModel(agent, value);
+                    }}
+                  >
+                    <SelectTrigger aria-label={uiText("Model")}>
+                      <SelectValue>
+                        {agent?.models.find((item) => item.slug === model)?.name ?? model ?? ""}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {(agent?.models ?? []).map((item) => (
+                        <SelectItem key={item.slug} value={item.slug}>
+                          {item.name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+              </div>
+              {control !== undefined ? (
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label>{uiText("Thinking level")}</Label>
+                  <Select
+                    value={effort ?? ""}
+                    onValueChange={(value) => {
+                      if (value !== null) setEffort(value);
+                    }}
+                  >
+                    <SelectTrigger aria-label={uiText("Thinking level")}>
+                      <SelectValue>
+                        {uiText(
+                          control.options.find((choice) => choice.id === effort)?.label ??
+                            effort ??
+                            "",
+                        )}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {control.options.map((choice) => (
+                        <SelectItem key={choice.id} value={choice.id}>
+                          {uiText(choice.label)}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+              ) : null}
+            </>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="daily-notes-convert-prompt">{uiText("Prompt")}</Label>
             <Textarea

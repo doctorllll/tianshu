@@ -23,6 +23,8 @@ interface OrchestrationState {
   openDialog: (key: string) => void;
   closeDialog: () => void;
   enable: (key: string, config: OrchestrationConfig) => void;
+  /** Offers this choice to the next dialog, for work started outside a composer. */
+  remember: (config: OrchestrationConfig) => void;
   disable: (key: string) => void;
 }
 
@@ -42,6 +44,7 @@ export const useOrchestrationStore = create<OrchestrationState>()(
           last: config,
           dialogKey: null,
         })),
+      remember: (config) => set({ last: config }),
       disable: (key) =>
         set((state) => {
           const { [key]: _removed, ...rest } = state.configByKey;

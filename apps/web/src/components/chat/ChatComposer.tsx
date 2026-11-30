@@ -1084,6 +1084,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         replaceOptions: true,
       });
     }
+    // What the planner may do is part of the choice, so the composer takes it too.
+    if (planner.runtimeMode !== undefined) handleRuntimeModeChange(planner.runtimeMode);
     setComposerDraftInteractionMode(composerDraftTarget, "plan");
   };
   const handleOrchestrationDisabled = () =>

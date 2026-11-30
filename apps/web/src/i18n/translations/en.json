@@ -12504,5 +12504,11 @@
   "ffa7f6ddbab2f48f": "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.",
   "a4521cadfb03c0ec": "The planner's last run did not finish with a plan. Send your message again.",
   "d30223cbab715343": "The planner's review run did not finish, so there is no verdict.",
-  "2a1dcf11a42e419e": "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped."
+  "2a1dcf11a42e419e": "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped.",
+  "eb79f420b65be5f0": "Same as the session",
+  "930354ccf8a7f400": "The plan waits in the new thread until you start it.",
+  "27531bcec3206533": "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.",
+  "319c5b42f2ec5e25": "The review did not start with VERDICT: PASS, FAIL or BLOCKED, so the loop stopped.",
+  "41bb49a3d0d74775": "Permissions",
+  "af1ccaffb0126a0e": "Blocked"
 }

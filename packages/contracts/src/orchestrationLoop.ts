@@ -9,11 +9,18 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderOptionSelection } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 export const OrchestrationLoopTarget = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
   options: Schema.Array(ProviderOptionSelection),
+  /**
+   * What the agent may do without asking, chosen by the user for this role. Absent: follow the
+   * thread (the planner) or the planner's thread (the executor). An executor's mode is not held
+   * to its parent's, because the user set it here, knowing what the plan will run.
+   */
+  runtimeMode: Schema.optional(RuntimeMode),
 });
 export type OrchestrationLoopTarget = typeof OrchestrationLoopTarget.Type;
 
@@ -21,6 +28,7 @@ export type OrchestrationLoopTarget = typeof OrchestrationLoopTarget.Type;
  * planning: the planner is working on, or waiting for, the user's next message.
  * plan_ready: a plan is waiting for the user to start it or to ask for changes.
  * executing / reviewing: the executor is working / the planner is checking its work.
+ * blocked: the executor could not do the work; the user fixes what blocks it and goes again.
  */
 export const OrchestrationLoopStatus = Schema.Literals([
   "planning",
@@ -29,6 +37,7 @@ export const OrchestrationLoopStatus = Schema.Literals([
   "reviewing",
   "passed",
   "exhausted",
+  "blocked",
   "stopped",
   "failed",
 ]);
@@ -36,7 +45,7 @@ export type OrchestrationLoopStatus = typeof OrchestrationLoopStatus.Type;
 
 export const OrchestrationLoopVerdict = Schema.Struct({
   round: PositiveInt,
-  verdict: Schema.Literals(["pass", "fail", "missing"]),
+  verdict: Schema.Literals(["pass", "fail", "blocked", "missing"]),
   at: Schema.String,
 });
 export type OrchestrationLoopVerdict = typeof OrchestrationLoopVerdict.Type;

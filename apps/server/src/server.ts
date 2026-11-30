@@ -787,6 +787,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(OrchestrationLoopReactor.layer),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(OrchestrationLoops.layer),
+    Layer.provide(layerThreadPlans),
   ),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,

@@ -4,14 +4,20 @@ import type {
   OrchestrationLoop,
   OrchestrationLoopTarget,
   ProviderInstanceId,
+  RuntimeMode,
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useUiText } from "~/i18n/useUiText";
-import { useOrchestrationStore, DEFAULT_MAX_ROUNDS } from "~/orchestrationStore";
+import {
+  useOrchestrationStore,
+  DEFAULT_MAX_ROUNDS,
+  type OrchestrationConfig,
+} from "~/orchestrationStore";
 import { orchestrationLoops } from "~/state/orchestrationLoops";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -30,6 +36,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { toastManager } from "../ui/toast";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { defaultEffort, subSessionEffortControl } from "./SubSessionButton";
+import { resolveCompatibleRuntimeMode, resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { defaultSubSessionModel, rankSubSessionAgents } from "./subSessionPrompt";
 
 const NONE: ReadonlyArray<OrchestrationLoop> = [];
@@ -97,6 +104,8 @@ export const ComposerOrchestrationToggle = memo(function ComposerOrchestrationTo
   );
 });
 
+const INHERIT = "inherit";
+
 function AgentModelEffortPicker(props: {
   label: string;
   providers: ReadonlyArray<ServerProvider>;
@@ -104,6 +113,7 @@ function AgentModelEffortPicker(props: {
   onChange: (value: OrchestrationLoopTarget) => void;
 }) {
   const uiText = useUiText();
+  const messages = useMessages();
   const [openedAt] = useState(() => Date.now());
   const agents = rankSubSessionAgents(props.providers, openedAt).map((entry) => entry.provider);
   const agent =
@@ -116,19 +126,32 @@ function AgentModelEffortPicker(props: {
   const control = subSessionEffortControl(agent, model);
   const savedEffort = props.value?.options.find((option) => option.id === control?.id)?.value;
   const effort = typeof savedEffort === "string" ? savedEffort : defaultEffort(control);
+  const { modes } = resolveCompatibleRuntimeMode("approval-required", agent?.supportedRuntimeModes);
+  const savedMode = props.value?.runtimeMode;
+  const mode = savedMode !== undefined && modes.includes(savedMode) ? savedMode : undefined;
 
-  const emit = (next: ServerProvider | undefined, slug: string | null, level: string | null) => {
+  const emit = (
+    next: ServerProvider | undefined,
+    slug: string | null,
+    level: string | null,
+    nextMode: RuntimeMode | undefined,
+  ) => {
     if (next === undefined || slug === null) return;
     const nextControl = subSessionEffortControl(next, slug);
     const chosen =
       nextControl !== undefined && nextControl.options.some((choice) => choice.id === level)
         ? level
         : defaultEffort(nextControl);
+    const offered = resolveCompatibleRuntimeMode(
+      "approval-required",
+      next.supportedRuntimeModes,
+    ).modes;
     props.onChange({
       providerInstanceId: next.instanceId as ProviderInstanceId,
       model: slug,
       options:
         nextControl !== undefined && chosen !== null ? [{ id: nextControl.id, value: chosen }] : [],
+      ...(nextMode !== undefined && offered.includes(nextMode) ? { runtimeMode: nextMode } : {}),
     });
   };
 
@@ -141,7 +164,7 @@ function AgentModelEffortPicker(props: {
           onValueChange={(value) => {
             if (value === null) return;
             const next = agents.find((item) => item.instanceId === value);
-            emit(next, defaultSubSessionModel(next), effort);
+            emit(next, defaultSubSessionModel(next), effort, mode);
           }}
         >
           <SelectTrigger aria-label={`${props.label} ${uiText("Agent")}`}>
@@ -158,7 +181,7 @@ function AgentModelEffortPicker(props: {
         <Select
           value={model ?? ""}
           onValueChange={(value) => {
-            if (value !== null) emit(agent, value, effort);
+            if (value !== null) emit(agent, value, effort, mode);
           }}
         >
           <SelectTrigger aria-label={`${props.label} ${uiText("Model")}`}>
@@ -178,7 +201,7 @@ function AgentModelEffortPicker(props: {
           <Select
             value={effort ?? ""}
             onValueChange={(value) => {
-              if (value !== null) emit(agent, model, value);
+              if (value !== null) emit(agent, model, value, mode);
             }}
           >
             <SelectTrigger aria-label={`${props.label} ${uiText("Thinking level")}`}>
@@ -200,20 +223,164 @@ function AgentModelEffortPicker(props: {
           <div />
         )}
       </div>
+      <div className="flex items-center gap-2">
+        <Label className="shrink-0">{uiText("Permissions")}</Label>
+        <Select
+          value={mode ?? INHERIT}
+          onValueChange={(value) => {
+            if (value === null) return;
+            emit(agent, model, effort, value === INHERIT ? undefined : (value as RuntimeMode));
+          }}
+        >
+          <SelectTrigger
+            className="w-48"
+            aria-label={`${props.label} ${uiText("Permissions")}`}
+            data-orchestration-permissions={mode ?? INHERIT}
+          >
+            <SelectValue>
+              {mode === undefined
+                ? uiText("Same as the session")
+                : resolveRuntimeModeOption(mode, messages).label}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
+            <SelectItem value={INHERIT}>{uiText("Same as the session")}</SelectItem>
+            {modes.map((item) => (
+              <SelectItem key={item} value={item}>
+                {resolveRuntimeModeOption(item, messages).label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
     </div>
   );
 }
 
 const ROUND_CHOICES = ["1", "2", "3", "4", "5"] as const;
 
+/** What the dialog and the convert-to-task dialog edit: the roles, the rounds and the gate. */
+export interface OrchestrationDraft {
+  readonly planner: OrchestrationLoopTarget | null;
+  readonly executor: OrchestrationLoopTarget | null;
+  readonly setPlanner: (value: OrchestrationLoopTarget) => void;
+  readonly setExecutor: (value: OrchestrationLoopTarget) => void;
+  readonly rounds: string;
+  readonly setRounds: (value: string) => void;
+  readonly confirmPlan: boolean;
+  readonly setConfirmPlan: (value: boolean) => void;
+  /** The finished choice, or null while an agent has no model to pick. */
+  readonly config: OrchestrationConfig | null;
+}
+
+export function useOrchestrationDraft(
+  providers: ReadonlyArray<ServerProvider>,
+  saved: OrchestrationConfig | null,
+): OrchestrationDraft {
+  const [planner, setPlanner] = useState<OrchestrationLoopTarget | null>(saved?.planner ?? null);
+  const [executor, setExecutor] = useState<OrchestrationLoopTarget | null>(saved?.executor ?? null);
+  const [rounds, setRounds] = useState<string>(String(saved?.maxRounds ?? DEFAULT_MAX_ROUNDS));
+  const [confirmPlan, setConfirmPlan] = useState(saved?.confirmPlan ?? true);
+  const firstAgent = rankSubSessionAgents(providers, 0)[0]?.provider;
+  const fallback = (): OrchestrationLoopTarget | null => {
+    const model = defaultSubSessionModel(firstAgent);
+    if (firstAgent === undefined || model === null) return null;
+    const control = subSessionEffortControl(firstAgent, model);
+    const level = defaultEffort(control);
+    return {
+      providerInstanceId: firstAgent.instanceId as ProviderInstanceId,
+      model,
+      options: control !== undefined && level !== null ? [{ id: control.id, value: level }] : [],
+    };
+  };
+  const plannerValue = planner ?? fallback();
+  const executorValue = executor ?? fallback();
+  return {
+    planner: plannerValue,
+    executor: executorValue,
+    setPlanner,
+    setExecutor,
+    rounds,
+    setRounds,
+    confirmPlan,
+    setConfirmPlan,
+    config:
+      plannerValue === null || executorValue === null
+        ? null
+        : {
+            planner: plannerValue,
+            executor: executorValue,
+            maxRounds: Number(rounds),
+            confirmPlan,
+          },
+  };
+}
+
 /**
- * Chooses who plans and who carries the plan out (any agent, model and thinking level each),
- * how many review rounds are allowed, and whether the plan waits for the user's go-ahead.
+ * Who plans and who carries the plan out (agent, model, thinking level and permissions each), how
+ * many review rounds are allowed, and whether the plan waits for the user.
+ */
+export function OrchestrationFields(props: {
+  providers: ReadonlyArray<ServerProvider>;
+  draft: OrchestrationDraft;
+}) {
+  const uiText = useUiText();
+  const { draft } = props;
+  return (
+    <div className="flex flex-col gap-4">
+      <AgentModelEffortPicker
+        label={uiText("Planner")}
+        providers={props.providers}
+        value={draft.planner}
+        onChange={draft.setPlanner}
+      />
+      <AgentModelEffortPicker
+        label={uiText("Executor")}
+        providers={props.providers}
+        value={draft.executor}
+        onChange={draft.setExecutor}
+      />
+      <div className="flex items-center gap-3">
+        <Label className="shrink-0">{uiText("Review rounds at most")}</Label>
+        <Select
+          value={draft.rounds}
+          onValueChange={(value) => {
+            if (value !== null) draft.setRounds(value);
+          }}
+        >
+          <SelectTrigger className="w-24" aria-label={uiText("Review rounds at most")}>
+            <SelectValue>{draft.rounds}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
+            {ROUND_CHOICES.map((choice) => (
+              <SelectItem key={choice} value={choice}>
+                {choice}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={draft.confirmPlan}
+          data-orchestration-confirm-plan=""
+          onChange={(event) => draft.setConfirmPlan(event.currentTarget.checked)}
+        />
+        {uiText("Let me confirm the plan before it runs")}
+      </label>
+    </div>
+  );
+}
+
+/**
+ * The composer's dialog: choose the roles and what each may do, and whether the plan waits for
+ * the user's go-ahead.
  */
 export function OrchestrationDialog(props: {
   composerKey: string;
   providers: ReadonlyArray<ServerProvider>;
-  /** Applies the planner's model and plan mode to the composer, once the choice is saved. */
+  /** Applies the planner's model, permissions and plan mode to the composer, once saved. */
   onEnabled: (planner: OrchestrationLoopTarget) => void;
   onDisabled: () => void;
 }) {
@@ -257,47 +424,14 @@ export function OrchestrationDialog(props: {
 
 function OrchestrationForm(props: {
   providers: ReadonlyArray<ServerProvider>;
-  saved: {
-    planner: OrchestrationLoopTarget;
-    executor: OrchestrationLoopTarget;
-    maxRounds: number;
-    confirmPlan: boolean;
-  } | null;
+  saved: OrchestrationConfig | null;
   enabled: boolean;
   onCancel: () => void;
   onTurnOff: () => void;
-  onSave: (config: {
-    planner: OrchestrationLoopTarget;
-    executor: OrchestrationLoopTarget;
-    maxRounds: number;
-    confirmPlan: boolean;
-  }) => void;
+  onSave: (config: OrchestrationConfig) => void;
 }) {
   const uiText = useUiText();
-  const [planner, setPlanner] = useState<OrchestrationLoopTarget | null>(
-    props.saved?.planner ?? null,
-  );
-  const [executor, setExecutor] = useState<OrchestrationLoopTarget | null>(
-    props.saved?.executor ?? null,
-  );
-  const [rounds, setRounds] = useState<string>(
-    String(props.saved?.maxRounds ?? DEFAULT_MAX_ROUNDS),
-  );
-  const [confirmPlan, setConfirmPlan] = useState(props.saved?.confirmPlan ?? true);
-  const firstAgent = rankSubSessionAgents(props.providers, 0)[0]?.provider;
-  const fallback = (): OrchestrationLoopTarget | null => {
-    const model = defaultSubSessionModel(firstAgent);
-    if (firstAgent === undefined || model === null) return null;
-    const control = subSessionEffortControl(firstAgent, model);
-    const level = defaultEffort(control);
-    return {
-      providerInstanceId: firstAgent.instanceId as ProviderInstanceId,
-      model,
-      options: control !== undefined && level !== null ? [{ id: control.id, value: level }] : [],
-    };
-  };
-  const plannerValue = planner ?? fallback();
-  const executorValue = executor ?? fallback();
+  const draft = useOrchestrationDraft(props.providers, props.saved);
   return (
     <>
       <DialogHeader>
@@ -309,49 +443,7 @@ function OrchestrationForm(props: {
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <div className="flex flex-col gap-4">
-          <AgentModelEffortPicker
-            label={uiText("Planner")}
-            providers={props.providers}
-            value={plannerValue}
-            onChange={setPlanner}
-          />
-          <AgentModelEffortPicker
-            label={uiText("Executor")}
-            providers={props.providers}
-            value={executorValue}
-            onChange={setExecutor}
-          />
-          <div className="flex items-center gap-3">
-            <Label className="shrink-0">{uiText("Review rounds at most")}</Label>
-            <Select
-              value={rounds}
-              onValueChange={(value) => {
-                if (value !== null) setRounds(value);
-              }}
-            >
-              <SelectTrigger className="w-24" aria-label={uiText("Review rounds at most")}>
-                <SelectValue>{rounds}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {ROUND_CHOICES.map((choice) => (
-                  <SelectItem key={choice} value={choice}>
-                    {choice}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={confirmPlan}
-              data-orchestration-confirm-plan=""
-              onChange={(event) => setConfirmPlan(event.currentTarget.checked)}
-            />
-            {uiText("Let me confirm the plan before it runs")}
-          </label>
-        </div>
+        <OrchestrationFields providers={props.providers} draft={draft} />
       </DialogPanel>
       <DialogFooter>
         {props.enabled ? (
@@ -363,15 +455,9 @@ function OrchestrationForm(props: {
           {uiText("Cancel")}
         </Button>
         <Button
-          disabled={plannerValue === null || executorValue === null}
+          disabled={draft.config === null}
           onClick={() => {
-            if (plannerValue === null || executorValue === null) return;
-            props.onSave({
-              planner: plannerValue,
-              executor: executorValue,
-              maxRounds: Number(rounds),
-              confirmPlan,
-            });
+            if (draft.config !== null) props.onSave(draft.config);
           }}
         >
           {uiText("Use orchestration")}
@@ -430,9 +516,11 @@ export function OrchestrationLoopBar(props: {
               ? uiText("Passed")
               : loop.status === "exhausted"
                 ? uiText("Not passed after the last round")
-                : loop.status === "stopped"
-                  ? uiText("Stopped")
-                  : uiText("Stopped by an error");
+                : loop.status === "blocked"
+                  ? uiText("Blocked")
+                  : loop.status === "stopped"
+                    ? uiText("Stopped")
+                    : uiText("Stopped by an error");
   return (
     <div
       data-orchestration-loop={loop.status}

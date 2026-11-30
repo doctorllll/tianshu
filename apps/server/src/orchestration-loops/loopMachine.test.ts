@@ -49,6 +49,14 @@ describe("parseVerdict", () => {
     expect(parseVerdict("\n\n**VERDICT:** PASS\nok").verdict).toBe("pass");
   });
 
+  it("reads BLOCKED as its own verdict, not as a pass", () => {
+    expect(parseVerdict("VERDICT: BLOCKED\nno access to the case folder")).toEqual({
+      verdict: "blocked",
+      body: "no access to the case folder",
+    });
+    expect(parseVerdict("**VERDICT: BLOCKED**").verdict).toBe("blocked");
+  });
+
   it("does not guess when the line is missing or too deep", () => {
     expect(parseVerdict("Looks good to me").verdict).toBe("missing");
     expect(parseVerdict("a\nb\nc\nd\ne\nf\nVERDICT: PASS").verdict).toBe("missing");
@@ -119,6 +127,21 @@ describe("loop steps", () => {
     expect(again.actions).toEqual([]);
   });
 
+  it("stops on BLOCKED without sending the executor back, and the next loop may start", () => {
+    const reviewing = loop({ status: "reviewing", round: 1 });
+    const blocked = step(reviewing, {
+      type: "review_settled",
+      ok: true,
+      text: "VERDICT: BLOCKED\nthe executor had no access to the case folder",
+      at: AT,
+    });
+    expect(blocked.loop.status).toBe("blocked");
+    expect(blocked.loop.verdicts.map((entry) => entry.verdict)).toEqual(["blocked"]);
+    expect(blocked.loop.note).toContain("could not do the work");
+    expect(blocked.actions).toEqual([]);
+    expect(isActiveLoop(blocked.loop)).toBe(false);
+  });
+
   it("ends on PASS, and on a review without a verdict or a failed review run", () => {
     const reviewing = loop({ status: "reviewing", round: 1 });
     expect(
@@ -144,6 +167,12 @@ describe("loop steps", () => {
     expect(isActiveLoop(done)).toBe(false);
     expect(step(done, { type: "stop", at: AT }).loop).toBe(done);
     expect(step(done, { type: "confirm", at: AT }).actions).toEqual([]);
+  });
+
+  it("tells the reviewer that work not done is BLOCKED, never PASS", () => {
+    const text = reviewInstruction({ round: 1, maxRounds: 3 });
+    expect(text).toContain("VERDICT: BLOCKED");
+    expect(text).toContain("Never answer PASS for work that was not done");
   });
 
   it("tells the reviewer when this is the last round", () => {

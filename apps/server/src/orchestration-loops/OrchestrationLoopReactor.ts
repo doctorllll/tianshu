@@ -13,12 +13,14 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import * as OrchestrationLoops from "./OrchestrationLoops.ts";
 
 const TERMINAL_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
@@ -47,6 +49,7 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const loops = yield* OrchestrationLoops.OrchestrationLoops;
+  const threadPlans = yield* ThreadPlans.ThreadPlans;
 
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -80,6 +83,21 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * The plan the thread's agent keeps (fastctx, DSH, Antigravity or Tianshu's own), when it was
+   * written during this run. Agents that plan outside the chat leave nothing in it to take.
+   */
+  const keptPlan = Effect.fn("OrchestrationLoopReactor.keptPlan")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    const plan = yield* threadPlans.read(threadId).pipe(Effect.option);
+    if (Option.isNone(plan)) return null;
+    const { markdown, updatedAt } = plan.value;
+    if (markdown.trim() === "" || updatedAt === null) return null;
+    return Date.parse(updatedAt) >= DateTime.toEpochMillis(run.requestedAt) ? markdown : null;
+  });
+
+  /**
    * True for the run Tianshu started to wake the planner after the executor's task ended, not
    * for the planner's own earlier run (which updates again when its task ends).
    */
@@ -103,10 +121,12 @@ const make = Effect.gen(function* () {
     const ok = run.status === "completed";
     if (loop.status === "planning" || loop.status === "plan_ready") {
       const output = yield* runOutput(loop.threadId, run.id);
+      // The proposed plan first, then the plan the agent kept, and only then its last reply.
+      const plan = output.plan ?? (yield* keptPlan(loop.threadId, run)) ?? output.reply;
       yield* loops.handle(loop.threadId, {
         type: "plan_settled",
         ok,
-        plan: output.plan ?? output.reply,
+        plan,
         at: yield* now,
       });
       return;

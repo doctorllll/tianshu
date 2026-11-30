@@ -46,14 +46,15 @@ const ACTIVE: ReadonlySet<OrchestrationLoopStatus> = new Set([
 export const isActiveLoop = (loop: Pick<OrchestrationLoop, "status">): boolean =>
   ACTIVE.has(loop.status);
 
-export type Verdict = "pass" | "fail" | "missing";
+export type Verdict = "pass" | "fail" | "blocked" | "missing";
 
-const VERDICT_LINE = /^\W*(?:\*\*|__|`)*\s*VERDICT\s*[:：]\s*(?:\*\*|__|`)*\s*(PASS|FAIL)\b/i;
+const VERDICT_LINE =
+  /^\W*(?:\*\*|__|`)*\s*VERDICT\s*[:：]\s*(?:\*\*|__|`)*\s*(PASS|FAIL|BLOCKED)\b/i;
 /** How many non-empty lines from the top may precede the verdict line. */
 const VERDICT_SEARCH_LINES = 6;
 
 /**
- * The reviewer's first lines must say `VERDICT: PASS` or `VERDICT: FAIL`. Anything else is
+ * The reviewer's first lines must say `VERDICT: PASS`, `FAIL` or `BLOCKED`. Anything else is
  * "missing": the loop does not guess a result from prose. `body` is what follows the verdict.
  */
 export function parseVerdict(text: string): { verdict: Verdict; body: string } {
@@ -71,7 +72,11 @@ export function parseVerdict(text: string): { verdict: Verdict; body: string } {
     ]
       .join("\n")
       .trim();
-    return { verdict: match[1]!.toUpperCase() === "PASS" ? "pass" : "fail", body: rest };
+    const word = match[1]!.toUpperCase();
+    return {
+      verdict: word === "PASS" ? "pass" : word === "BLOCKED" ? "blocked" : "fail",
+      body: rest,
+    };
   }
   return { verdict: "missing", body: text.trim() };
 }
@@ -116,12 +121,13 @@ export function reviewInstruction(loop: Pick<OrchestrationLoop, "round" | "maxRo
   const last = loop.round >= loop.maxRounds;
   return [
     `<tianshu_loop role="reviewer" round="${loop.round}" max="${loop.maxRounds}">`,
-    `The sub-session above carried out your plan. Check its work yourself and change nothing: read the files and the diff, and run read-only commands and tests. Then begin your reply with exactly one line, either \`VERDICT: PASS\` or \`VERDICT: FAIL\`.`,
-    `- PASS: continue below that line with the final report for the user: what was done, what changed, how you verified it, and anything left open.`,
-    `- FAIL: continue below that line with the specific findings the executor must fix, most important first. Your reply goes straight back to the executor.`,
+    `The sub-session above carried out your plan. Check its work yourself and change nothing: read the files and the diff, and run read-only commands and tests. Then begin your reply with exactly one line: \`VERDICT: PASS\`, \`VERDICT: FAIL\` or \`VERDICT: BLOCKED\`.`,
+    `- PASS: only when the plan's goal is really met. Continue below that line with the final report for the user: what was done, what changed, how you verified it, and anything left open.`,
+    `- FAIL: the executor did work but it is wrong or incomplete in ways it can fix. Continue below that line with the specific findings, most important first. Your reply goes straight back to the executor.`,
+    `- BLOCKED: the executor could not do the work, or did none of it, because of something it cannot fix itself (no access to a folder or tool, missing files or information, a sandbox or permission limit). Sending it back would change nothing. Continue below that line with what is blocking it and what the user must provide or change. Never answer PASS for work that was not done.`,
     last
       ? `This is the last round: the executor will not be sent back again. On FAIL, write the final report for the user instead, including what is still wrong.`
-      : `If the work is acceptable, prefer PASS over asking for polish.`,
+      : `If the goal is met, prefer PASS over asking for polish.`,
     `</tianshu_loop>`,
   ].join("\n");
 }
@@ -137,8 +143,10 @@ const NOTES = {
   planFailed: "The planner's last run did not finish with a plan. Send your message again.",
   reviewFailed: "The planner's review run did not finish, so there is no verdict.",
   verdictMissing:
-    "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped.",
+    "The review did not start with VERDICT: PASS, FAIL or BLOCKED, so the loop stopped.",
   exhausted: "The review still failed in the last round.",
+  blocked:
+    "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.",
 } as const;
 
 function touch(
@@ -209,6 +217,12 @@ export function step(loop: OrchestrationLoop, event: LoopEvent): LoopStep {
       if (verdict === "pass") {
         return {
           loop: touch(loop, event.at, { status: "passed", verdicts, note: null }),
+          actions: [],
+        };
+      }
+      if (verdict === "blocked") {
+        return {
+          loop: touch(loop, event.at, { status: "blocked", verdicts, note: NOTES.blocked }),
           actions: [],
         };
       }
