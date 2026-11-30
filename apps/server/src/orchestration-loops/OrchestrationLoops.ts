@@ -102,6 +102,12 @@ const patched = (
 const activeIn = (loops: ReadonlyArray<OrchestrationLoop>, threadId: ThreadId) =>
   loops.find((loop) => loop.threadId === threadId && isActiveLoop(loop));
 
+/** The thread's latest loop, if it ended blocked with an executor the user can send back in. */
+const blockedIn = (loops: ReadonlyArray<OrchestrationLoop>, threadId: ThreadId) => {
+  const latest = loops.findLast((loop) => loop.threadId === threadId);
+  return latest?.status === "blocked" && latest.childThreadId !== null ? latest : undefined;
+};
+
 const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
   store: OrchestrationLoopStore | undefined,
 ) {
@@ -133,6 +139,9 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
 
   const activeFor = (threadId: ThreadId) =>
     SubscriptionRef.get(state).pipe(Effect.map((loops) => activeIn(loops, threadId)));
+
+  const blockedFor = (threadId: ThreadId) =>
+    SubscriptionRef.get(state).pipe(Effect.map((loops) => blockedIn(loops, threadId)));
 
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -169,11 +178,15 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
         continue;
       }
       if (action.type === "stop_runs") continue;
-      // A plan that could not be started goes back to waiting for the user, who may try again.
+      // A plan that could not be started goes back to waiting for the user, who may try again;
+      // so does a blocked executor that could not be sent back in.
+      const resumed = loop.verdicts.at(-1)?.verdict === "blocked";
       loop =
         action.type === "start_executor"
           ? patched(loop, { status: "plan_ready", round: 0, note: outcome.message, updatedAt: at })
-          : patched(loop, { status: "failed", note: outcome.message, updatedAt: at });
+          : action.type === "send_feedback" && resumed
+            ? patched(loop, { status: "blocked", note: outcome.message, updatedAt: at })
+            : patched(loop, { status: "failed", note: outcome.message, updatedAt: at });
       yield* replace(loop);
       return;
     }
@@ -184,7 +197,9 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
       .withLock(
         threadId,
         Effect.gen(function* () {
-          const current = yield* activeFor(threadId);
+          const current =
+            (yield* activeFor(threadId)) ??
+            (event.type === "confirm" ? yield* blockedFor(threadId) : undefined);
           if (current === undefined) return;
           const result = step(current, event);
           if (result.loop === current) return;
@@ -241,8 +256,8 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
 
   const confirm: OrchestrationLoops["Service"]["confirm"] = Effect.fn("OrchestrationLoops.confirm")(
     function* (threadId) {
-      const loop = yield* activeFor(threadId);
-      if (loop === undefined || loop.status !== "plan_ready") {
+      const loop = (yield* activeFor(threadId)) ?? (yield* blockedFor(threadId));
+      if (loop === undefined || (loop.status !== "plan_ready" && loop.status !== "blocked")) {
         return yield* new OrchestrationLoopError({ message: "There is no plan waiting to start." });
       }
       yield* handle(threadId, { type: "confirm", at: yield* now });
@@ -252,6 +267,11 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
       );
       if (after?.status === "plan_ready" && after.note !== null) {
         return yield* new OrchestrationLoopError({ message: after.note });
+      }
+      if (loop.status === "blocked" && after?.status === "blocked" && after.note !== loop.note) {
+        return yield* new OrchestrationLoopError({
+          message: after.note ?? "The executor did not start.",
+        });
       }
     },
   );

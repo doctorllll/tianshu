@@ -15,6 +15,7 @@ import {
   OrchestrationLoopAckResult,
   OrchestrationLoopError,
   OrchestrationLoopList,
+  OrchestrationLoopPreflight,
   OrchestrationLoopThreadInput,
   StartOrchestrationLoopInput,
   StartOrchestrationLoopResult,
@@ -769,6 +770,7 @@ export const WS_METHODS = {
   startOrchestrationLoop: "orchestrationLoop.start",
   confirmOrchestrationLoop: "orchestrationLoop.confirm",
   stopOrchestrationLoop: "orchestrationLoop.stop",
+  preflightOrchestrationLoop: "orchestrationLoop.preflight",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2146,6 +2148,12 @@ const WsStopOrchestrationLoopRpc = Rpc.make(WS_METHODS.stopOrchestrationLoop, {
   error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
 });
 
+const WsPreflightOrchestrationLoopRpc = Rpc.make(WS_METHODS.preflightOrchestrationLoop, {
+  payload: OrchestrationLoopThreadInput,
+  success: OrchestrationLoopPreflight,
+  error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2766,6 +2774,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsStartOrchestrationLoopRpc,
   WsConfirmOrchestrationLoopRpc,
   WsStopOrchestrationLoopRpc,
+  WsPreflightOrchestrationLoopRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,

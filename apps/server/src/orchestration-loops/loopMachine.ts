@@ -28,7 +28,8 @@ export type LoopEvent =
 
 export type LoopAction =
   | { readonly type: "start_executor"; readonly task: string }
-  | { readonly type: "send_feedback"; readonly text: string }
+  /** `tag` keeps a second message in the same round from being taken for the first. */
+  | { readonly type: "send_feedback"; readonly text: string; readonly tag?: string }
   | { readonly type: "stop_runs" };
 
 export interface LoopStep {
@@ -130,6 +131,15 @@ function executorFeedback(input: {
   ].join("\n");
 }
 
+/** What goes to the executor when the user says the blocker is fixed. */
+function executorResume(input: Pick<OrchestrationLoop, "round" | "maxRounds">): string {
+  return [
+    `<tianshu_loop role="executor" round="${input.round}" max="${input.maxRounds}">`,
+    `The blocker is fixed (access, files or information). Carry on with the plan from where you stopped, then reply as before with what you changed and how you verified it.`,
+    `</tianshu_loop>`,
+  ].join("\n");
+}
+
 /** Added to the planner's wake-up message after the executor finished, so it reviews. */
 export function reviewInstruction(loop: Pick<OrchestrationLoop, "round" | "maxRounds">): string {
   const last = loop.round >= loop.maxRounds;
@@ -160,7 +170,7 @@ const NOTES = {
     "The review did not start with VERDICT: PASS, FAIL or BLOCKED, so the loop stopped.",
   exhausted: "The review still failed in the last round.",
   blocked:
-    "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.",
+    "The executor could not do the work. Fix what blocks it (access, files or information), then continue with the same executor.",
 } as const;
 
 function touch(
@@ -178,8 +188,24 @@ function startExecutor(loop: OrchestrationLoop, plan: string, at: string): LoopS
   };
 }
 
+/** A blocked loop is not active, but the user can say the blocker is fixed: same executor, same round. */
+function resume(loop: OrchestrationLoop, at: string): LoopStep {
+  if (loop.childThreadId === null || loop.plan === null) return { loop, actions: [] };
+  return {
+    loop: touch(loop, at, { status: "executing", note: null }),
+    actions: [
+      {
+        type: "send_feedback",
+        text: executorResume(loop),
+        tag: `resume-${loop.verdicts.length}`,
+      },
+    ],
+  };
+}
+
 export function step(loop: OrchestrationLoop, event: LoopEvent): LoopStep {
   const same: LoopStep = { loop, actions: [] };
+  if (event.type === "confirm" && loop.status === "blocked") return resume(loop, event.at);
   if (!isActiveLoop(loop)) return same;
   switch (event.type) {
     case "stop":

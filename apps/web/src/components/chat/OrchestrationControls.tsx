@@ -8,6 +8,8 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { memo, useState } from "react";
@@ -19,9 +21,11 @@ import {
   DEFAULT_MAX_ROUNDS,
   type OrchestrationConfig,
 } from "~/orchestrationStore";
+import { useChildThreadInputs } from "~/state/entities";
 import { orchestrationLoops } from "~/state/orchestrationLoops";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -111,6 +115,8 @@ function AgentModelEffortPicker(props: {
   label: string;
   providers: ReadonlyArray<ServerProvider>;
   value: OrchestrationLoopTarget | null;
+  /** What an unset permission means for this role, when it is not "same as the session". */
+  defaultMode?: RuntimeMode;
   onChange: (value: OrchestrationLoopTarget) => void;
 }) {
   const uiText = useUiText();
@@ -129,7 +135,13 @@ function AgentModelEffortPicker(props: {
   const effort = typeof savedEffort === "string" ? savedEffort : defaultEffort(control);
   const { modes } = resolveCompatibleRuntimeMode("approval-required", agent?.supportedRuntimeModes);
   const savedMode = props.value?.runtimeMode;
-  const mode = savedMode !== undefined && modes.includes(savedMode) ? savedMode : undefined;
+  const fallbackMode =
+    props.defaultMode === undefined
+      ? undefined
+      : modes.includes(props.defaultMode)
+        ? props.defaultMode
+        : modes[0];
+  const mode = savedMode !== undefined && modes.includes(savedMode) ? savedMode : fallbackMode;
 
   const emit = (
     next: ServerProvider | undefined,
@@ -245,7 +257,9 @@ function AgentModelEffortPicker(props: {
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            <SelectItem value={INHERIT}>{uiText("Same as the session")}</SelectItem>
+            {props.defaultMode === undefined ? (
+              <SelectItem value={INHERIT}>{uiText("Same as the session")}</SelectItem>
+            ) : null}
             {modes.map((item) => (
               <SelectItem key={item} value={item}>
                 {resolveRuntimeModeOption(item, messages).label}
@@ -339,6 +353,7 @@ export function OrchestrationFields(props: {
         label={uiText("Executor")}
         providers={props.providers}
         value={draft.executor}
+        defaultMode="full-access"
         onChange={draft.setExecutor}
       />
       <div className="flex items-center gap-3">
@@ -476,6 +491,33 @@ const agentLabel = (providers: ReadonlyArray<ServerProvider>, target: Orchestrat
   return `${provider?.displayName ?? target.providerInstanceId} · ${model}`;
 };
 
+/** What would stop the executor or make it wait, checked again while the plan is on show. */
+function ExecutorFindings(props: { environmentId: EnvironmentId; threadId: ThreadId }) {
+  const uiText = useUiText();
+  const query = useEnvironmentQuery(
+    orchestrationLoops.preflight({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId },
+    }),
+  );
+  const findings = query.data?.findings ?? [];
+  if (findings.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-0.5 text-xs" data-orchestration-findings="">
+      {findings.map((finding) => (
+        <div
+          key={finding.message}
+          className={
+            finding.level === "warning" ? "text-warning-foreground" : "text-muted-foreground"
+          }
+        >
+          {uiText(finding.message)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The loop's state above the composer: the plan waiting for the go-ahead, the round in progress with
  * Stop, or how the loop ended.
@@ -491,6 +533,8 @@ export function OrchestrationLoopBar(props: {
 }) {
   const uiText = useUiText();
   const { scratchWorkspaceRootFor } = useScratchProject();
+  const navigate = useNavigate();
+  const childInputs = useChildThreadInputs(scopeThreadRef(props.environmentId, props.threadId));
   const loop = useThreadOrchestrationLoop(props.environmentId, props.threadId);
   const confirm = useAtomCommand(orchestrationLoops.confirm);
   const stop = useAtomCommand(orchestrationLoops.stop);
@@ -504,6 +548,12 @@ export function OrchestrationLoopBar(props: {
     setBusy(false);
   };
   const finished = !isLoopActive(loop);
+  const canContinue = loop.status === "blocked" && loop.childThreadId !== null;
+  // The executor stopped to ask for an approval or an answer, which only the user can give.
+  const waiting =
+    loop.status === "executing" && loop.childThreadId !== null
+      ? childInputs.find((child) => child.id === loop.childThreadId)
+      : undefined;
   const folder = props.cwd ?? null;
   const scratchRoot = scratchWorkspaceRootFor(props.environmentId);
   const inScratch =
@@ -555,6 +605,31 @@ export function OrchestrationLoopBar(props: {
           )}
         </div>
       ) : null}
+      {loop.status === "planning" || loop.status === "plan_ready" ? (
+        <ExecutorFindings environmentId={props.environmentId} threadId={props.threadId} />
+      ) : null}
+      {waiting === undefined ? null : (
+        <div className="flex items-center gap-2 text-info-foreground text-xs">
+          <span className="min-w-0 truncate">
+            {waiting.hasPendingApprovals
+              ? uiText("The executor is waiting for your approval")
+              : uiText("The executor is waiting for your answer")}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={() =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(waiting.environmentId, waiting.id)),
+              })
+            }
+          >
+            {waiting.hasPendingApprovals ? uiText("Open approval") : uiText("Open question")}
+          </Button>
+        </div>
+      )}
       {loop.note ? <div className="text-muted-foreground text-xs">{uiText(loop.note)}</div> : null}
       <div className="flex justify-end gap-2">
         {loop.status === "plan_ready" ? (
@@ -599,7 +674,27 @@ export function OrchestrationLoopBar(props: {
             <Button size="sm" variant="ghost" onClick={() => setDismissed(loop.id)}>
               {uiText("Dismiss")}
             </Button>
-            <Button size="sm" onClick={() => openDialog(props.composerKey)}>
+            {canContinue ? (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    confirm({
+                      environmentId: props.environmentId,
+                      input: { threadId: props.threadId },
+                    }),
+                  )
+                }
+              >
+                {uiText("Continue")}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant={canContinue ? "outline" : "default"}
+              onClick={() => openDialog(props.composerKey)}
+            >
               {uiText("Another round")}
             </Button>
           </>

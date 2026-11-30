@@ -18,6 +18,10 @@ import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
+import {
+  executorPreflight,
+  readAntigravityConfig,
+} from "./orchestration-loops/executorPreflight.ts";
 import * as DailyNotes from "./dailyNotes/DailyNotes.ts";
 import * as ThreadPlans from "./plans/ThreadPlans.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -28,6 +32,7 @@ import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -1590,6 +1595,21 @@ export const layerWsRpc = (
       const orchestrationLoops =
         Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops)) ??
         (yield* OrchestrationLoops.make);
+      // Antigravity's settings file, read only to warn before its executor starts.
+      const loopFileSystem = yield* FileSystem.FileSystem;
+      const loopPath = yield* Path.Path;
+      const antigravityConfig = Effect.gen(function* () {
+        const home = yield* HostProcess.HomeDirectory;
+        // The environment variable only lets a test point at another file.
+        const configured = yield* Config.String("TIANSHU_ANTIGRAVITY_CONFIG").pipe(
+          Config.withDefault(""),
+          Effect.orElseSucceed(() => ""),
+        );
+        return yield* readAntigravityConfig(
+          loopFileSystem,
+          configured !== "" ? configured : loopPath.join(home, ".gemini", "config", "config.json"),
+        );
+      });
       const threadPlans =
         Option.getOrUndefined(yield* Effect.serviceOption(ThreadPlans.ThreadPlans)) ??
         ThreadPlans.unavailable;
@@ -2799,6 +2819,20 @@ export const layerWsRpc = (
           orchestrationLoops.confirm(input.threadId).pipe(Effect.as({})),
         [WS_METHODS.stopOrchestrationLoop]: (input) =>
           orchestrationLoops.stop(input.threadId).pipe(Effect.as({})),
+        [WS_METHODS.preflightOrchestrationLoop]: Effect.fn("ws.preflightOrchestrationLoop")(
+          function* (input) {
+            const loop = yield* orchestrationLoops.activeFor(input.threadId);
+            if (loop === undefined) return { findings: [] };
+            const providers = yield* providerRegistry.getProviders;
+            return {
+              findings: yield* executorPreflight({
+                loop,
+                providers,
+                readAntigravityConfig: antigravityConfig,
+              }),
+            };
+          },
+        ),
         [WS_METHODS.subscribeThreadPlan]: (input) => threadPlans.changes(input.threadId),
         [WS_METHODS.writeThreadPlan]: (input) => threadPlans.write({ ...input, updatedBy: "user" }),
         [WS_METHODS.dailyNotesList]: () => dailyNotes.list,

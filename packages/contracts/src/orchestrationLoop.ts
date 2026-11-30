@@ -17,8 +17,8 @@ export const OrchestrationLoopTarget = Schema.Struct({
   options: Schema.Array(ProviderOptionSelection),
   /**
    * What the agent may do without asking, chosen by the user for this role. Absent: follow the
-   * thread (the planner) or the planner's thread (the executor). An executor's mode is not held
-   * to its parent's, because the user set it here, knowing what the plan will run.
+   * thread (the planner) or full access (the executor, which works unattended). An executor's
+   * mode is not held to its parent's, because the user set it here.
    */
   runtimeMode: Schema.optional(RuntimeMode),
 });
@@ -95,6 +95,18 @@ export type OrchestrationLoopThreadInput = typeof OrchestrationLoopThreadInput.T
 
 export const OrchestrationLoopAckResult = Schema.Struct({});
 export type OrchestrationLoopAckResult = typeof OrchestrationLoopAckResult.Type;
+
+/** Something to know before the executor starts: what would stop it, or make it wait. */
+export const OrchestrationLoopFinding = Schema.Struct({
+  level: Schema.Literals(["warning", "info"]),
+  message: Schema.String,
+});
+export type OrchestrationLoopFinding = typeof OrchestrationLoopFinding.Type;
+
+export const OrchestrationLoopPreflight = Schema.Struct({
+  findings: Schema.Array(OrchestrationLoopFinding),
+});
+export type OrchestrationLoopPreflight = typeof OrchestrationLoopPreflight.Type;
 
 export class OrchestrationLoopError extends Schema.TaggedError<OrchestrationLoopError>()(
   "OrchestrationLoopError",

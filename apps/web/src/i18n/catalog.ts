@@ -9890,12 +9890,20 @@ export const zhCN: Readonly<Record<string, string>> = {
     "验收没有以 VERDICT: PASS 或 VERDICT: FAIL 开头，编排已停止。",
   "The review still failed in the last round.": "最后一轮验收仍未通过。",
   "Same as the session": "跟随会话",
+  "The executor could not do the work. Fix what blocks it (access, files or information), then continue with the same executor.":
+    "执行方没能完成工作。先解决卡住它的问题（权限、文件或信息），再让同一个执行方继续。",
+  "The executor is waiting for your approval": "执行方在等你批准",
+  "The executor is waiting for your answer": "执行方在等你回答",
+  "The executor is set to ask before it acts, so it will wait for you at each step. Choose full access to run it unattended.":
+    "执行方被设成动手前先询问，每一步都要等你。想让它无人值守地跑，请选「完全访问」。",
+  "Antigravity's terminal sandbox is on, so the executor's commands may be refused. Turn it off in Antigravity's permission settings.":
+    "Antigravity 的终端沙盒开着，执行方的命令可能被拒。请在 Antigravity 的权限设置里关掉。",
+  "Antigravity denies file access outside the project, so the executor cannot read or write there. Allow it in Antigravity's permission settings.":
+    "Antigravity 禁止访问项目之外的文件，执行方读写不了那里。请在 Antigravity 的权限设置里放开。",
   "The executor works in {folder}": "执行方在这个文件夹里干活：{folder}",
   "This thread has no project, so the executor would work in an empty temporary folder and cannot see your files. Start a thread in the folder's project and turn orchestration on there.":
     "这个线程没有项目，执行方会落在一个空的临时文件夹里，看不到你的材料。请在目标文件夹对应的项目里新开线程，再开编排。",
   "The plan waits in the new thread until you start it.": "计划写好后会在新会话里等你点开始。",
-  "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.":
-    "执行方没能完成工作。先解决卡住它的问题（权限、文件或信息），再开下一轮。",
   "The review did not start with VERDICT: PASS, FAIL or BLOCKED, so the loop stopped.":
     "验收没有以 VERDICT: PASS、FAIL 或 BLOCKED 开头，编排已停止。",
 };

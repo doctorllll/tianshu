@@ -155,6 +155,32 @@ describe("loop steps", () => {
     expect(isActiveLoop(blocked.loop)).toBe(false);
   });
 
+  it("sends the same executor back in when the user continues a blocked loop", () => {
+    const blocked = loop({
+      status: "blocked",
+      round: 2,
+      plan: "Plan A",
+      childThreadId: "child-1" as never,
+      taskId: "task-1",
+      verdicts: [{ round: 2, verdict: "blocked", at: AT }],
+      note: "no access",
+    });
+    const result = step(blocked, { type: "confirm", at: AT });
+    expect(result.loop).toMatchObject({ status: "executing", round: 2, note: null });
+    expect(result.actions).toHaveLength(1);
+    expect(result.actions[0]).toMatchObject({ type: "send_feedback", tag: "resume-1" });
+    expect((result.actions[0] as { text: string }).text).toContain("The blocker is fixed");
+  });
+
+  it("only continues a blocked loop that has an executor to send back in", () => {
+    expect(step(loop({ status: "blocked", plan: "Plan A" }), { type: "confirm", at: AT })).toEqual({
+      loop: loop({ status: "blocked", plan: "Plan A" }),
+      actions: [],
+    });
+    const passed = loop({ status: "passed", plan: "Plan A", childThreadId: "child-1" as never });
+    expect(step(passed, { type: "confirm", at: AT }).actions).toEqual([]);
+  });
+
   it("ends on PASS, and on a review without a verdict or a failed review run", () => {
     const reviewing = loop({ status: "reviewing", round: 1 });
     expect(

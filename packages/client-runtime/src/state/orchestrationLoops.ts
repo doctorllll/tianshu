@@ -4,6 +4,7 @@ import { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -27,6 +28,13 @@ export function createOrchestrationLoopAtoms<R, E>(
     stop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration-loops:stop",
       tag: WS_METHODS.stopOrchestrationLoop,
+    }),
+    /** What would stop or hold up the executor, read again every few seconds while it is shown. */
+    preflight: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration-loops:preflight",
+      tag: WS_METHODS.preflightOrchestrationLoop,
+      staleTimeMs: 2_000,
+      refreshIntervalMs: 5_000,
     }),
   };
 }

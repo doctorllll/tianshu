@@ -12507,10 +12507,16 @@
   "2a1dcf11a42e419e": "The review did not start with VERDICT: PASS or VERDICT: FAIL, so the loop stopped.",
   "eb79f420b65be5f0": "Same as the session",
   "930354ccf8a7f400": "The plan waits in the new thread until you start it.",
-  "27531bcec3206533": "The executor could not do the work. Fix what blocks it (access, files or information), then start another round.",
   "319c5b42f2ec5e25": "The review did not start with VERDICT: PASS, FAIL or BLOCKED, so the loop stopped.",
   "41bb49a3d0d74775": "Permissions",
   "af1ccaffb0126a0e": "Blocked",
   "a85ef2e4d743d0b4": "The executor works in {folder}",
-  "9f68bb041cbd6307": "This thread has no project, so the executor would work in an empty temporary folder and cannot see your files. Start a thread in the folder's project and turn orchestration on there."
+  "9f68bb041cbd6307": "This thread has no project, so the executor would work in an empty temporary folder and cannot see your files. Start a thread in the folder's project and turn orchestration on there.",
+  "1bd7f1cc0f8b1c69": "The executor could not do the work. Fix what blocks it (access, files or information), then continue with the same executor.",
+  "80a6ad24031d313d": "Continue",
+  "d90b694e59b300d4": "The executor is waiting for your approval",
+  "f736b82e82311694": "The executor is waiting for your answer",
+  "3f43e25a6e87c2cc": "The executor is set to ask before it acts, so it will wait for you at each step. Choose full access to run it unattended.",
+  "0bd42fc46414a8b0": "Antigravity's terminal sandbox is on, so the executor's commands may be refused. Turn it off in Antigravity's permission settings.",
+  "7b484147d93ee306": "Antigravity denies file access outside the project, so the executor cannot read or write there. Allow it in Antigravity's permission settings."
 }

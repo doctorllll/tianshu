@@ -2734,13 +2734,14 @@ const make = Effect.gen(function* () {
         if (loop.childThreadId === null) {
           return yield* failure("task_not_found", "The loop has no executor to send findings to.");
         }
+        const feedbackKey = action.tag === undefined ? "feedback" : `feedback:${action.tag}`;
         const result = yield* threadManagement
           .sendToThread({
             projectId: parent.thread.projectId,
-            commandId: CommandId.make(`server:loop:${loop.id}:round:${loop.round}:feedback`),
+            commandId: CommandId.make(`server:loop:${loop.id}:round:${loop.round}:${feedbackKey}`),
             threadId: loop.childThreadId,
             senderThreadId: loop.threadId,
-            messageId: MessageId.make(`message:loop:${loop.id}:round:${loop.round}:feedback`),
+            messageId: MessageId.make(`message:loop:${loop.id}:round:${loop.round}:${feedbackKey}`),
             text: action.text,
             attachments: [],
             // Queued, never steered: the executor's last round has already finished.
@@ -2787,10 +2788,10 @@ const make = Effect.gen(function* () {
         cwd: yield* parentWorkspaceCwd(planner),
         skipProjectEnablementFilter: false,
       });
-      // The user chose the executor's mode when starting the loop, so it is not held to the
-      // planner thread's; only what the provider offers can lower it.
+      // The executor does all the work unattended, so without a choice it gets full access, not
+      // the planner thread's mode; only what the provider offers can lower it.
       const runtimeMode = yield* resolveRuntimeMode(
-        loop.executor.runtimeMode ?? planner.thread.runtimeMode,
+        loop.executor.runtimeMode ?? "full-access",
         undefined,
         target,
       );
