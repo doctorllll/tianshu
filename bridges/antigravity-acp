@@ -13,7 +13,11 @@ ports and the CSRF token; nothing else is read from the App.
 Other apps run the same engine and register in the same directory (Gemini.app starts its built-in
 Antigravity there with its own sign-in); only a server started by the Antigravity App is used.
 
-Environment: AG_DAEMON_DIR (default ~/.gemini/antigravity/daemon), AG_APP (default /Applications/Antigravity.app).
+A folder the App has no project for gets one (CreateProject, shaped like the App's own), so the
+conversation lands in a project instead of "outside of any project".
+
+Environment: AG_DAEMON_DIR (default ~/.gemini/antigravity/daemon), AG_APP (default /Applications/Antigravity.app),
+AG_AUTO_PROJECT=0 (do not create projects).
 """
 import glob, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 
@@ -218,12 +222,56 @@ def project_for(uri):
     return None
 
 
+def too_broad(path):
+    home = os.path.expanduser("~")
+    return path in ("/", home, os.path.dirname(home))
+
+
+def git_branch(path):
+    if not os.path.exists(os.path.join(path, ".git")):
+        return None
+    try:
+        out = subprocess.run(["git", "-C", path, "symbolic-ref", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    return out or "main"
+
+
+def create_project(cwd, uri):
+    """A project for this folder, shaped as the App's own 'new project' writes it. Returns its id."""
+    path = os.path.abspath(cwd)
+    base = os.path.basename(path.rstrip("/")) or "folder"
+    name = "Tianshu · " + base if "/.tianshu/scratch/" in path + "/" else base
+    branch = git_branch(path)
+    resource = {"gitFolder": {"folderUri": uri, "defaultBranch": branch}} if branch else {"folderUri": uri}
+    pid = str(uuid.uuid4())
+    for label in (name, "%s (%s)" % (name, pid[:4])):  # names are unique in the App
+        project = {"id": pid, "name": label, "projectResources": {"resources": [resource]},
+                   "permissionGrants": {"v2Migrated": True}, "settings": {}, "isWorkspaceOnly": False}
+        try:
+            ls("CreateProject", {"project": project})
+            return pid
+        except RuntimeError as e:
+            if "already_exists" not in str(e):
+                return None
+    return None
+
+
+def ensure_project(cwd, uri):
+    """The App's project for this folder; one is made when there is none (AG_AUTO_PROJECT=0 turns that off)."""
+    found = project_for(uri)
+    if found or os.environ.get("AG_AUTO_PROJECT") == "0" or too_broad(os.path.abspath(cwd)):
+        return found
+    return create_project(cwd, uri) or project_for(uri)
+
+
 def start_cascade(cid, cwd):
     body = {"cascadeId": cid, "source": "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",
             "trajectoryType": "CORTEX_TRAJECTORY_TYPE_CASCADE"}
     if cwd:
         uri = folder_uri(cwd)
-        project = project_for(uri)
+        project = ensure_project(cwd, uri)
         if project:
             body["workspaceUris"] = []
             body["projectEnvConfig"] = {"projectId": project, "defaultProjectEnvironment": {}}
