@@ -32,6 +32,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
+import * as AcpSessionMeta from "./AcpSessionMeta.ts";
 import { isZcodeAcpCommand } from "./zcodeAcp.ts";
 import {
   makeZcodeBuiltinTables,
@@ -553,7 +554,7 @@ export class AcpRegistryCatalog extends Context.Service<
 const layer = (options: AcpRegistryCatalogOptions) =>
   Layer.effect(AcpRegistryCatalog, makeAcpRegistryCatalog(options));
 
-export const layerFromHost = Layer.merge(
+export const layerFromHost = Layer.mergeAll(
   Layer.unwrap(
     Effect.gen(function* () {
       const { paths } = yield* ProviderHost.ProviderHost;
@@ -568,6 +569,7 @@ export const layerFromHost = Layer.merge(
     }),
   ),
   AcpRegistryRuntimeCoordinator.layer,
+  AcpSessionMeta.layer,
 );
 
 export interface AcpRegistryCatalogOptions {

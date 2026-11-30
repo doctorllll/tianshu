@@ -84,6 +84,7 @@ import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCod
 import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import * as AcpSessionMeta from "@t3tools/provider-acp-registry/server/AcpSessionMeta";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
@@ -112,6 +113,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DailyNotes from "./dailyNotes/DailyNotes.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLoopReactor.ts";
+import * as ProjectProfiles from "./projectProfiles/ProjectProfiles.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "./plans/ThreadPlans.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
@@ -789,6 +791,19 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(OrchestrationLoops.layer),
     Layer.provide(layerThreadPlans),
   ),
+  // Agents that ask for it get notes on the project folder when they open a new session there.
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const profiles = yield* ProjectProfiles.ProjectProfiles;
+      const sessionMeta = yield* AcpSessionMeta.AcpSessionMeta;
+      yield* sessionMeta.setSource(({ cwd }) =>
+        profiles.forFolder(cwd).pipe(Effect.map(ProjectProfiles.profileMeta)),
+      );
+      yield* ProjectProfiles.warmNewProjects().pipe(
+        Effect.provideService(ProjectProfiles.ProjectProfiles, profiles),
+      );
+    }),
+  ).pipe(Layer.provide(ProjectProfiles.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,

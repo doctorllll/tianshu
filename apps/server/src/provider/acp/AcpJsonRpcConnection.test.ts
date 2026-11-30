@@ -1146,6 +1146,52 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
+  it.effect("adds the app's notes to session/new only, next to the negotiated meta", () => {
+    const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
+    const asked: Array<{ cwd: string; advertised: unknown }> = [];
+    return Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+      const started = yield* runtime.start();
+      yield* runtime.forkSession(started.sessionId);
+      const payloadOf = (method: string) =>
+        requestEvents.find((event) => event.method === method && event.status === "started")
+          ?.payload;
+      expect(payloadOf("session/new")).toMatchObject({
+        _meta: { negotiated: "0.0.0", tianshu: { projectProfile: { displayName: "demo" } } },
+      });
+      // A fork or a resume continues a session that already has its project.
+      expect(JSON.stringify(payloadOf("session/fork"))).not.toContain("projectProfile");
+      expect(asked).toEqual([{ cwd: process.cwd(), advertised: expect.anything() }]);
+    }).pipe(
+      Effect.provide(
+        AcpSessionRuntime.layer({
+          authMethodId: "test",
+          spawn: {
+            command: mockAgentCommand,
+            args: mockAgentArgs,
+            env: { T3_ACP_SESSION_LIFECYCLE: "1" },
+          },
+          sessionMeta: (initializeResult) => ({
+            negotiated: initializeResult.agentInfo?.version ?? "none",
+          }),
+          newSessionMeta: ({ initializeResult, cwd }) =>
+            Effect.sync(() => {
+              asked.push({ cwd, advertised: initializeResult.agentCapabilities });
+              return { tianshu: { projectProfile: { displayName: "demo" } } };
+            }),
+          cwd: process.cwd(),
+          clientInfo: { name: "t3-test", version: "0.0.0" },
+          requestLogger: (event) =>
+            Effect.sync(() => {
+              requestEvents.push(event);
+            }),
+        }),
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  });
+
   it.effect("rejects unauthenticated ACP session lifecycle requests", () =>
     Effect.gen(function* () {
       const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;

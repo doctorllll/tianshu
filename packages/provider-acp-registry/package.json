@@ -23,6 +23,10 @@
       "types": "./src/server/AcpRegistrySupport.ts",
       "import": "./src/server/AcpRegistrySupport.ts"
     },
+    "./server/AcpSessionMeta": {
+      "types": "./src/server/AcpSessionMeta.ts",
+      "import": "./src/server/AcpSessionMeta.ts"
+    },
     "./server/AcpRegistryRuntimeCoordinator": {
       "types": "./src/server/AcpRegistryRuntimeCoordinator.ts",
       "import": "./src/server/AcpRegistryRuntimeCoordinator.ts"

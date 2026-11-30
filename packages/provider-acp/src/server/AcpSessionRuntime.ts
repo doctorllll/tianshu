@@ -141,6 +141,14 @@ export interface AcpSessionRuntimeOptions {
   readonly sessionMeta?: (
     initializeResult: EffectAcpSchema.InitializeResponse,
   ) => EffectAcpSchema.NewSessionRequest["_meta"] | undefined;
+  /**
+   * More `_meta` for session/new only, for what takes a moment to work out (the app's notes on
+   * the folder). It joins `sessionMeta`'s and never blocks a session: a slow or failed one is dropped.
+   */
+  readonly newSessionMeta?: (input: {
+    readonly initializeResult: EffectAcpSchema.InitializeResponse;
+    readonly cwd: string;
+  }) => Effect.Effect<EffectAcpSchema.NewSessionRequest["_meta"] | undefined>;
   readonly transformStdout?: EffectAcpClient.AcpClientOptions["transformStdout"];
   readonly transformSessionUpdate?: (
     notification: EffectAcpSchema.SessionNotification,
@@ -2454,10 +2462,18 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           });
         }
       } else {
+        const extraMeta =
+          options.newSessionMeta === undefined
+            ? undefined
+            : yield* options.newSessionMeta({ initializeResult, cwd: options.cwd }).pipe(
+                Effect.timeout("20 seconds"),
+                Effect.orElseSucceed(() => undefined),
+              );
         const createPayload = {
           cwd: options.cwd,
           mcpServers: sessionMcpServers(initializeResult),
           ...additionalDirectories,
+          ...(extraMeta == null ? {} : { _meta: { ...additionalDirectories._meta, ...extraMeta } }),
         } satisfies EffectAcpSchema.NewSessionRequest;
         const created = yield* runLoggedRequest(
           "session/new",

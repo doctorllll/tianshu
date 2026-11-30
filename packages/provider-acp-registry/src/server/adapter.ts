@@ -48,6 +48,7 @@ import {
 } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
+import * as AcpSessionMeta from "./AcpSessionMeta.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -141,6 +142,7 @@ function makeAcpRegistryRuntime(
   options: AcpRegistryAdapterV2Options,
   catalog: AcpRegistrySupport.AcpRegistryCatalog["Service"],
   acceptedModels: { current: ReadonlyArray<string> },
+  sessionMeta?: AcpSessionMeta.AcpSessionMeta["Service"],
 ) {
   return (
     input: AcpAdapterV2RuntimeInput,
@@ -174,6 +176,15 @@ function makeAcpRegistryRuntime(
                   env: { ...resolved.spawn.env, ...processEnvironment },
                 },
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
+          // Only an agent that asked for the app's notes on the folder is sent them.
+          ...(sessionMeta === undefined
+            ? {}
+            : {
+                newSessionMeta: ({ initializeResult, cwd }) =>
+                  AcpSessionMeta.wantsProjectProfile(initializeResult)
+                    ? sessionMeta.forNewSession({ cwd })
+                    : Effect.undefined,
+              }),
           customModels: [
             ...readCustomModelEntries(options.settings.customModels).map((entry) => entry.slug),
             ...acceptedModels.current,
@@ -204,6 +215,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
   const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
   const runtimeCoordinator = Option.getOrUndefined(
     yield* Effect.serviceOption(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator),
+  );
+  const sessionMeta = Option.getOrUndefined(
+    yield* Effect.serviceOption(AcpSessionMeta.AcpSessionMeta),
   );
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
   const startupKey =
@@ -374,7 +388,8 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       ? {}
       : { nativeMcpServers: zcodeMcpServers, promptInstructionsLast: true }),
     makeRuntime:
-      options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog, acceptedModels),
+      options.makeRuntime ??
+      makeAcpRegistryRuntime(runtimeOptions, catalog, acceptedModels, sessionMeta),
     ...(runtimeCoordinator === undefined
       ? {}
       : {
