@@ -965,6 +965,12 @@ function isCompactCommand(message: ProviderAdapter.ProviderAdapterV2TurnMessage)
 
 const STEERING_EXTENSION_METHOD = "_session/steering";
 
+/** The agent has no running turn to read the steer (`promptRequired`): it goes out as a follow-up. */
+export class AcpSteeringDeclined extends Schema.TaggedError<AcpSteeringDeclined>()(
+  "AcpSteeringDeclined",
+  {},
+) {}
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
@@ -984,7 +990,7 @@ export const sendSteeringExtension = (
   runtime: Pick<AcpSessionRuntime.AcpSessionRuntime["Service"], "request">,
   sessionId: string,
   text: string,
-): Effect.Effect<undefined, EffectAcpErrors.AcpError> =>
+): Effect.Effect<undefined, EffectAcpErrors.AcpError | AcpSteeringDeclined> =>
   runtime
     .request(STEERING_EXTENSION_METHOD, {
       sessionId,
@@ -992,20 +998,25 @@ export const sendSteeringExtension = (
       _meta: { steering: { priority: "now" } },
     })
     .pipe(
-      Effect.flatMap((reply) => {
-        const outcome = isRecord(reply) ? reply.outcome : undefined;
-        // `queued` and `startedNewTurn` still leave the text with the agent; only an idle session
-        // (`promptRequired`) or an unknown reply leaves it to the orchestrator's follow-up.
-        return outcome === "injected" || outcome === "queued" || outcome === "startedNewTurn"
-          ? Effect.undefined
-          : Effect.fail(
-              new EffectAcpErrors.AcpRequestError({
-                code: -32000,
-                errorMessage: `The agent did not take the steering message (${String(outcome)}).`,
-                method: STEERING_EXTENSION_METHOD,
-              }),
-            );
-      }),
+      Effect.flatMap(
+        (reply): Effect.Effect<undefined, EffectAcpErrors.AcpError | AcpSteeringDeclined> => {
+          const outcome = isRecord(reply) ? reply.outcome : undefined;
+          // `queued` and `startedNewTurn` still leave the text with the agent. An idle session
+          // (`promptRequired`) declines, so the orchestrator sends the text as a follow-up instead of
+          // retrying a steer that cannot land; an unknown reply stays an error.
+          if (outcome === "injected" || outcome === "queued" || outcome === "startedNewTurn") {
+            return Effect.undefined;
+          }
+          if (outcome === "promptRequired") return Effect.fail(new AcpSteeringDeclined());
+          return Effect.fail(
+            new EffectAcpErrors.AcpRequestError({
+              code: -32000,
+              errorMessage: `The agent did not take the steering message (${String(outcome)}).`,
+              method: STEERING_EXTENSION_METHOD,
+            }),
+          );
+        },
+      ),
     );
 
 function negotiatedCapabilities(
@@ -10209,12 +10220,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 Effect.mapError((cause) =>
                   cause._tag === "ProviderAdapterSteerRunUnsupportedError"
                     ? cause
-                    : new ProviderAdapter.ProviderAdapterSteerRunError({
-                        driver,
-                        providerThreadId: turnInput.providerThread.id,
-                        providerTurnId: turnInput.providerTurnId,
-                        cause,
-                      }),
+                    : cause._tag === "AcpSteeringDeclined"
+                      ? new ProviderAdapter.ProviderAdapterSteerDeclinedError({
+                          driver,
+                          providerThreadId: turnInput.providerThread.id,
+                          providerTurnId: turnInput.providerTurnId,
+                        })
+                      : new ProviderAdapter.ProviderAdapterSteerRunError({
+                          driver,
+                          providerThreadId: turnInput.providerThread.id,
+                          providerTurnId: turnInput.providerTurnId,
+                          cause,
+                        }),
                 ),
               ),
           ),

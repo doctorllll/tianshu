@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -12,7 +13,7 @@ describe("ACP steering extension", () => {
     assert.isFalse(acpAdvertisesSteeringExtension(undefined));
   });
 
-  it.effect("sends the text now and fails when the agent has no turn to take it", () =>
+  it.effect("sends the text now and declines when the agent has no turn to take it", () =>
     Effect.gen(function* () {
       const calls: Array<[string, unknown]> = [];
       const runtime = (outcome: string) => ({
@@ -37,6 +38,18 @@ describe("ACP steering extension", () => {
         sendSteeringExtension(runtime("promptRequired"), "session-1", "too late"),
       );
       assert.isTrue(Exit.isFailure(idle));
+      if (Exit.isFailure(idle)) {
+        const error = Cause.squash(idle.cause) as { readonly _tag?: string };
+        assert.strictEqual(error._tag, "AcpSteeringDeclined");
+      }
+      const unknown = yield* Effect.exit(
+        sendSteeringExtension(runtime("mystery"), "session-1", "huh"),
+      );
+      assert.isTrue(Exit.isFailure(unknown));
+      if (Exit.isFailure(unknown)) {
+        const error = Cause.squash(unknown.cause) as { readonly _tag?: string };
+        assert.notStrictEqual(error._tag, "AcpSteeringDeclined");
+      }
     }),
   );
 });
