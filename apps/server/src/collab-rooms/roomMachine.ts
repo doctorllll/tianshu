@@ -1,0 +1,312 @@
+/**
+ * The rules of a collaboration room, as pure functions: whom a message is for, who takes the
+ * floor next, when a chain of turns must stop. The service saves rooms and carries out the
+ * actions; the reactor says when a member's run ended.
+ */
+import type {
+  CollabRoom,
+  CollabRoomMember,
+  CollabRoomMessage,
+  CollabRoomNote,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
+
+/** Messages kept in a room; older ones are dropped, and numbers are not reused. */
+export const KEPT_MESSAGES = 300;
+
+export type RoomAction =
+  /** Ask a member to take its turn: `text` goes to its session as a message. */
+  | {
+      readonly type: "send_turn";
+      readonly member: CollabRoomMember;
+      readonly messageId: MessageId;
+      readonly text: string;
+    }
+  /** Interrupt the member working now. */
+  | { readonly type: "stop_turn"; readonly threadId: ThreadId };
+
+export type RoomEvent =
+  | { readonly type: "user_posted"; readonly text: string; readonly at: string }
+  | {
+      readonly type: "turn_settled";
+      readonly messageId: MessageId;
+      readonly ok: boolean;
+      readonly reply: string | null;
+      /** Why the run did not finish, when it did not. */
+      readonly detail: string | null;
+      readonly at: string;
+    }
+  /** The member could not be asked at all. */
+  | {
+      readonly type: "turn_not_started";
+      readonly messageId: MessageId;
+      readonly detail: string;
+      readonly at: string;
+    }
+  | { readonly type: "stop"; readonly at: string };
+
+export interface RoomStep {
+  readonly room: CollabRoom;
+  readonly actions: ReadonlyArray<RoomAction>;
+}
+
+const lastSeq = (room: CollabRoom) => room.messages.at(-1)?.seq ?? 0;
+
+const memberNamed = (room: CollabRoom, name: string) =>
+  room.members.find((member) => member.name === name);
+
+/** Names, longest first, so that a name that starts another does not win by accident. */
+const namesLongestFirst = (members: ReadonlyArray<CollabRoomMember>) =>
+  members.map((member) => member.name).toSorted((a, b) => b.length - a.length);
+
+const EMAIL_CHAR = /[A-Za-z0-9._%+-]/;
+
+/** The members a user's message names with @, in the order they appear; each once. */
+export function mentionsIn(text: string, members: ReadonlyArray<CollabRoomMember>): string[] {
+  const names = namesLongestFirst(members);
+  const lower = text.toLowerCase();
+  const found: string[] = [];
+  for (let index = 0; index < lower.length; index += 1) {
+    if (lower[index] !== "@") continue;
+    // An @ glued to a word before it is an address, not a mention.
+    const before = index === 0 ? "" : text.charAt(index - 1);
+    if (before !== "" && EMAIL_CHAR.test(before)) continue;
+    const rest = lower.slice(index + 1);
+    const hit = names.find((name) => rest.startsWith(name.toLowerCase()));
+    if (hit !== undefined && !found.includes(hit)) found.push(hit);
+  }
+  return found;
+}
+
+const LINE_DECORATION = /^[\s>*_\-→]+/;
+const NAME_TRAILER = /^[\s*_:,，：、]+/;
+
+/**
+ * The members a reply hands the floor to: those named at the start of a line. A name inside a
+ * sentence is only a mention, so a reply that talks about someone does not wake them.
+ */
+export function handoffsIn(
+  reply: string,
+  members: ReadonlyArray<CollabRoomMember>,
+  self: string,
+): string[] {
+  const names = namesLongestFirst(members);
+  const found: string[] = [];
+  for (const line of reply.split("\n")) {
+    let rest = line.replace(LINE_DECORATION, "");
+    while (rest.startsWith("@")) {
+      const lowerRest = rest.slice(1).toLowerCase();
+      const hit = names.find((name) => lowerRest.startsWith(name.toLowerCase()));
+      if (hit === undefined) break;
+      if (hit !== self && !found.includes(hit)) found.push(hit);
+      rest = rest.slice(1 + hit.length).replace(NAME_TRAILER, "");
+    }
+  }
+  return found;
+}
+
+const withMessage = (room: CollabRoom, message: Omit<CollabRoomMessage, "seq">): CollabRoom => {
+  const messages = [...room.messages, { ...message, seq: lastSeq(room) + 1 }];
+  return {
+    ...room,
+    messages: messages.length > KEPT_MESSAGES ? messages.slice(-KEPT_MESSAGES) : messages,
+    updatedAt: message.at,
+  };
+};
+
+const withNote = (room: CollabRoom, at: string, note: CollabRoomNote): CollabRoom =>
+  withMessage(room, {
+    at,
+    author: "note",
+    member: note.member,
+    text: "",
+    note,
+    to: [],
+  });
+
+const intro = (room: CollabRoom, me: CollabRoomMember) =>
+  [
+    `You are "${me.name}", a member of the collaboration room "${room.title}".`,
+    "Everyone in the room is an equal: nobody directs anybody else, and each member has strengths of its own.",
+    "Members:",
+    ...room.members.map(
+      (member) =>
+        `- ${member.name}${member.name === me.name ? " (you)" : ""}: ${member.strength.trim() === "" ? "no note" : member.strength.trim()}`,
+    ),
+    "You all work in the same project folder, one member at a time.",
+    "What you reply is posted to the room for the others to read. To hand the floor to another member, start a line with @name followed by what you need from them. A reply without such a line gives the floor back to the user.",
+    "Reply in the language the user writes in.",
+  ].join("\n");
+
+const reminder = (room: CollabRoom) =>
+  `(Room "${room.title}", members: ${room.members.map((member) => member.name).join(", ")}. To hand the floor on, start a line with @name; a reply without such a line gives it back to the user.)`;
+
+/** What a member is told when its turn comes: what it has not seen yet, from everyone else. */
+export function relayText(room: CollabRoom, me: CollabRoomMember): string {
+  const unseen = room.messages.filter(
+    (message) =>
+      message.seq > me.seen &&
+      message.author !== "note" &&
+      !(message.author === "member" && message.member === me.name),
+  );
+  const said = unseen.map(
+    (message) =>
+      `--- ${message.author === "user" ? "The user" : (message.member ?? "A member")}\n${message.text}`,
+  );
+  return [
+    me.introduced ? reminder(room) : intro(room, me),
+    "",
+    me.introduced ? "New in the room:" : "In the room so far:",
+    ...said,
+    "",
+    `It is your turn, ${me.name}.`,
+  ].join("\n");
+}
+
+/** Gives the floor to the next member waiting, or back to the user when no one is. */
+function startNext(room: CollabRoom, at: string): RoomStep {
+  const [name, ...rest] = room.queue;
+  const member = name === undefined ? undefined : memberNamed(room, name);
+  if (name === undefined) {
+    return {
+      room: { ...room, status: "idle", active: null, queue: [], updatedAt: at },
+      actions: [],
+    };
+  }
+  if (member === undefined) return startNext({ ...room, queue: rest }, at);
+  const messageId = `message:room:${room.id}:${lastSeq(room)}:${member.threadId}` as MessageId;
+  const text = relayText(room, member);
+  const asked: CollabRoomMember = { ...member, introduced: true, seen: lastSeq(room) };
+  return {
+    room: {
+      ...room,
+      status: "running",
+      active: { member: member.name, messageId },
+      queue: rest,
+      members: room.members.map((candidate) =>
+        candidate.name === member.name ? asked : candidate,
+      ),
+      updatedAt: at,
+    },
+    actions: [{ type: "send_turn", member: asked, messageId, text }],
+  };
+}
+
+const ended = (room: CollabRoom, at: string): CollabRoom => ({
+  ...room,
+  status: "idle",
+  active: null,
+  queue: [],
+  updatedAt: at,
+});
+
+/** Applies what happened to the room; says what the service must do about it. */
+export function step(room: CollabRoom, event: RoomEvent): RoomStep {
+  switch (event.type) {
+    case "user_posted": {
+      const named = mentionsIn(event.text, room.members);
+      // Without an @, the member who spoke last carries on; a new room starts with its first.
+      const fallback = room.lastSpeaker ?? room.members[0]?.name;
+      const to = named.length > 0 ? named : fallback === undefined ? [] : [fallback];
+      const posted = withMessage(room, {
+        at: event.at,
+        author: "user",
+        member: null,
+        text: event.text,
+        note: null,
+        to,
+      });
+      // The user's words replace whatever was waiting for the floor, and a new chain begins.
+      const next = { ...posted, queue: to, hops: 0 };
+      return next.active === null ? startNext(next, event.at) : { room: next, actions: [] };
+    }
+    case "turn_settled": {
+      const turn = room.active;
+      if (turn === null || turn.messageId !== event.messageId) return { room, actions: [] };
+      const reply = (event.reply ?? "").trim();
+      if (!event.ok || reply === "") {
+        const detail = event.ok ? "The member finished without a reply." : event.detail;
+        return {
+          room: withNote(ended(room, event.at), event.at, {
+            code: "turn_failed",
+            member: turn.member,
+            detail,
+          }),
+          actions: [],
+        };
+      }
+      const to = handoffsIn(reply, room.members, turn.member);
+      const spoke = withMessage(room, {
+        at: event.at,
+        author: "member",
+        member: turn.member,
+        text: reply,
+        note: null,
+        to,
+      });
+      const queue = [...spoke.queue, ...to.filter((name) => !spoke.queue.includes(name))];
+      const hops = spoke.hops + 1;
+      const next: CollabRoom = {
+        ...spoke,
+        active: null,
+        lastSpeaker: turn.member,
+        queue,
+        hops,
+      };
+      if (queue.length > 0 && hops >= next.maxHops) {
+        return {
+          room: withNote(ended(next, event.at), event.at, {
+            code: "hop_limit",
+            member: null,
+            detail: String(next.maxHops),
+          }),
+          actions: [],
+        };
+      }
+      return startNext(next, event.at);
+    }
+    case "turn_not_started": {
+      const turn = room.active;
+      if (turn === null || turn.messageId !== event.messageId) return { room, actions: [] };
+      return {
+        room: withNote(ended(room, event.at), event.at, {
+          code: "not_started",
+          member: turn.member,
+          detail: event.detail,
+        }),
+        actions: [],
+      };
+    }
+    case "stop": {
+      if (room.status === "idle") return { room, actions: [] };
+      const working = room.active === null ? undefined : memberNamed(room, room.active.member);
+      return {
+        room: withNote(ended(room, event.at), event.at, {
+          code: "stopped",
+          member: null,
+          detail: null,
+        }),
+        actions: working === undefined ? [] : [{ type: "stop_turn", threadId: working.threadId }],
+      };
+    }
+  }
+}
+
+/** Checks the members of a new room; the message is what the user is told. */
+export function memberProblem(
+  members: ReadonlyArray<{ readonly name: string }>,
+  limits: { readonly min: number; readonly max: number },
+): string | null {
+  if (members.length < limits.min) return `A room needs at least ${limits.min} members.`;
+  if (members.length > limits.max) return `A room holds at most ${limits.max} members.`;
+  const seen = new Set<string>();
+  for (const { name } of members) {
+    if (/[\s@]/.test(name)) return `A member's name cannot hold spaces or @: "${name}".`;
+    if (name.length > 24) return `A member's name is at most 24 characters: "${name}".`;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return `Two members are called "${name}".`;
+    seen.add(key);
+  }
+  return null;
+}

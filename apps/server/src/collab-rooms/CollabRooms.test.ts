@@ -1,0 +1,191 @@
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import * as CollabRooms from "./CollabRooms.ts";
+
+const AT = "2026-12-01T00:00:00.000Z";
+const selection = { instanceId: "agent", model: "m", options: [] } as never;
+const input = {
+  projectId: "project-1" as never,
+  title: "Book club",
+  maxHops: 3,
+  members: [
+    { name: "Planner", strength: "plans", modelSelection: selection },
+    { name: "Writer", strength: "", modelSelection: selection },
+  ],
+};
+
+/** The rooms service with a runner that records what it was asked and can be made to fail. */
+const setup = (options: { failCreateAt?: number; failSendTo?: string } = {}) =>
+  Effect.gen(function* () {
+    const rooms = yield* CollabRooms.make;
+    const calls = {
+      created: [] as string[],
+      deleted: [] as string[],
+      sent: [] as Array<{ member: string; text: string }>,
+      stopped: [] as string[],
+    };
+    yield* rooms.setRunner({
+      createThread: ({ index, member }) =>
+        options.failCreateAt === index
+          ? Effect.fail({ message: "no such model" })
+          : Effect.sync(() => {
+              calls.created.push(member.name);
+              return `thread-${index}` as never;
+            }),
+      deleteThread: (threadId) => Effect.sync(() => void calls.deleted.push(threadId)),
+      sendTurn: ({ member, text }) =>
+        options.failSendTo === member.name
+          ? Effect.fail({ message: "session is gone" })
+          : Effect.sync(() => void calls.sent.push({ member: member.name, text })),
+      stopTurn: (threadId) => Effect.sync(() => void calls.stopped.push(threadId)),
+    });
+    return { rooms, calls };
+  });
+
+const onlyRoom = (rooms: CollabRooms.CollabRooms["Service"]) =>
+  rooms.all.pipe(Effect.map((all) => all[0]!));
+
+const settle = (rooms: CollabRooms.CollabRooms["Service"], reply: string | null, ok = true) =>
+  Effect.gen(function* () {
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.handle(room.id, {
+      type: "turn_settled",
+      messageId: room.active!.messageId,
+      ok,
+      reply,
+      detail: ok ? null : "failed",
+      at: AT,
+    });
+  });
+
+it.effect("opens a session for each member, in order, and waits for the user", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create(input);
+    const room = yield* onlyRoom(rooms);
+    assert.deepStrictEqual(calls.created, ["Planner", "Writer"]);
+    assert.deepStrictEqual(
+      room.members.map((member) => [member.name, member.threadId]),
+      [
+        ["Planner", "thread-0"],
+        ["Writer", "thread-1"],
+      ],
+    );
+    assert.strictEqual(room.status, "idle");
+  }),
+);
+
+it.effect("removes the sessions it made when a later member cannot be set up", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup({ failCreateAt: 1 });
+    const result = yield* rooms.create(input).pipe(Effect.flip);
+    assert.include(result.message, "Writer");
+    assert.include(result.message, "no such model");
+    assert.deepStrictEqual(calls.deleted, ["thread-0"]);
+    assert.deepStrictEqual(yield* rooms.all, []);
+  }),
+);
+
+it.effect("refuses a room with too few members, repeated names or too long a chain", () =>
+  Effect.gen(function* () {
+    const { rooms } = yield* setup();
+    const few = yield* rooms.create({ ...input, members: [input.members[0]!] }).pipe(Effect.flip);
+    assert.include(few.message, "at least");
+    const twin = yield* rooms
+      .create({ ...input, members: [input.members[0]!, { ...input.members[1]!, name: "planner" }] })
+      .pipe(Effect.flip);
+    assert.include(twin.message, "Two members");
+    const long = yield* rooms.create({ ...input, maxHops: 99 }).pipe(Effect.flip);
+    assert.include(long.message, "at most");
+  }),
+);
+
+it.effect("runs a chain: the user names one member, whose reply hands over to the next", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create(input);
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.post({ roomId: room.id, text: "@Planner outline chapter one" });
+    assert.deepStrictEqual(
+      calls.sent.map((turn) => turn.member),
+      ["Planner"],
+    );
+    const working = yield* onlyRoom(rooms);
+    assert.strictEqual(working.status, "running");
+    // The session that is working is found by its thread, which is how its run is recognised.
+    const turn = yield* rooms.turnOf(working.members[0]!.threadId);
+    assert.strictEqual(turn?.turn.member, "Planner");
+    assert.isUndefined(yield* rooms.turnOf(working.members[1]!.threadId));
+
+    yield* settle(rooms, "Outline done.\n@Writer draft it.");
+    assert.deepStrictEqual(
+      calls.sent.map((sent) => sent.member),
+      ["Planner", "Writer"],
+    );
+    assert.include(calls.sent[1]!.text, "--- Planner\nOutline done.");
+
+    yield* settle(rooms, "Here is the draft.");
+    const done = yield* onlyRoom(rooms);
+    assert.strictEqual(done.status, "idle");
+    assert.strictEqual(done.lastSpeaker, "Writer");
+    assert.strictEqual(done.messages.filter((message) => message.author === "member").length, 2);
+  }),
+);
+
+it.effect("stops a chain that would run past its limit and says so", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create({ ...input, maxHops: 2 });
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.post({ roomId: room.id, text: "@Planner go" });
+    yield* settle(rooms, "@Writer your turn");
+    yield* settle(rooms, "@Planner back to you");
+    const after = yield* onlyRoom(rooms);
+    assert.strictEqual(after.status, "idle");
+    assert.strictEqual(calls.sent.length, 2);
+    assert.strictEqual(after.messages.at(-1)?.note?.code, "hop_limit");
+  }),
+);
+
+it.effect("ends the chain with a note when a member cannot be asked", () =>
+  Effect.gen(function* () {
+    const { rooms } = yield* setup({ failSendTo: "Planner" });
+    yield* rooms.create(input);
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.post({ roomId: room.id, text: "@Planner go" });
+    const after = yield* onlyRoom(rooms);
+    assert.strictEqual(after.status, "idle");
+    assert.deepStrictEqual(after.messages.at(-1)?.note, {
+      code: "not_started",
+      member: "Planner",
+      detail: "session is gone",
+    });
+  }),
+);
+
+it.effect("interrupts the member working when the user stops the room", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create(input);
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.post({ roomId: room.id, text: "@Writer go" });
+    yield* rooms.stop(room.id);
+    assert.deepStrictEqual(calls.stopped, ["thread-1"]);
+    assert.strictEqual((yield* onlyRoom(rooms)).status, "idle");
+  }),
+);
+
+it.effect("removes a room, stopping it first, and refuses one that is gone", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create(input);
+    const room = yield* onlyRoom(rooms);
+    yield* rooms.post({ roomId: room.id, text: "@Planner go" });
+    yield* rooms.remove(room.id);
+    assert.deepStrictEqual(calls.stopped, ["thread-0"]);
+    assert.deepStrictEqual(yield* rooms.all, []);
+    const gone = yield* rooms.post({ roomId: room.id, text: "hello?" }).pipe(Effect.flip);
+    assert.include(gone.message, "no longer exists");
+  }),
+);

@@ -129,6 +129,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { subSessionPromptApproves } from "@t3tools/shared/subSessionPrompt";
 import * as SubSessionProposals from "./SubSessionProposals.ts";
 import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
+import * as CollabRooms from "../collab-rooms/CollabRooms.ts";
 import type { LoopAction } from "../orchestration-loops/loopMachine.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { withParentPlan } from "../plans/planHandoff.ts";
@@ -1353,6 +1354,7 @@ const make = Effect.gen(function* () {
   const orchestrationLoops = Option.getOrUndefined(
     yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
   );
+  const collabRooms = Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms));
 
   /** The sub-session's first message: its task, then the parent's plan to align with. */
   const delegatedTaskText = (parentThreadId: ThreadId, task: string) =>
@@ -2847,6 +2849,90 @@ const make = Effect.gen(function* () {
   );
   if (orchestrationLoops !== undefined) {
     yield* orchestrationLoops.setRunner(runLoopAction);
+  }
+
+  const roomFailure = (error: unknown) => ({
+    message: userFacingDispatchErrorMessage(error) ?? errorMessage(error),
+  });
+
+  /**
+   * What a collaboration room asks of the threads: a session of its own for each member, a turn
+   * put to one of them as an ordinary message, and an interrupt. The members are plain threads
+   * of the project, made as the user would make them.
+   */
+  const collabRoomRunner: CollabRooms.CollabRoomRunner = {
+    createThread: Effect.fn("OrchestratorMcpService.collabRoomCreateThread")(function* ({
+      roomId,
+      index,
+      projectId,
+      title,
+      member,
+    }) {
+      const threadId = ThreadId.make(`thread:room:${roomId}:${index}`);
+      const commandId = CommandId.make(`server:room:${roomId}:create:${index}`);
+      yield* threadManagement.assertProviderInstanceEnabled({
+        projectId,
+        commandId,
+        instanceId: member.modelSelection.instanceId,
+      });
+      yield* threadManagement.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId,
+        threadId,
+        projectId,
+        title,
+        titleRenamed: true,
+        modelSelection: member.modelSelection,
+        runtimeMode: member.runtimeMode ?? "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      return threadId;
+    }, Effect.mapError(roomFailure)),
+    deleteThread: (threadId) =>
+      threadManagement
+        .dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`server:room:delete:${threadId}`),
+          threadId,
+          onlyIfUnused: true,
+        })
+        .pipe(Effect.ignore),
+    sendTurn: Effect.fn("OrchestratorMcpService.collabRoomSendTurn")(function* ({
+      roomId,
+      projectId,
+      member,
+      messageId,
+      text,
+    }) {
+      yield* threadManagement.sendToThread({
+        projectId,
+        commandId: CommandId.make(`server:room:${roomId}:${messageId}`),
+        threadId: member.threadId,
+        messageId,
+        text,
+        attachments: [],
+        // Queued behind anything the member is already doing; never steers a run under way.
+        mode: "queue",
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }, Effect.mapError(roomFailure)),
+    stopTurn: Effect.fn("OrchestratorMcpService.collabRoomStopTurn")(function* (threadId) {
+      const at = yield* DateTime.now;
+      yield* threadManagement.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make(`server:room:stop:${threadId}:${DateTime.toEpochMillis(at)}`),
+        threadId,
+        reason: "The user stopped the room.",
+      });
+    }, Effect.mapError(roomFailure)),
+  };
+  if (collabRooms !== undefined) {
+    yield* collabRooms.setRunner(collabRoomRunner);
   }
 
   // Requests that waited through a restart start here too, once this service is up.

@@ -21,6 +21,15 @@ import {
   StartOrchestrationLoopResult,
 } from "./orchestrationLoop.ts";
 import {
+  CollabRoomAckResult,
+  CollabRoomError,
+  CollabRoomIdInput,
+  CollabRoomList,
+  CreateCollabRoomInput,
+  CreateCollabRoomResult,
+  PostCollabRoomMessageInput,
+} from "./collabRoom.ts";
+import {
   RespondSubSessionProposalInput,
   RespondSubSessionProposalResult,
   SubSessionProposalError,
@@ -771,6 +780,11 @@ export const WS_METHODS = {
   confirmOrchestrationLoop: "orchestrationLoop.confirm",
   stopOrchestrationLoop: "orchestrationLoop.stop",
   preflightOrchestrationLoop: "orchestrationLoop.preflight",
+  subscribeCollabRooms: "subscribeCollabRooms",
+  createCollabRoom: "collabRoom.create",
+  postCollabRoomMessage: "collabRoom.post",
+  stopCollabRoom: "collabRoom.stop",
+  removeCollabRoom: "collabRoom.remove",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2154,6 +2168,37 @@ const WsPreflightOrchestrationLoopRpc = Rpc.make(WS_METHODS.preflightOrchestrati
   error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeCollabRoomsRpc = Rpc.make(WS_METHODS.subscribeCollabRooms, {
+  payload: Schema.Struct({}),
+  success: CollabRoomList,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsCreateCollabRoomRpc = Rpc.make(WS_METHODS.createCollabRoom, {
+  payload: CreateCollabRoomInput,
+  success: CreateCollabRoomResult,
+  error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
+});
+
+const WsPostCollabRoomMessageRpc = Rpc.make(WS_METHODS.postCollabRoomMessage, {
+  payload: PostCollabRoomMessageInput,
+  success: CollabRoomAckResult,
+  error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
+});
+
+const WsStopCollabRoomRpc = Rpc.make(WS_METHODS.stopCollabRoom, {
+  payload: CollabRoomIdInput,
+  success: CollabRoomAckResult,
+  error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
+});
+
+const WsRemoveCollabRoomRpc = Rpc.make(WS_METHODS.removeCollabRoom, {
+  payload: CollabRoomIdInput,
+  success: CollabRoomAckResult,
+  error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2775,6 +2820,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsConfirmOrchestrationLoopRpc,
   WsStopOrchestrationLoopRpc,
   WsPreflightOrchestrationLoopRpc,
+  WsSubscribeCollabRoomsRpc,
+  WsCreateCollabRoomRpc,
+  WsPostCollabRoomMessageRpc,
+  WsStopCollabRoomRpc,
+  WsRemoveCollabRoomRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,

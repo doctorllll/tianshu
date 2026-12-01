@@ -78,6 +78,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
   | typeof WS_METHODS.subscribeSubSessionProposals
   | typeof WS_METHODS.subscribeOrchestrationLoops
+  | typeof WS_METHODS.subscribeCollabRooms
   | typeof WS_METHODS.subscribeThreadPlan
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry

@@ -18,6 +18,7 @@ import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
+import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
 import {
   executorPreflight,
   readAntigravityConfig,
@@ -1595,6 +1596,9 @@ export const layerWsRpc = (
       const orchestrationLoops =
         Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops)) ??
         (yield* OrchestrationLoops.make);
+      const collabRooms =
+        Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
+        (yield* CollabRooms.make);
       // Antigravity's settings file, read only to warn before its executor starts.
       const loopFileSystem = yield* FileSystem.FileSystem;
       const loopPath = yield* Path.Path;
@@ -2819,6 +2823,12 @@ export const layerWsRpc = (
           orchestrationLoops.confirm(input.threadId).pipe(Effect.as({})),
         [WS_METHODS.stopOrchestrationLoop]: (input) =>
           orchestrationLoops.stop(input.threadId).pipe(Effect.as({})),
+        [WS_METHODS.subscribeCollabRooms]: (_input) => collabRooms.changes,
+        [WS_METHODS.createCollabRoom]: (input) => collabRooms.create(input),
+        [WS_METHODS.postCollabRoomMessage]: (input) => collabRooms.post(input).pipe(Effect.as({})),
+        [WS_METHODS.stopCollabRoom]: (input) => collabRooms.stop(input.roomId).pipe(Effect.as({})),
+        [WS_METHODS.removeCollabRoom]: (input) =>
+          collabRooms.remove(input.roomId).pipe(Effect.as({})),
         [WS_METHODS.preflightOrchestrationLoop]: Effect.fn("ws.preflightOrchestrationLoop")(
           function* (input) {
             const loop = yield* orchestrationLoops.activeFor(input.threadId);
@@ -3817,6 +3827,9 @@ export const layer = Layer.unwrap(
     const orchestrationLoops =
       Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops)) ??
       (yield* OrchestrationLoops.make);
+    const collabRooms =
+      Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
+      (yield* CollabRooms.make);
     const threadPlans =
       Option.getOrUndefined(yield* Effect.serviceOption(ThreadPlans.ThreadPlans)) ??
       ThreadPlans.unavailable;
@@ -3933,6 +3946,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(ThreadPlans.ThreadPlans, threadPlans),
                   Layer.succeed(DailyNotes.DailyNotes, dailyNotes),
                   Layer.succeed(OrchestrationLoops.OrchestrationLoops, orchestrationLoops),
+                  Layer.succeed(CollabRooms.CollabRooms, collabRooms),
                 ),
               ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),

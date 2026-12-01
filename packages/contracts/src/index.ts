@@ -45,6 +45,7 @@ export * from "./guestStream.ts";
 export * from "./applicationEvent.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./orchestrationLoop.ts";
+export * from "./collabRoom.ts";
 export * from "./subSessionProposal.ts";
 export * from "./threadPlan.ts";
 export * from "./dailyNotes.ts";

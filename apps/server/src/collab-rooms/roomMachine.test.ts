@@ -1,0 +1,357 @@
+import type { CollabRoom, CollabRoomMember } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  KEPT_MESSAGES,
+  type RoomAction,
+  handoffsIn,
+  memberProblem,
+  mentionsIn,
+  relayText,
+  step,
+} from "./roomMachine.ts";
+
+const AT = "2026-12-01T00:00:00.000Z";
+
+const member = (name: string, strength = ""): CollabRoomMember => ({
+  name,
+  strength,
+  threadId: `thread-${name}` as never,
+  introduced: false,
+  seen: 0,
+});
+
+const room = (patch: Partial<CollabRoom> = {}): CollabRoom => ({
+  id: "room-1",
+  projectId: "project-1" as never,
+  title: "Book club",
+  members: [
+    member("Planner", "careful, good at planning"),
+    member("Writer", "good prose"),
+    member("Checker"),
+  ],
+  messages: [],
+  status: "idle",
+  active: null,
+  queue: [],
+  hops: 0,
+  maxHops: 4,
+  lastSpeaker: null,
+  createdAt: AT,
+  updatedAt: AT,
+  ...patch,
+});
+
+const sent = (actions: ReadonlyArray<RoomAction>) =>
+  actions.flatMap((action) => (action.type === "send_turn" ? [action] : []));
+
+describe("mentionsIn", () => {
+  const { members } = room();
+
+  it("finds the named members in order, each once, ignoring case", () => {
+    expect(mentionsIn("@writer first, then @Planner and @WRITER again", members)).toEqual([
+      "Writer",
+      "Planner",
+    ]);
+  });
+
+  it("does not take an e-mail address or an unknown name for a mention", () => {
+    expect(mentionsIn("mail me at a@Planner.test or ask @Nobody", members)).toEqual([]);
+  });
+
+  it("prefers the longest name when one starts another", () => {
+    const names = [member("Ab"), member("Abc")];
+    expect(mentionsIn("@Abc please", names)).toEqual(["Abc"]);
+  });
+
+  it("works for names written in Chinese, with no space after them", () => {
+    const names = [member("规划"), member("写作")];
+    expect(mentionsIn("@规划先出个提纲，@写作再动笔", names)).toEqual(["规划", "写作"]);
+  });
+});
+
+describe("handoffsIn", () => {
+  const { members } = room();
+
+  it("hands over to the members named at the start of a line", () => {
+    expect(
+      handoffsIn("Here is the outline.\n@Writer please draft chapter one.", members, "Planner"),
+    ).toEqual(["Writer"]);
+  });
+
+  it("takes several names on one line, through quoting marks and bold", () => {
+    expect(handoffsIn("> **@Writer** @Checker: go on", members, "Planner")).toEqual([
+      "Writer",
+      "Checker",
+    ]);
+  });
+
+  it("does not wake a member who is only mentioned inside a sentence, or the speaker itself", () => {
+    expect(handoffsIn("As @Writer said, it works.\n@Planner noted.", members, "Planner")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("step: the user speaks", () => {
+  it("gives the floor to whoever the user names and tells it what the room holds", () => {
+    const result = step(room(), { type: "user_posted", text: "@Planner plan chapter one", at: AT });
+    expect(result.room.status).toBe("running");
+    expect(result.room.active?.member).toBe("Planner");
+    const [turn] = sent(result.actions);
+    expect(turn?.member.name).toBe("Planner");
+    // The first time a member is asked, it is told who is in the room and what each is good at.
+    expect(turn?.text).toContain('You are "Planner"');
+    expect(turn?.text).toContain("- Writer: good prose");
+    expect(turn?.text).toContain("@Planner plan chapter one");
+    expect(result.room.members.find((m) => m.name === "Planner")).toMatchObject({
+      introduced: true,
+      seen: 1,
+    });
+  });
+
+  it("gives a message with no @ to the member who spoke last, or the first in a new room", () => {
+    const fresh = step(room(), { type: "user_posted", text: "hello", at: AT });
+    expect(fresh.room.active?.member).toBe("Planner");
+    const later = step(room({ lastSpeaker: "Writer" }), {
+      type: "user_posted",
+      text: "more please",
+      at: AT,
+    });
+    expect(later.room.active?.member).toBe("Writer");
+  });
+
+  it("replaces what was waiting and starts a new chain, without cutting off who is working", () => {
+    const busy = step(room(), { type: "user_posted", text: "@Planner go", at: AT }).room;
+    const queued = { ...busy, queue: ["Checker"], hops: 2 };
+    const result = step(queued, { type: "user_posted", text: "@Writer wait", at: AT });
+    expect(result.actions).toEqual([]);
+    expect(result.room.active?.member).toBe("Planner");
+    expect(result.room.queue).toEqual(["Writer"]);
+    expect(result.room.hops).toBe(0);
+  });
+});
+
+describe("step: a member's turn ends", () => {
+  const started = () => step(room(), { type: "user_posted", text: "@Planner go", at: AT }).room;
+
+  it("posts the reply and passes the floor on to who it names", () => {
+    const before = started();
+    const result = step(before, {
+      type: "turn_settled",
+      messageId: before.active!.messageId,
+      ok: true,
+      reply: "Outline done.\n@Writer draft chapter one.",
+      detail: null,
+      at: AT,
+    });
+    expect(result.room.messages.at(-1)).toMatchObject({
+      author: "member",
+      member: "Planner",
+      to: ["Writer"],
+    });
+    expect(result.room.lastSpeaker).toBe("Planner");
+    expect(result.room.active?.member).toBe("Writer");
+    const [turn] = sent(result.actions);
+    // The next member sees what was said since it last spoke, from everyone else.
+    expect(turn?.text).toContain("--- The user\n@Planner go");
+    expect(turn?.text).toContain("--- Planner\nOutline done.");
+  });
+
+  it("gives the floor back to the user when the reply names no one", () => {
+    const before = started();
+    const result = step(before, {
+      type: "turn_settled",
+      messageId: before.active!.messageId,
+      ok: true,
+      reply: "Nothing more from me.",
+      detail: null,
+      at: AT,
+    });
+    expect(result.room.status).toBe("idle");
+    expect(result.room.active).toBeNull();
+    expect(result.actions).toEqual([]);
+  });
+
+  it("stops a chain at its limit, says so, and waits for the user", () => {
+    let current = room({ maxHops: 2 });
+    current = step(current, { type: "user_posted", text: "@Planner go", at: AT }).room;
+    current = step(current, {
+      type: "turn_settled",
+      messageId: current.active!.messageId,
+      ok: true,
+      reply: "@Writer your turn",
+      detail: null,
+      at: AT,
+    }).room;
+    const result = step(current, {
+      type: "turn_settled",
+      messageId: current.active!.messageId,
+      ok: true,
+      reply: "@Planner back to you",
+      detail: null,
+      at: AT,
+    });
+    expect(result.room.status).toBe("idle");
+    expect(result.room.queue).toEqual([]);
+    expect(result.room.messages.at(-1)).toMatchObject({
+      author: "note",
+      note: { code: "hop_limit", detail: "2" },
+    });
+    expect(result.actions).toEqual([]);
+  });
+
+  it("ends the chain with a note when the run failed or said nothing", () => {
+    const before = { ...started(), queue: ["Checker"] };
+    const failed = step(before, {
+      type: "turn_settled",
+      messageId: before.active!.messageId,
+      ok: false,
+      reply: null,
+      detail: "failed",
+      at: AT,
+    });
+    expect(failed.room.status).toBe("idle");
+    expect(failed.room.queue).toEqual([]);
+    expect(failed.room.messages.at(-1)?.note).toEqual({
+      code: "turn_failed",
+      member: "Planner",
+      detail: "failed",
+    });
+    const silent = step(before, {
+      type: "turn_settled",
+      messageId: before.active!.messageId,
+      ok: true,
+      reply: "  ",
+      detail: null,
+      at: AT,
+    });
+    expect(silent.room.messages.at(-1)?.note?.code).toBe("turn_failed");
+  });
+
+  it("ignores a run that is not the one it asked for", () => {
+    const before = started();
+    const result = step(before, {
+      type: "turn_settled",
+      messageId: "message:other" as never,
+      ok: true,
+      reply: "stray",
+      detail: null,
+      at: AT,
+    });
+    expect(result.room).toBe(before);
+  });
+
+  it("records that a member could not be asked", () => {
+    const before = started();
+    const result = step(before, {
+      type: "turn_not_started",
+      messageId: before.active!.messageId,
+      detail: "gone",
+      at: AT,
+    });
+    expect(result.room.status).toBe("idle");
+    expect(result.room.messages.at(-1)?.note).toEqual({
+      code: "not_started",
+      member: "Planner",
+      detail: "gone",
+    });
+  });
+});
+
+describe("step: stop", () => {
+  it("clears the queue, interrupts the member working, and ignores its run afterwards", () => {
+    const busy = { ...step(room(), { type: "user_posted", text: "@Planner go", at: AT }).room };
+    const queued = { ...busy, queue: ["Writer"] };
+    const turn = queued.active!;
+    const result = step(queued, { type: "stop", at: AT });
+    expect(result.room.status).toBe("idle");
+    expect(result.room.queue).toEqual([]);
+    expect(result.actions).toEqual([{ type: "stop_turn", threadId: "thread-Planner" }]);
+    const late = step(result.room, {
+      type: "turn_settled",
+      messageId: turn.messageId,
+      ok: false,
+      reply: null,
+      detail: "interrupted",
+      at: AT,
+    });
+    expect(late.room).toBe(result.room);
+  });
+
+  it("does nothing in a room that is already waiting for the user", () => {
+    const idle = room();
+    expect(step(idle, { type: "stop", at: AT }).room).toBe(idle);
+  });
+});
+
+describe("relayText", () => {
+  it("reminds a member that was already introduced, and shows only what it has not seen", () => {
+    const base = room({
+      members: [{ ...member("Planner"), introduced: true, seen: 1 }, member("Writer")],
+      messages: [
+        { seq: 1, at: AT, author: "user", member: null, text: "old", note: null, to: [] },
+        {
+          seq: 2,
+          at: AT,
+          author: "member",
+          member: "Writer",
+          text: "new draft",
+          note: null,
+          to: [],
+        },
+        { seq: 3, at: AT, author: "member", member: "Planner", text: "mine", note: null, to: [] },
+        {
+          seq: 4,
+          at: AT,
+          author: "note",
+          member: null,
+          text: "",
+          note: { code: "stopped", member: null, detail: null },
+          to: [],
+        },
+      ],
+    });
+    const text = relayText(base, base.members[0]!);
+    expect(text).toContain("--- Writer\nnew draft");
+    expect(text).not.toContain("old");
+    expect(text).not.toContain("mine");
+    expect(text).not.toContain('You are "Planner"');
+  });
+});
+
+describe("messages kept", () => {
+  it("drops the oldest and keeps numbering", () => {
+    let current = room();
+    for (let index = 0; index < KEPT_MESSAGES + 5; index += 1) {
+      current = step(
+        { ...current, status: "idle", active: null },
+        {
+          type: "user_posted",
+          text: `m${index}`,
+          at: AT,
+        },
+      ).room;
+    }
+    expect(current.messages).toHaveLength(KEPT_MESSAGES);
+    expect(current.messages.at(-1)?.seq).toBe(KEPT_MESSAGES + 5);
+  });
+});
+
+describe("memberProblem", () => {
+  const limits = { min: 2, max: 3 };
+
+  it("accepts a good set", () => {
+    expect(memberProblem([{ name: "A" }, { name: "B" }], limits)).toBeNull();
+  });
+
+  it("refuses too few, too many, repeated or unwritable names", () => {
+    expect(memberProblem([{ name: "A" }], limits)).toContain("at least 2");
+    expect(
+      memberProblem([{ name: "A" }, { name: "B" }, { name: "C" }, { name: "D" }], limits),
+    ).toContain("at most 3");
+    expect(memberProblem([{ name: "A" }, { name: "a" }], limits)).toContain("Two members");
+    expect(memberProblem([{ name: "A B" }, { name: "C" }], limits)).toContain("spaces");
+    expect(memberProblem([{ name: "A" }, { name: "x".repeat(25) }], limits)).toContain("24");
+  });
+});

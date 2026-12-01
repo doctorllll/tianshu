@@ -1,0 +1,391 @@
+/**
+ * The collaboration rooms. The rules in `roomMachine.ts` decide who speaks next; this service
+ * keeps the rooms (saved to `<state>/collab-rooms.json`, so a room outlives a restart), applies
+ * what happens to them one room at a time, and hands the actions the rules ask for to a runner
+ * that the thread services install once they are up.
+ */
+// @effect-diagnostics nodeBuiltinImport:off -- a unique temporary name for the atomic save.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  COLLAB_ROOM_MAX_HOPS_LIMIT,
+  COLLAB_ROOM_MAX_MEMBERS,
+  COLLAB_ROOM_MIN_MEMBERS,
+  CollabRoom,
+  CollabRoomError,
+  type CollabRoomList,
+  type CollabRoomMember,
+  type CollabRoomMemberInput,
+  type CollabRoomTurn,
+  type CreateCollabRoomInput,
+  type CreateCollabRoomResult,
+  type MessageId,
+  type PostCollabRoomMessageInput,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as ServerConfig from "../config.ts";
+import { type RoomAction, type RoomEvent, memberProblem, step } from "./roomMachine.ts";
+
+type RunnerFailure = { readonly message: string };
+
+/** What the room asks of the thread services; they fail with a message the user can act on. */
+export interface CollabRoomRunner {
+  /** A new session in the project for one member. */
+  readonly createThread: (input: {
+    readonly roomId: string;
+    readonly index: number;
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly member: CollabRoomMemberInput;
+  }) => Effect.Effect<ThreadId, RunnerFailure>;
+  /** Removes a session made for a room that could not be set up. */
+  readonly deleteThread: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Puts a turn to the member: a message in its session, queued if it is busy. */
+  readonly sendTurn: (input: {
+    readonly roomId: string;
+    readonly projectId: ProjectId;
+    readonly member: CollabRoomMember;
+    readonly messageId: MessageId;
+    readonly text: string;
+  }) => Effect.Effect<void, RunnerFailure>;
+  readonly stopTurn: (threadId: ThreadId) => Effect.Effect<void, RunnerFailure>;
+}
+
+const RoomsJson = Schema.fromJsonString(Schema.Array(CollabRoom));
+const decodeRooms = Schema.decodeUnknownEffect(RoomsJson);
+const encodeRooms = Schema.encodeEffect(RoomsJson);
+
+/** Where rooms outlive the server; absent, they live only in memory, as in tests. */
+export interface CollabRoomStore {
+  readonly load: Effect.Effect<ReadonlyArray<CollabRoom>>;
+  readonly save: (rooms: ReadonlyArray<CollabRoom>) => Effect.Effect<void>;
+}
+
+export class CollabRooms extends Context.Service<
+  CollabRooms,
+  {
+    readonly changes: Stream.Stream<CollabRoomList>;
+    readonly create: (
+      input: CreateCollabRoomInput,
+    ) => Effect.Effect<CreateCollabRoomResult, CollabRoomError>;
+    readonly post: (input: PostCollabRoomMessageInput) => Effect.Effect<void, CollabRoomError>;
+    readonly stop: (roomId: string) => Effect.Effect<void, CollabRoomError>;
+    /** Removes the room; the members' sessions stay as they are. */
+    readonly remove: (roomId: string) => Effect.Effect<void, CollabRoomError>;
+    /** Applies something that happened in the room, then carries out what follows. */
+    readonly handle: (roomId: string, event: RoomEvent) => Effect.Effect<void>;
+    /** The room and turn a member's session is working on, if any. */
+    readonly turnOf: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly roomId: string; readonly turn: CollabRoomTurn } | undefined>;
+    readonly all: Effect.Effect<CollabRoomList>;
+    /** Set by the service that can start sessions and run threads, once it is up. */
+    readonly setRunner: (run: CollabRoomRunner) => Effect.Effect<void>;
+  }
+>()("t3/collab-rooms/CollabRooms") {}
+
+const sortedByStart = (rooms: ReadonlyArray<CollabRoom>) =>
+  rooms.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+
+const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore | undefined) {
+  const loaded = store === undefined ? [] : yield* store.load;
+  const state = yield* SubscriptionRef.make<ReadonlyArray<CollabRoom>>(sortedByStart(loaded));
+  const runner = yield* Ref.make<CollabRoomRunner | undefined>(undefined);
+  const saveLock = yield* Semaphore.make(1);
+  const perRoom = yield* KeyedLock.make<string>();
+
+  // Saves whatever is held when it runs, so the last save always holds the latest state.
+  const persist =
+    store === undefined
+      ? Effect.void
+      : saveLock.withPermits(1)(
+          SubscriptionRef.get(state).pipe(Effect.flatMap((all) => store.save(all))),
+        );
+
+  const replace = (next: CollabRoom) =>
+    SubscriptionRef.update(state, (rooms) =>
+      rooms.some((room) => room.id === next.id)
+        ? rooms.map((room) => (room.id === next.id ? next : room))
+        : [...rooms, next],
+    ).pipe(Effect.andThen(persist));
+
+  const dropRoom = (roomId: string) =>
+    SubscriptionRef.update(state, (rooms) => rooms.filter((room) => room.id !== roomId)).pipe(
+      Effect.andThen(persist),
+    );
+
+  const find = (roomId: string) =>
+    SubscriptionRef.get(state).pipe(
+      Effect.map((rooms) => rooms.find((room) => room.id === roomId)),
+    );
+
+  const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  // After a restart the thread services may come up a moment after the first room is touched.
+  const awaitRunner = Effect.gen(function* () {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const run = yield* Ref.get(runner);
+      if (run !== undefined) return run;
+      yield* Effect.sleep("500 millis");
+    }
+    return undefined;
+  });
+
+  const runActions = Effect.fn("CollabRooms.runActions")(function* (
+    room: CollabRoom,
+    actions: ReadonlyArray<RoomAction>,
+  ) {
+    const run = yield* awaitRunner;
+    for (const action of actions) {
+      if (action.type === "stop_turn") {
+        if (run !== undefined) {
+          yield* run.stopTurn(action.threadId).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("could not stop a room member's turn", {
+                message: error.message,
+              }),
+            ),
+          );
+        }
+        continue;
+      }
+      const failure =
+        run === undefined
+          ? "Tianshu is still starting up. Try again in a moment."
+          : yield* run
+              .sendTurn({
+                roomId: room.id,
+                projectId: room.projectId,
+                member: action.member,
+                messageId: action.messageId,
+                text: action.text,
+              })
+              .pipe(
+                Effect.as(undefined),
+                Effect.catch((error) => Effect.succeed(error.message)),
+              );
+      if (failure === undefined) continue;
+      // The member could not be asked: the chain ends here and the user is told why.
+      const current = yield* find(room.id);
+      if (current === undefined) return;
+      const result = step(current, {
+        type: "turn_not_started",
+        messageId: action.messageId,
+        detail: failure,
+        at: yield* now,
+      });
+      if (result.room !== current) yield* replace(result.room);
+    }
+  });
+
+  const handle: CollabRooms["Service"]["handle"] = (roomId, event) =>
+    perRoom
+      .withLock(
+        roomId,
+        Effect.gen(function* () {
+          const current = yield* find(roomId);
+          if (current === undefined) return;
+          const result = step(current, event);
+          if (result.room === current) return;
+          // Saved before anyone is asked, so a turn is never running without a record of it.
+          yield* replace(result.room);
+          yield* runActions(result.room, result.actions);
+        }),
+      )
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("applying an event to a collaboration room failed", {
+            roomId,
+            event: event.type,
+            cause,
+          }),
+        ),
+      );
+
+  const requireRunner = Effect.gen(function* () {
+    const run = yield* Ref.get(runner);
+    if (run === undefined) {
+      return yield* new CollabRoomError({
+        message: "Tianshu is still starting up. Try again in a moment.",
+      });
+    }
+    return run;
+  });
+
+  const create: CollabRooms["Service"]["create"] = Effect.fn("CollabRooms.create")(
+    function* (input) {
+      if (input.maxHops > COLLAB_ROOM_MAX_HOPS_LIMIT) {
+        return yield* new CollabRoomError({
+          message: `A chain runs at most ${COLLAB_ROOM_MAX_HOPS_LIMIT} turns.`,
+        });
+      }
+      const problem = memberProblem(input.members, {
+        min: COLLAB_ROOM_MIN_MEMBERS,
+        max: COLLAB_ROOM_MAX_MEMBERS,
+      });
+      if (problem !== null) return yield* new CollabRoomError({ message: problem });
+      const run = yield* requireRunner;
+      const roomId = `room-${NodeCrypto.randomUUID()}`;
+      const made: Array<CollabRoomMember> = [];
+      for (const [index, member] of input.members.entries()) {
+        const created = yield* run
+          .createThread({
+            roomId,
+            index,
+            projectId: input.projectId,
+            title: `${input.title} · ${member.name}`,
+            member,
+          })
+          .pipe(Effect.result);
+        if (created._tag === "Failure") {
+          yield* Effect.forEach(made, (done) => run.deleteThread(done.threadId), {
+            discard: true,
+          });
+          return yield* new CollabRoomError({
+            message: `Could not open a session for ${member.name}: ${created.failure.message}`,
+          });
+        }
+        made.push({
+          name: member.name,
+          strength: member.strength,
+          threadId: created.success,
+          introduced: false,
+          seen: 0,
+        });
+      }
+      const at = yield* now;
+      yield* replace({
+        id: roomId,
+        projectId: input.projectId,
+        title: input.title,
+        members: made,
+        messages: [],
+        status: "idle",
+        active: null,
+        queue: [],
+        hops: 0,
+        maxHops: input.maxHops,
+        lastSpeaker: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      return { roomId };
+    },
+  );
+
+  const post: CollabRooms["Service"]["post"] = Effect.fn("CollabRooms.post")(function* (input) {
+    if ((yield* find(input.roomId)) === undefined) {
+      return yield* new CollabRoomError({ message: "This room no longer exists." });
+    }
+    yield* handle(input.roomId, { type: "user_posted", text: input.text, at: yield* now });
+  });
+
+  const stop: CollabRooms["Service"]["stop"] = Effect.fn("CollabRooms.stop")(function* (roomId) {
+    const room = yield* find(roomId);
+    if (room === undefined) {
+      return yield* new CollabRoomError({ message: "This room no longer exists." });
+    }
+    yield* handle(roomId, { type: "stop", at: yield* now });
+  });
+
+  const remove: CollabRooms["Service"]["remove"] = Effect.fn("CollabRooms.remove")(
+    function* (roomId) {
+      if ((yield* find(roomId)) === undefined) {
+        return yield* new CollabRoomError({ message: "This room no longer exists." });
+      }
+      yield* handle(roomId, { type: "stop", at: yield* now });
+      yield* perRoom.withLock(roomId, dropRoom(roomId));
+    },
+  );
+
+  const turnOf: CollabRooms["Service"]["turnOf"] = (threadId) =>
+    SubscriptionRef.get(state).pipe(
+      Effect.map((rooms) => {
+        for (const room of rooms) {
+          if (room.active === null) continue;
+          const speaker = room.members.find((member) => member.name === room.active?.member);
+          if (speaker?.threadId === threadId) return { roomId: room.id, turn: room.active };
+        }
+        return undefined;
+      }),
+    );
+
+  return CollabRooms.of({
+    changes: SubscriptionRef.changes(state),
+    create,
+    post,
+    stop,
+    remove,
+    handle,
+    turnOf,
+    all: SubscriptionRef.get(state),
+    setRunner: Effect.fn("CollabRooms.setRunner")(function* (run: CollabRoomRunner) {
+      yield* Ref.set(runner, run);
+    }),
+  });
+});
+
+/** Held in memory only. */
+export const make = makeWith(undefined);
+
+/**
+ * Rooms in a JSON file, saved whole and atomically. A file that cannot be read is put aside,
+ * not overwritten, and the server starts with no rooms.
+ */
+const fileStore = Effect.fn("CollabRooms.fileStore")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const none: ReadonlyArray<CollabRoom> = [];
+  const load = fs.readFileString(file).pipe(
+    Effect.flatMap((text) => decodeRooms(text)),
+    Effect.catch((error) =>
+      PlatformError.isPlatformError(error) && error.reason._tag === "NotFound"
+        ? Effect.succeed(none)
+        : Effect.gen(function* () {
+            yield* Effect.logWarning(
+              "Could not read the collaboration rooms; keeping the file aside",
+              error,
+            );
+            const at = yield* Clock.currentTimeMillis;
+            yield* fs.rename(file, `${file}.unreadable-${at}`).pipe(Effect.ignore);
+            return none;
+          }),
+    ),
+  );
+  const save = Effect.fn("CollabRooms.save")(
+    function* (rooms: ReadonlyArray<CollabRoom>) {
+      const text = yield* encodeRooms(rooms);
+      const temporary = `${file}.tmp-${NodeCrypto.randomUUID()}`;
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(temporary, text);
+      yield* fs.rename(temporary, file);
+    },
+    Effect.catch((error) => Effect.logWarning("Could not save the collaboration rooms", error)),
+  );
+  return { load, save } satisfies CollabRoomStore;
+});
+
+export const layer = Layer.effect(
+  CollabRooms,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    return yield* makeWith(yield* fileStore(path.join(config.stateDir, "collab-rooms.json")));
+  }),
+);

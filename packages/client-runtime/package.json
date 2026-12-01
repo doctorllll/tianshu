@@ -655,6 +655,10 @@
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
     },
+    "./state/collab-rooms": {
+      "types": "./src/state/collabRooms.ts",
+      "import": "./src/state/collabRooms.ts"
+    },
     "./state/orchestration-loops": {
       "types": "./src/state/orchestrationLoops.ts",
       "import": "./src/state/orchestrationLoops.ts"

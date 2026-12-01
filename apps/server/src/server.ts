@@ -113,6 +113,8 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DailyNotes from "./dailyNotes/DailyNotes.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLoopReactor.ts";
+import * as CollabRoomReactor from "./collab-rooms/CollabRoomReactor.ts";
+import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
 import * as ProjectProfiles from "./projectProfiles/ProjectProfiles.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "./plans/ThreadPlans.ts";
@@ -791,6 +793,17 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(OrchestrationLoops.layer),
     Layer.provide(layerThreadPlans),
   ),
+  // Rooms of agents that talk as equals: the reactor says when a member's turn has ended.
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const service = yield* CollabRoomReactor.CollabRoomReactor;
+      yield* service.start();
+    }),
+  ).pipe(
+    Layer.provide(CollabRoomReactor.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(CollabRooms.layer),
+  ),
   // Agents that ask for it get notes on the project folder when they open a new session there.
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -976,7 +989,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PeerLinkRequests.layer),
   // Sub-sessions agents ask for: held from /mcp until the user answers over WebSocket.
   // Plan → execute → review loops share this layer: /mcp, the reactor and WebSocket use one.
-  Layer.provide(Layer.mergeAll(SubSessionProposals.layer, OrchestrationLoops.layer)),
+  // Collaboration rooms do the same.
+  Layer.provide(
+    Layer.mergeAll(SubSessionProposals.layer, OrchestrationLoops.layer, CollabRooms.layer),
+  ),
   // Each thread's plan: shown in the side panel, read and written by agents over /mcp.
   Layer.provide(layerThreadPlans),
   // One page of notes per day, saved as snapshots under the state directory.
