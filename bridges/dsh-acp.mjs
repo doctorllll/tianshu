@@ -579,10 +579,12 @@ function toolTitle(name, args) {
 }
 
 const contentText = (content) =>
-  (content || [])
-    .filter((c) => c?.type === "text")
-    .map((c) => c.text || "")
-    .join("\n");
+  typeof content === "string"
+    ? content
+    : (Array.isArray(content) ? content : [])
+        .filter((c) => c?.type === "text")
+        .map((c) => c.text || "")
+        .join("\n");
 
 function emitToolCall(acpId, id, name, args, status) {
   const { title, input } = toolTitle(name, args);
@@ -644,6 +646,20 @@ async function runTurn(acpId, s, content) {
     attempts: new Map(),
     tools: new Set(),
     cancelled: false,
+    running: null, // the turn the App is in, as far as this run has seen
+    joinRunning: false, // the message went into the running turn before any of its records came
+    relayedOther: false,
+    foreignNote: () => {
+      if (t.relayedOther) return;
+      t.relayedOther = true;
+      update(
+        acpId,
+        textChunk(
+          "agent_message_chunk",
+          "（DSH 这会儿还在忙另一件事——之前没做完的，或子代理、后台任务完成后它自己接着做的。下面先显示它的实时进展；你的消息已经排上，它这一轮做完就轮到。）\n\n",
+        ),
+      );
+    },
   };
   let finish;
   const finished = new Promise((r) => {
@@ -669,13 +685,41 @@ async function runTurn(acpId, s, content) {
       (d.inserted || []).some((x) => x.source?.rpcId === requestId)
     ) {
       t.admitted = true;
+      // Queued (`next-turn`) the message opens the next turn; put into the running turn, it joins that one
+      // (known now, or from that turn's next record).
+      if (t.turn === null && d.target && d.target !== "next-turn") {
+        if (t.running !== null) t.turn = t.running;
+        else t.joinRunning = true;
+      }
       return;
     }
-    if (e.type === "turn/start" && t.admitted && t.turn === null) {
-      t.turn = d.turn;
+    if (e.type === "turn/start") {
+      t.running = d.turn;
+      if (t.admitted && t.turn === null) {
+        t.turn = d.turn;
+        if (t.relayedOther)
+          update(acpId, textChunk("agent_message_chunk", "\n\n（轮到你这条消息了。）\n\n"));
+      }
       return;
     }
-    if (t.turn === null || (d.turn !== undefined && d.turn !== t.turn)) return;
+    if (e.type === "turn/end") {
+      if (t.turn !== null && d.turn === t.turn) finish(d.reason || { kind: "completed" });
+      else if (d.turn === t.running) t.running = null;
+      return;
+    }
+    // Until this message's turn starts, a turn already running (one that was not finished, or one the App began
+    // by itself when a subagent or a background job finished) is shown as it goes, as the App shows it: the
+    // message waits behind it. Once this message's turn starts, only that turn belongs to this run.
+    if (d.turn !== undefined) {
+      if (t.turn === null && t.joinRunning) t.turn = d.turn;
+      if (t.turn === null) t.running = d.turn;
+      else if (d.turn !== t.turn) return;
+    } else if (t.turn === null) {
+      return;
+    }
+    if (t.turn === null && /^(assistant\/message|tool\/call|tool\/result)$/.test(e.type)) {
+      t.foreignNote();
+    }
     if (e.type === "assistant/message") {
       const stepKey = `${d.turn}:${d.step}`;
       for (const c of d.message?.content || []) {
@@ -703,8 +747,6 @@ async function runTurn(acpId, s, content) {
       }
     } else if (e.type === "tool/result") {
       emitToolResult(acpId, d.message);
-    } else if (e.type === "turn/end") {
-      finish(d.reason || { kind: "completed" });
     }
   };
   const onItem = (v) => {
@@ -715,8 +757,16 @@ async function runTurn(acpId, s, content) {
     }
     if (v?.type === "assistant-stream") return onStreamFrame(acpId, t, v.frame);
     if (v?.type !== "event") return;
-    if (t.pending) t.pending.push(v.event);
-    else apply(v.event);
+    if (t.pending) {
+      t.pending.push(v.event);
+      return;
+    }
+    // One record the bridge cannot read must not take the bridge (and every session in it) down.
+    try {
+      apply(v.event);
+    } catch (e) {
+      log(`skipped ${v.event?.type} ${v.event?.seq}: ${e.message}`);
+    }
   };
   const openFollow = (maxMessages, launch) =>
     app.stream(
@@ -887,7 +937,11 @@ async function runTurn(acpId, s, content) {
 function onStreamFrame(acpId, t, f) {
   if (!f) return;
   if (f.type === "start") {
-    if (t.turn !== null && f.turn === t.turn) t.attempts.set(f.attemptId, `${f.turn}:${f.step}`);
+    const ours = t.turn !== null && f.turn === t.turn;
+    // A turn already running before this message's (known from its recorded events) streams as well.
+    const running = t.turn === null && t.running !== null && f.turn === t.running;
+    if (running) t.foreignNote();
+    if (ours || running) t.attempts.set(f.attemptId, `${f.turn}:${f.step}`);
     return;
   }
   const step = t.attempts.get(f.attemptId);

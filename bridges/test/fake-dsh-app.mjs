@@ -6,6 +6,7 @@
  *   push            append a session event and send it to the followers
  *   frame           send an assistant-stream frame to the followers
  *   refuse          make `/connect` answer 503 (or stop doing so)
+ *   busy            a turn is running: a prompt is only queued in the inbox (target next-turn or another)
  */
 import crypto from "node:crypto";
 import http from "node:http";
@@ -15,6 +16,7 @@ const events = [];
 let seq = 10; // the session already has 10 records before the turn
 const clients = new Set(); // { socket, follows: Set<streamId>, buffer }
 let refuse = false;
+let busy = null; // { target }: a turn is running, so a prompt is only queued in the inbox
 
 const encode = (text) => {
   const p = Buffer.from(text);
@@ -129,6 +131,8 @@ const server = http.createServer(async (req, res) => {
     else if (what === "push") push(arg.type, arg.data);
     else if (what === "frame") toFollowers({ type: "assistant-stream", frame: arg });
     else if (what === "refuse") refuse = arg.on !== false;
+    else if (what === "busy")
+      busy = arg.on === false ? null : { target: arg.target || "next-turn" };
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ seq, clients: clients.size }));
     return;
@@ -140,8 +144,13 @@ const server = http.createServer(async (req, res) => {
   const method = url.pathname.replace(/^\/api\//, "");
   const args = body ? JSON.parse(body)?.payload?.args : {};
   if (method === "session/prompt") {
-    push("agent/inbox/spliced", { inserted: [{ source: { rpcId: args?.request?.requestId } }] });
-    push("turn/start", { turn: 1 });
+    const inserted = [{ source: { kind: "user", rpcId: args?.request?.requestId } }];
+    if (busy) {
+      push("agent/inbox/spliced", { target: busy.target, inserted });
+    } else {
+      push("agent/inbox/spliced", { target: "next-turn", inserted });
+      push("turn/start", { turn: 1 });
+    }
   }
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ result: { ok: true, value: {} } }));

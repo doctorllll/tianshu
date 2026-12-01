@@ -231,3 +231,91 @@ describe("a turn whose link to the App drops", { timeout: 60_000 }, () => {
     },
   );
 });
+
+describe("a message sent while DSH is busy with another turn", { timeout: 60_000 }, () => {
+  /** DSH is in turn 7 (one it began by itself) when the message comes; the message waits for turn 8. */
+  async function sendWhileBusy(app, bridge, target) {
+    await app.admin("busy", { target });
+    const result = bridge.request("session/prompt", {
+      sessionId: "acp-1",
+      prompt: [{ type: "text", text: "continue" }],
+    });
+    await until(async () => (await app.admin("noop")).seq >= 11, "the prompt to be queued");
+    await new Promise((r) => setTimeout(r, 200));
+    await app.push("step/start", { turn: 7, step: 1 });
+    await app.frame({ type: "start", turn: 7, step: 1, attemptId: "b1" });
+    await app.frame({
+      type: "chunk",
+      attemptId: "b1",
+      chunk: { type: "text-delta", text: "Reading the subagent's report." },
+    });
+    await app.push("assistant/message", {
+      turn: 7,
+      step: 1,
+      message: { content: [{ type: "text", text: "Reading the subagent's report." }] },
+    });
+    await app.push("tool/call", {
+      turn: 7,
+      callId: "c1",
+      name: "bash",
+      arguments: { command: "ls" },
+    });
+    await app.push("tool/result", {
+      turn: 7,
+      message: { toolCallId: "c1", content: [{ type: "text", text: "ok" }] },
+    });
+    return { result };
+  }
+
+  it(
+    "shows the running turn as it goes, and ends with the turn that took the message",
+    { timeout: 15_000 },
+    async () => {
+      const app = await startApp();
+      const bridge = startBridge();
+      const { result } = await sendWhileBusy(app, bridge, "next-turn");
+      await until(
+        () => bridge.text().includes("Reading the subagent's report."),
+        "the running turn's words",
+      );
+      assert.match(bridge.text(), /还在忙另一件事/);
+      let settled = false;
+      result.then(() => (settled = true));
+      await app.push("turn/end", { turn: 7, reason: { kind: "completed" } });
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(settled, false, "the turn before the message does not end this run");
+      await app.push("turn/start", { turn: 8 });
+      await app.push("assistant/message", answer8("Your answer."));
+      await app.push("turn/end", { turn: 8, reason: { kind: "completed" } });
+      assert.equal((await result).result.stopReason, "end_turn");
+      const text = bridge.text();
+      assert.ok(text.indexOf("Reading the subagent's report.") < text.indexOf("轮到你这条消息了"));
+      assert.ok(text.trimEnd().endsWith("Your answer."));
+      assert.equal(
+        text.split("Reading the subagent's report.").length,
+        2,
+        "streamed words are not sent again",
+      );
+    },
+  );
+
+  it("put into the running turn, ends with that turn", { timeout: 15_000 }, async () => {
+    const app = await startApp();
+    const bridge = startBridge();
+    const { result } = await sendWhileBusy(app, bridge, "next-step");
+    await until(
+      () => bridge.text().includes("Reading the subagent's report."),
+      "the running turn's words",
+    );
+    await app.push("assistant/message", {
+      turn: 7,
+      step: 2,
+      message: { content: [{ type: "text", text: " Done, and noted your message." }] },
+    });
+    await app.push("turn/end", { turn: 7, reason: { kind: "completed" } });
+    assert.equal((await result).result.stopReason, "end_turn");
+    assert.match(bridge.text(), /noted your message\.$/);
+  });
+});
+
+const answer8 = (text) => ({ turn: 8, step: 1, message: { content: [{ type: "text", text }] } });
