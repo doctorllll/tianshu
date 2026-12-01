@@ -2125,6 +2125,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
+      if (item.command === "memory") {
+        const applied = applyPromptReplacement(
+          trigger.rangeStart,
+          trigger.rangeEnd,
+          gt(
+            "Draft the memory files for this project, and do not write any file until I have reviewed them.\n1. Read what is already here: README, AGENTS.md, CLAUDE.md, HANDOFF.md, the folder layout and the recent git history.\n2. Show me a draft of AGENTS.md (30 lines at most: what the project is, where things are, how to run and verify it, red lines) and of HANDOFF.md (40 lines at most; the first line gives the date of today and the current commit; then the current state, what was done last, next steps, decisions waiting on me, and paths already ruled out).\n3. If CLAUDE.md is missing, propose making it a single line that imports AGENTS.md with the Claude Code import syntax. Never overwrite an existing file; propose edits instead.\n4. Write the files only after I confirm, and do not commit them. Mark anything you could not confirm from the files or the history as unknown instead of guessing.",
+          ),
+          { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+        );
+        if (applied) setComposerHighlightedItemId(null);
+        return;
+      }
       if (item.command === "side" || item.command === "btw") {
         if (props.sideChatDisabledReason) return;
         const applied = applyPromptReplacement(

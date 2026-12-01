@@ -262,6 +262,13 @@ export function useComposerMenuItems({
           label: "/model",
           description: gt("Switch response model for this thread"),
         },
+        {
+          id: "slash:memory",
+          type: "slash-command",
+          command: "memory",
+          label: "/memory",
+          description: gt("Draft AGENTS.md and HANDOFF.md for this project"),
+        },
         ...(sideChatAvailable
           ? ([
               {

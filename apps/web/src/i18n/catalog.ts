@@ -9890,6 +9890,9 @@ export const zhCN: Readonly<Record<string, string>> = {
     "验收没有以 VERDICT: PASS 或 VERDICT: FAIL 开头，编排已停止。",
   "The review still failed in the last round.": "最后一轮验收仍未通过。",
   "Same as the session": "跟随会话",
+  "Draft AGENTS.md and HANDOFF.md for this project": "为这个项目起草 AGENTS.md 和 HANDOFF.md",
+  "Draft the memory files for this project, and do not write any file until I have reviewed them.\n1. Read what is already here: README, AGENTS.md, CLAUDE.md, HANDOFF.md, the folder layout and the recent git history.\n2. Show me a draft of AGENTS.md (30 lines at most: what the project is, where things are, how to run and verify it, red lines) and of HANDOFF.md (40 lines at most; the first line gives the date of today and the current commit; then the current state, what was done last, next steps, decisions waiting on me, and paths already ruled out).\n3. If CLAUDE.md is missing, propose making it a single line that imports AGENTS.md with the Claude Code import syntax. Never overwrite an existing file; propose edits instead.\n4. Write the files only after I confirm, and do not commit them. Mark anything you could not confirm from the files or the history as unknown instead of guessing.":
+    "为这个项目起草项目记忆文件，我看过之前不要写任何文件。\n1. 先读现有内容：README、AGENTS.md、CLAUDE.md、HANDOFF.md、目录结构和最近的 git 历史。\n2. 给我看 AGENTS.md 的草稿（不超过 30 行：项目是什么、各部分在哪、怎么运行和验证、红线）和 HANDOFF.md 的草稿（不超过 40 行；第一行写今天的日期和当前 commit；然后是现状、上次做了什么、下一步、等我拍板的事、已经排除的路）。\n3. 如果没有 CLAUDE.md，建议让它只含一行，用 Claude Code 的导入语法导入 AGENTS.md。已有的文件一律不覆盖，改动只提议。\n4. 等我确认后才写文件，也不要提交。文件和历史里查不到的内容标注「不清楚」，不要猜。",
   "The executor could not do the work. Fix what blocks it (access, files or information), then continue with the same executor.":
     "执行方没能完成工作。先解决卡住它的问题（权限、文件或信息），再让同一个执行方继续。",
   "The executor is waiting for your approval": "执行方在等你批准",

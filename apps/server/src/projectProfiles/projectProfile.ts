@@ -23,38 +23,25 @@ export const isShortName = (value: unknown): value is string =>
   typeof value === "string" && value.length <= SHORT_NAME_MAX && SHORT_NAME.test(value);
 
 export const MAX_SHORT_NAMES = 3;
-const MAX_DOCS = 8;
-const MAX_DOC_NAME = 80;
-
 /** Files an agent reads first when it opens a project, in the order they matter. */
-const DOC_PRIORITY = [
+const PROJECT_DOCS = [
   "CLAUDE.md",
   "AGENTS.md",
   "GEMINI.md",
+  "HANDOFF.md",
   "BRIEF.md",
   "DECISIONS.md",
   "CASE_DOSSIER.md",
   "README.md",
 ] as const;
 
-/** Picks the project documents out of a folder's top-level entry names: the known ones first, then other notes. */
+/** Picks those documents out of a folder's top-level entry names, as the folder spells them. */
 export function projectDocs(entries: ReadonlyArray<string>): ReadonlyArray<string> {
-  const usable = entries.filter(
-    (name) =>
-      name.length > 0 &&
-      name.length <= MAX_DOC_NAME &&
-      !name.startsWith(".") &&
-      !/[\r\n\0]/.test(name) &&
-      name.toLowerCase().endsWith(".md"),
-  );
-  const byLower = new Map(usable.map((name) => [name.toLowerCase(), name] as const));
-  const known = DOC_PRIORITY.flatMap((name) => {
+  const byLower = new Map(entries.map((name) => [name.toLowerCase(), name] as const));
+  return PROJECT_DOCS.flatMap((name) => {
     const found = byLower.get(name.toLowerCase());
     return found === undefined ? [] : [found];
   });
-  const knownSet = new Set(known);
-  const others = usable.filter((name) => !knownSet.has(name)).toSorted();
-  return [...known, ...others].slice(0, MAX_DOCS);
 }
 
 /** The deterministic fallback every bridge also has; only used when no better name came back. */

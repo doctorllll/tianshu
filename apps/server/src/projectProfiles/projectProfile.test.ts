@@ -37,16 +37,17 @@ describe("isShortName", () => {
 });
 
 describe("projectDocs", () => {
-  it("lists known documents first, in reading order, then other notes", () => {
+  it("lists the known documents in reading order, as the folder spells them", () => {
     assert.deepStrictEqual(
-      projectDocs(["notes.md", "README.md", "src", "brief.md", "CLAUDE.md", "a.md", "x.txt"]),
-      ["CLAUDE.md", "brief.md", "README.md", "a.md", "notes.md"],
+      projectDocs(["notes.md", "README.md", "src", "brief.md", "CLAUDE.md", "HANDOFF.md", "x.txt"]),
+      ["CLAUDE.md", "HANDOFF.md", "brief.md", "README.md"],
     );
   });
-  it("skips hidden files, odd names and caps the list", () => {
-    const many = Array.from({ length: 20 }, (_, index) => `n${String(index).padStart(2, "0")}.md`);
-    assert.strictEqual(projectDocs(many).length, 8);
-    assert.deepStrictEqual(projectDocs([".hidden.md", "a\nb.md", `${"x".repeat(90)}.md`]), []);
+  it("ignores every other file", () => {
+    assert.deepStrictEqual(
+      projectDocs(["notes.md", ".hidden.md", "a\nb.md", "data.csv", "AGENTS.md.bak"]),
+      [],
+    );
   });
 });
 
