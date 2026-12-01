@@ -105,13 +105,30 @@ function executorTask(plan: string): string {
  * Added to the planner's prompt while it writes the plan. Every step, groundwork included,
  * belongs to the executor: the planner never acts, so the plan must not leave it any step.
  */
-export function plannerInstruction(): string {
+export function plannerInstruction(confirmPlan: boolean): string {
   return [
     `<tianshu_loop role="planner">`,
     `This thread is an orchestration loop. You only plan, and later review. A separate executor agent carries out the whole plan, including every preparatory step: gathering and organising materials, creating folders and files, setting tools up, running commands. Do none of it yourself and give no step to yourself.`,
+    confirmPlan
+      ? `The user confirms your plan before the executor starts.`
+      : `The executor starts by itself as soon as your plan is ready; the user has nothing to press.`,
     `Write the plan so the executor can work from it alone: the goal, every step in order (groundwork first), the absolute paths it needs, what it must not touch, and how its result will be checked. You may read files and look things up without changing anything, so the plan is exact.`,
     `</tianshu_loop>`,
   ].join("\n");
+}
+
+/**
+ * The plan a finished planner run hands over, or null while the planner is still going. A run that
+ * a background task woke is the planner carrying on, so only a real plan settles it, never a
+ * passing remark; a run the user started may fall back to the planner's last reply.
+ */
+export function planOfRun(run: {
+  readonly wake: boolean;
+  readonly proposed: string | null;
+  readonly kept: string | null;
+  readonly reply: string | null;
+}): string | null {
+  return run.proposed ?? run.kept ?? (run.wake ? null : run.reply);
 }
 
 /** What goes back to the executor after a failed review. */

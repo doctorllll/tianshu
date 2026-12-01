@@ -300,7 +300,7 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
     ) {
       const loop = yield* activeFor(threadId);
       return loop !== undefined && (loop.status === "planning" || loop.status === "plan_ready")
-        ? plannerInstruction()
+        ? plannerInstruction(loop.confirmPlan)
         : undefined;
     }),
     reviewInstructionFor: Effect.fn("OrchestrationLoops.reviewInstructionFor")(function* (

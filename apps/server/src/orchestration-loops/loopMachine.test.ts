@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isActiveLoop,
   parseVerdict,
+  planOfRun,
   plannerInstruction,
   reviewBlockIn,
   reviewInstruction,
@@ -222,12 +223,36 @@ describe("loop steps", () => {
 
 describe("plannerInstruction", () => {
   it("keeps every step, preparation included, off the planner", () => {
-    const text = plannerInstruction();
+    const text = plannerInstruction(false);
     expect(text).toContain('<tianshu_loop role="planner">');
     expect(text).toContain("You only plan, and later review");
     expect(text).toContain("including every preparatory step");
     expect(text).toContain("give no step to yourself");
     expect(text).toContain("groundwork first");
+  });
+
+  it("says whether the user confirms the plan or the executor starts by itself", () => {
+    expect(plannerInstruction(true)).toContain("The user confirms your plan");
+    expect(plannerInstruction(true)).not.toContain("starts by itself");
+    expect(plannerInstruction(false)).toContain("starts by itself");
+    expect(plannerInstruction(false)).not.toContain("The user confirms");
+  });
+});
+
+describe("planOfRun", () => {
+  const run = { wake: false, proposed: null, kept: null, reply: null };
+
+  it("prefers the proposed plan, then the kept one, then the last reply", () => {
+    expect(planOfRun({ ...run, proposed: "P", kept: "K", reply: "R" })).toBe("P");
+    expect(planOfRun({ ...run, kept: "K", reply: "R" })).toBe("K");
+    expect(planOfRun({ ...run, reply: "R" })).toBe("R");
+  });
+
+  it("does not take a passing remark from a woken planner as the plan", () => {
+    const wake = { ...run, wake: true };
+    expect(planOfRun({ ...wake, reply: "Plan points ready, writing the plan file." })).toBeNull();
+    expect(planOfRun({ ...wake, kept: "K", reply: "R" })).toBe("K");
+    expect(planOfRun({ ...wake, proposed: "P" })).toBe("P");
   });
 });
 

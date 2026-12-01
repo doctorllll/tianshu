@@ -21,6 +21,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
+import { planOfRun } from "./loopMachine.ts";
 import * as OrchestrationLoops from "./OrchestrationLoops.ts";
 
 const TERMINAL_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
@@ -88,13 +89,26 @@ const make = Effect.gen(function* () {
    */
   const keptPlan = Effect.fn("OrchestrationLoopReactor.keptPlan")(function* (
     threadId: ThreadId,
-    run: OrchestrationV2Run,
+    since: number,
   ) {
     const plan = yield* threadPlans.read(threadId).pipe(Effect.option);
     if (Option.isNone(plan)) return null;
     const { markdown, updatedAt } = plan.value;
     if (markdown.trim() === "" || updatedAt === null) return null;
-    return Date.parse(updatedAt) >= DateTime.toEpochMillis(run.requestedAt) ? markdown : null;
+    return Date.parse(updatedAt) >= since ? markdown : null;
+  });
+
+  /** True when something other than the user started the run, such as a finished background task. */
+  const isWakeRun = Effect.fn("OrchestrationLoopReactor.isWakeRun")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (run.userMessageId === null) return false;
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+      messageIds: [run.userMessageId],
+    });
+    const trigger = messages.find((message) => message.id === run.userMessageId);
+    return trigger !== undefined && trigger.createdBy !== "user";
   });
 
   /**
@@ -122,7 +136,20 @@ const make = Effect.gen(function* () {
     if (loop.status === "planning" || loop.status === "plan_ready") {
       const output = yield* runOutput(loop.threadId, run.id);
       // The proposed plan first, then the plan the agent kept, and only then its last reply.
-      const plan = output.plan ?? (yield* keptPlan(loop.threadId, run)) ?? output.reply;
+      // A wake run may hold a plan written any time since the loop began; a user run, one from
+      // this run.
+      const wake = yield* isWakeRun(loop.threadId, run);
+      const plan = planOfRun({
+        wake,
+        proposed: output.plan,
+        kept: yield* keptPlan(
+          loop.threadId,
+          wake ? Date.parse(loop.createdAt) : DateTime.toEpochMillis(run.requestedAt),
+        ),
+        reply: output.reply,
+      });
+      // The planner is still working after a background task: wait for its real plan.
+      if (wake && plan === null) return;
       yield* loops.handle(loop.threadId, {
         type: "plan_settled",
         ok,
