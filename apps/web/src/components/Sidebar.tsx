@@ -256,6 +256,8 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
+import { useCollabRoomThreadKeys } from "../state/collabRooms";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { useDailyNotesPrefs } from "../dailyNotes/state/dailyNotesPrefs";
@@ -1115,7 +1117,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  const allThreads = useQuietThreadShells();
+  // A room's members are reached from the room, not from the thread list.
+  const roomThreadKeys = useCollabRoomThreadKeys(usePrimaryEnvironmentId());
+  const threads =
+    roomThreadKeys.size === 0
+      ? allThreads
+      : allThreads.filter(
+          (thread) =>
+            !roomThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+        );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3319,6 +3330,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <CollabRoomsSidebarSection />
           </SidebarGroup>
         }
       >

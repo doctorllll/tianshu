@@ -163,6 +163,8 @@ import { projectEnvironment } from "../state/projects";
 import { threadEnvironment, useEnvironmentThread } from "../state/threads";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { useCollabRoomThreadKeys } from "../state/collabRooms";
+import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
 import {
   buildThreadRouteParams,
   resolveActiveThreadRouteRef,
@@ -3744,6 +3746,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
             </SidebarMenuItem>
             <DailyNotesNavRow />
           </SidebarMenu>
+          <CollabRoomsSidebarSection />
         </SidebarGroup>
       }
     >
@@ -4012,7 +4015,16 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
     categories,
     groups,
   } = useSidebarCategories();
-  const liveSidebarThreads = useThreadShells();
+  const allLiveThreads = useThreadShells();
+  // A room's members are reached from the room, not from the thread list.
+  const roomThreadKeys = useCollabRoomThreadKeys(usePrimaryEnvironmentId());
+  const liveSidebarThreads =
+    roomThreadKeys.size === 0
+      ? allLiveThreads
+      : allLiveThreads.filter(
+          (thread) =>
+            !roomThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+        );
   const archiveEnvironmentIds = (() => [
     ...new Set(liveSidebarThreads.map((thread) => thread.environmentId)),
   ])();

@@ -111,7 +111,7 @@ export const ComposerOrchestrationToggle = memo(function ComposerOrchestrationTo
 
 const INHERIT = "inherit";
 
-function AgentModelEffortPicker(props: {
+export function AgentModelEffortPicker(props: {
   label: string;
   providers: ReadonlyArray<ServerProvider>;
   value: OrchestrationLoopTarget | null;
