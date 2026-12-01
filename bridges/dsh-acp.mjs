@@ -37,6 +37,14 @@ const LAUNCH_TRIES = 3;
 const LAUNCH_GONE_MS = 4_000;
 const HISTORY_PAGE = 400;
 const HISTORY_LIMIT = 4000;
+// The link to the App can break while both ends live (the Mac froze for a while, memory ran out). A turn then
+// opens it again, up to this many tries, waiting a growing multiple of the delay before each, and at most this
+// many times in all. The delay is overridable so tests need not wait.
+const RESUME_TRIES = 6;
+const RESUMES_PER_TURN = 5;
+const RESUME_DELAY_MS = process.env.DSH_ACP_RESUME_DELAY_MS
+  ? Number(process.env.DSH_ACP_RESUME_DELAY_MS)
+  : 1_500;
 // Effort and mode names as the client already translates them, as the other bridges send them.
 const EFFORT_LABELS = {
   off: "Off",
@@ -49,6 +57,19 @@ const EFFORT_LABELS = {
 const PRESET_LABELS = { standard: "标准", ptc: "PTC", minimal: "精简", cordis: "Cordis" };
 
 class UserError extends Error {}
+
+/** The link to the App ended under a running call; `appGone` says whether the App itself is gone too. */
+class LinkLost extends UserError {
+  constructor(appGone, message) {
+    super(
+      message ||
+        (appGone
+          ? "DSH App 退出了，这一轮被中断。再发一次，天枢会重新打开它。"
+          : "和 DSH App 的连接断了，但 App 还开着（多半是 Mac 内存紧张、系统卡住了一阵）。再发一次即可。"),
+    );
+    this.appGone = appGone;
+  }
+}
 
 // ------------------------------------------------------------------ ACP over stdio
 const log = (...a) => process.stderr.write(`[dsh-acp] ${a.join(" ")}\n`);
@@ -109,7 +130,12 @@ function readLaunch() {
   return last ? { origin: last[1], token: last[2] } : null;
 }
 
-const appRunning = () => spawnSync("pgrep", ["-f", `${APP}/Contents/MacOS/`]).status === 0;
+/** The App's main process ids, sorted; empty when it is not running. A different value later means it restarted. */
+function appPids() {
+  const r = spawnSync("pgrep", ["-f", `${APP}/Contents/MacOS/`]);
+  return r.status === 0 ? String(r.stdout).trim().split(/\s+/).sort().join(",") : "";
+}
+const appRunning = () => appPids() !== "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function waitFor(test, ms) {
@@ -185,6 +211,7 @@ class AppLink {
   streams = new Map();
   n = 0;
   pending = null;
+  pids = ""; // the App process this link was made to
 
   /** Attach to the App, opening it when `launch` allows and it is not running. */
   ensure(launch = true) {
@@ -238,6 +265,7 @@ class AppLink {
     this.origin = origin;
     this.cookie = cookie;
     this.ws = ws;
+    this.pids = appPids();
     ws.onmessage = (ev) => this.frame(ev.data);
     ws.onerror = ws.onclose = () => this.lost(ws);
     return true;
@@ -248,7 +276,10 @@ class AppLink {
     if (this.ws !== ws) return;
     this.ws = null;
     this.cookie = null;
-    const err = new UserError("和 DSH App 的连接断了（App 退出或重启了？）。再发一次即可。");
+    const err = new LinkLost(!appRunning());
+    log(
+      `link to the DSH App ended (${err.appGone ? "the App is gone" : "the App is still running"})`,
+    );
     for (const s of this.streams.values()) s.fail(err);
     this.streams.clear();
   }
@@ -295,11 +326,18 @@ class AppLink {
       end = a;
       fail = b;
     });
-    done.catch(() => {});
+    let failure = null;
+    done.catch((e) => {
+      failure = e;
+    });
     this.streams.set(id, { item: onItem, end, fail });
     this.ws.send(JSON.stringify({ type: "open", streamId: id, endpoint, payload: { args } }));
     return {
       done,
+      /** The error that ended the stream, once it has (null while it runs or after a normal end). */
+      get failure() {
+        return failure;
+      },
       close: () => {
         if (!this.streams.delete(id)) return;
         try {
@@ -594,9 +632,15 @@ async function runTurn(acpId, s, content) {
   const requestId = randomUUID();
   const t = {
     baseline: null,
+    maxSeq: -1,
+    seen: new Set(), // sequence numbers applied: a record read twice (live and while catching up) counts once
+    pending: null, // live events held back while a resume reads what the dropped link made it miss
+    snapshot: null, // the opening of a re-follow, with the newest records
+    gapped: false, // the link dropped during this turn
     admitted: false,
     turn: null,
     streamedSteps: new Set(),
+    streamedText: new Map(), // `${turn}:${step}:text|reasoning` -> what already went out as deltas
     attempts: new Map(),
     tools: new Set(),
     cancelled: false,
@@ -606,15 +650,19 @@ async function runTurn(acpId, s, content) {
     finish = r;
   });
   s.turn = t;
-  const onItem = (v) => {
-    if (v?.type === "snapshot") {
-      t.baseline = v.cursor;
-      return;
+  /** What of a recorded message still has to go out: all of it, unless the step streamed (then only what the gap cost). */
+  const rest = (stepKey, kind, full) => {
+    if (!t.streamedSteps.has(stepKey)) return full;
+    if (!t.gapped) return "";
+    const sent = t.streamedText.get(`${stepKey}:${kind}`) ?? "";
+    return full.length > sent.length && full.startsWith(sent) ? full.slice(sent.length) : "";
+  };
+  const apply = (e) => {
+    if (typeof e.seq === "number") {
+      if ((t.baseline !== null && e.seq <= t.baseline) || t.seen.has(e.seq)) return;
+      t.seen.add(e.seq);
+      t.maxSeq = Math.max(t.maxSeq, e.seq);
     }
-    if (v?.type === "assistant-stream") return onStreamFrame(acpId, t, v.frame);
-    if (v?.type !== "event") return;
-    const e = v.event;
-    if (t.baseline !== null && e.seq <= t.baseline) return;
     const d = e.data || {};
     if (
       e.type === "agent/inbox/spliced" &&
@@ -629,12 +677,15 @@ async function runTurn(acpId, s, content) {
     }
     if (t.turn === null || (d.turn !== undefined && d.turn !== t.turn)) return;
     if (e.type === "assistant/message") {
-      const streamed = t.streamedSteps.has(`${d.turn}:${d.step}`);
+      const stepKey = `${d.turn}:${d.step}`;
       for (const c of d.message?.content || []) {
-        if (c.type === "text" && c.text && !streamed)
-          update(acpId, textChunk("agent_message_chunk", c.text));
-        else if (c.type === "reasoning" && c.text && !streamed)
-          update(acpId, textChunk("agent_thought_chunk", c.text));
+        if (c.type === "text" && c.text) {
+          const more = rest(stepKey, "text", c.text);
+          if (more) update(acpId, textChunk("agent_message_chunk", more));
+        } else if (c.type === "reasoning" && c.text) {
+          const more = rest(stepKey, "reasoning", c.text);
+          if (more) update(acpId, textChunk("agent_thought_chunk", more));
+        }
       }
     } else if (e.type === "tool/call") {
       if (!t.tools.has(d.callId)) {
@@ -656,21 +707,33 @@ async function runTurn(acpId, s, content) {
       finish(d.reason || { kind: "completed" });
     }
   };
-  const follow = await app.stream(
-    "session/follow",
-    {
-      request: {
-        address: { kind: "session", sessionId: sid },
-        activate: true,
-        assistantStream: true,
-        maxMessages: 1,
+  const onItem = (v) => {
+    if (v?.type === "snapshot") {
+      if (t.baseline === null) t.baseline = v.cursor;
+      else t.snapshot = v;
+      return;
+    }
+    if (v?.type === "assistant-stream") return onStreamFrame(acpId, t, v.frame);
+    if (v?.type !== "event") return;
+    if (t.pending) t.pending.push(v.event);
+    else apply(v.event);
+  };
+  const openFollow = (maxMessages, launch) =>
+    app.stream(
+      "session/follow",
+      {
+        request: {
+          address: { kind: "session", sessionId: sid },
+          activate: true,
+          assistantStream: true,
+          maxMessages,
+        },
       },
-    },
-    onItem,
-  );
-  try {
-    await waitFor(() => t.baseline !== null, 30_000);
-    await app.call("session/prompt", {
+      onItem,
+      launch,
+    );
+  const sendPrompt = () =>
+    app.call("session/prompt", {
       request: {
         requestId,
         sessionId: sid,
@@ -679,10 +742,136 @@ async function runTurn(acpId, s, content) {
         clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     });
-    const reason = await Promise.race([
-      finished,
-      follow.done.then(() => ({ kind: "error", error: { message: "DSH App 中断了这次输出。" } })),
-    ]);
+
+  /** Apply what the newest records say that this turn has not seen, then what arrived live meanwhile. */
+  const catchUp = async () => {
+    const isEvent = (r) => r?.type === "event" && r.event;
+    let records = (t.snapshot.records || []).filter(isEvent);
+    let hasMore = t.snapshot.hasMore;
+    const known = Math.max(t.maxSeq, t.baseline ?? -1);
+    while (
+      hasMore &&
+      records.length &&
+      records.length < HISTORY_LIMIT &&
+      records[0].event.seq > known
+    ) {
+      const page = await app.call(
+        "session/page",
+        {
+          request: {
+            address: { kind: "session", sessionId: sid },
+            beforeSeq: records[0].event.seq,
+            maxMessages: HISTORY_PAGE,
+          },
+        },
+        false,
+      );
+      const older = (page.records || []).filter(isEvent);
+      if (!older.length) break;
+      records.unshift(...older);
+      hasMore = page.hasMore;
+    }
+    records.sort((a, b) => a.event.seq - b.event.seq);
+    for (const r of records) apply(r.event);
+    const queued = t.pending || [];
+    t.pending = null;
+    for (const e of queued) apply(e);
+  };
+
+  /**
+   * The link dropped under a running turn. The turn runs in the App, so while the App process that took it is
+   * still there it goes on without us: open the link again, read what was missed, and carry on. An App that is
+   * gone or was restarted ends the turn, and the message says so.
+   */
+  const resume = async (cause) => {
+    t.gapped = true;
+    t.attempts.clear(); // a step in flight lost frames; its recorded message finishes it
+    let last = cause;
+    for (let attempt = 1; attempt <= RESUME_TRIES; attempt++) {
+      await sleep(RESUME_DELAY_MS * attempt);
+      const now = appPids();
+      if (now === "") throw new LinkLost(true);
+      if (startPids && now !== startPids) {
+        throw new LinkLost(true, "DSH App 在这一轮中途重启了，这一轮被中断。再发一次即可。");
+      }
+      let f = null;
+      try {
+        t.pending = [];
+        t.snapshot = null;
+        f = await openFollow(HISTORY_PAGE, false);
+        await waitFor(() => t.snapshot !== null || f.failure, 30_000);
+        if (!t.snapshot) throw f.failure || new Error("the App sent no opening");
+        await catchUp();
+        log(`resumed ${sid} after the link dropped (try ${attempt}, turn seen up to ${t.maxSeq})`);
+        return f;
+      } catch (e) {
+        last = e;
+        f?.close();
+      }
+    }
+    t.pending = null;
+    throw new LinkLost(
+      false,
+      `和 DSH App 的连接断了，重连 ${RESUME_TRIES} 次没接上（${last?.message || "原因不明"}）。这一轮可能还在 DSH App 里跑，稍后到 DSH App 里看结果，或再发一次。`,
+    );
+  };
+
+  let startPids = "";
+  let follow = await openFollow(1, true);
+  try {
+    await waitFor(() => t.baseline !== null || follow.failure, 30_000);
+    if (follow.failure) {
+      // Dropped before anything was sent, so nothing runs in the App yet: open the link again once.
+      t.baseline = null;
+      follow = await openFollow(1, true);
+      await waitFor(() => t.baseline !== null || follow.failure, 30_000);
+      if (follow.failure) throw follow.failure;
+    }
+    startPids = appPids();
+    let lost = null;
+    let promptUnsure = false;
+    try {
+      await sendPrompt();
+    } catch (e) {
+      // A network error: the request may or may not have reached the App. Its record shows which.
+      if (!(e instanceof TypeError)) throw e;
+      promptUnsure = true;
+      lost = new LinkLost(!appRunning());
+    }
+    let reason = null;
+    for (let resumes = 0; !reason;) {
+      const outcome = lost
+        ? { lost }
+        : await Promise.race([
+            finished.then((r) => ({ reason: r })),
+            follow.done.then(
+              () => ({ closed: true }),
+              (error) => ({ lost: error }),
+            ),
+          ]);
+      if (outcome.reason) {
+        reason = outcome.reason;
+      } else if (outcome.closed) {
+        reason = { kind: "error", error: { message: "DSH App 中断了这次输出。" } };
+      } else {
+        if (!(outcome.lost instanceof LinkLost)) throw outcome.lost;
+        if (++resumes > RESUMES_PER_TURN) throw outcome.lost;
+        lost = null;
+        follow.close();
+        follow = await resume(outcome.lost);
+        if (promptUnsure && !t.admitted) {
+          try {
+            await sendPrompt(); // same requestId
+            promptUnsure = false;
+          } catch (e) {
+            if (!(e instanceof TypeError)) throw e;
+            lost = new LinkLost(!appRunning());
+          }
+        } else {
+          promptUnsure = false;
+        }
+      }
+    }
     if (t.cancelled || reason.kind === "cancelled" || reason.kind === "aborted")
       return { stopReason: "cancelled" };
     if (reason.kind === "error") {
@@ -706,9 +895,14 @@ function onStreamFrame(acpId, t, f) {
   const c = f.chunk || {};
   if (c.type === "text-delta" && c.text) {
     t.streamedSteps.add(step);
+    t.streamedText.set(`${step}:text`, (t.streamedText.get(`${step}:text`) ?? "") + c.text);
     update(acpId, textChunk("agent_message_chunk", c.text));
   } else if (c.type === "reasoning-delta" && c.text) {
     t.streamedSteps.add(step);
+    t.streamedText.set(
+      `${step}:reasoning`,
+      (t.streamedText.get(`${step}:reasoning`) ?? "") + c.text,
+    );
     update(acpId, textChunk("agent_thought_chunk", c.text));
   }
 }
