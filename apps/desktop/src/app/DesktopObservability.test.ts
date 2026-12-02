@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { TestClock } from "effect/testing";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
@@ -40,7 +41,7 @@ const TraceRecordLine = Schema.Struct({
 
 const decodeTraceRecordLine = Schema.decodeUnknownSync(Schema.fromJsonString(TraceRecordLine));
 
-const environmentInput = (baseDir: string) =>
+const environmentInput = (baseDir: string, isPackaged = false) =>
   ({
     dirname: "/repo/apps/desktop/dist-electron",
     homeDirectory: baseDir,
@@ -48,7 +49,7 @@ const environmentInput = (baseDir: string) =>
     processArch: "arm64",
     appVersion: "1.2.3",
     appPath: "/repo",
-    isPackaged: false,
+    isPackaged,
     resourcesPath: "/repo/resources",
     runningUnderArm64Translation: false,
   }) satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
@@ -57,8 +58,9 @@ const layerEnvironmentFor = (
   baseDir: string,
   isDevelopment = true,
   env: Readonly<Record<string, string | undefined>> = {},
+  isPackaged = false,
 ) =>
-  DesktopEnvironment.layer(environmentInput(baseDir)).pipe(
+  DesktopEnvironment.layer(environmentInput(baseDir, isPackaged)).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
@@ -395,4 +397,41 @@ describe("DesktopObservability", () => {
       Effect.provide(Layer.mergeAll(NodeServices.layer, layerCollector(requests), layerEmptyEnv)),
     );
   });
+
+  it.effect("filters fast successful local trace spans in packaged mode", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-observability-filter-test-",
+      });
+      const layerEnvironment = layerEnvironmentFor(baseDir, false, {}, true);
+      const tracePath = yield* Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        return environment.path.join(environment.logDir, "desktop.trace.ndjson");
+      }).pipe(Effect.provide(layerEnvironment));
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.void.pipe(Effect.withSpan("desktop-fast-ok"));
+          yield* TestClock.adjust("60 millis").pipe(Effect.withSpan("desktop-slow-ok"));
+          yield* Effect.fail("boom").pipe(Effect.withSpan("desktop-fast-fail"), Effect.ignore);
+        }).pipe(
+          Effect.provide(DesktopObservability.layer.pipe(Layer.provideMerge(layerEnvironment))),
+        ),
+      );
+
+      const contents = yield* fileSystem.readFileString(tracePath);
+      const names = contents
+        .trim()
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => decodeTraceRecordLine(line).name);
+      assert.notInclude(names, "desktop-fast-ok");
+      assert.include(names, "desktop-slow-ok");
+      assert.include(names, "desktop-fast-fail");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, layerEmptyEnv)),
+    ),
+  );
 });

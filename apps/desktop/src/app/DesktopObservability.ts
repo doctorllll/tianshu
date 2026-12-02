@@ -14,6 +14,7 @@ import {
   parsePersistedServerObservabilitySettings,
   type PersistedServerObservabilitySettings,
 } from "@t3tools/shared/serverSettings";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -647,6 +648,13 @@ const layerTelemetry = Layer.unwrap(
       ),
     );
 
+    const defaultMinDurationMs = environment.isPackaged ? 50 : 0;
+    const traceMinDurationMs = yield* Config.Number("T3CODE_DESKTOP_TRACE_MIN_DURATION_MS").pipe(
+      Config.option,
+      Effect.map(Option.getOrElse(() => defaultMinDurationMs)),
+      Effect.orElseSucceed(() => defaultMinDurationMs),
+    );
+
     const layerTracer = Layer.unwrap(
       Effect.gen(function* () {
         const tracePath = environment.path.join(environment.logDir, "desktop.trace.ndjson");
@@ -676,6 +684,7 @@ const layerTelemetry = Layer.unwrap(
           maxBytes: DESKTOP_LOG_FILE_MAX_BYTES,
           maxFiles: DESKTOP_LOG_FILE_MAX_FILES,
           batchWindowMs: DESKTOP_TRACE_BATCH_WINDOW_MS,
+          minDurationMs: traceMinDurationMs,
           sink,
           ...(delegate ? { delegate } : {}),
         });

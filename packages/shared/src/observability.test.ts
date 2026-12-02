@@ -14,6 +14,7 @@ import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
+import { TestClock } from "effect/testing";
 import type { OtlpTracer } from "effect/observability";
 
 import {
@@ -192,6 +193,77 @@ describe("observability", () => {
           );
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("filters fast successful event-less spans when minDurationMs is positive", () =>
+    Effect.gen(function* () {
+      const records: Array<EffectTraceRecord> = [];
+      const delegateRecords: Array<string> = [];
+      const makeTracer = (minDurationMs?: number) =>
+        makeLocalFileTracer({
+          filePath: "unused",
+          maxBytes: 1024,
+          maxFiles: 1,
+          batchWindowMs: 10_000,
+          ...(minDurationMs === undefined ? {} : { minDurationMs }),
+          sink: {
+            filePath: "unused",
+            push: (record) => {
+              if (record.type === "effect-span") records.push(record);
+            },
+            flush: Effect.void,
+            flushSync: () => {},
+            close: () => Effect.void,
+          },
+          delegate: Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan({ ...options, sampled: true });
+              const origEnd = span.end.bind(span);
+              span.end = (endTime, exit) => {
+                origEnd(endTime, exit);
+                delegateRecords.push(span.name);
+              };
+              return span;
+            },
+          }),
+        });
+
+      const filteredTracer = yield* makeTracer(50);
+
+      // 1. Fast successful span without events -> dropped from sink, still reaches delegate.
+      yield* Effect.void.pipe(
+        Effect.withSpan("fast-ok"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+      );
+      // 2. Slow successful span (>= 50ms) -> persisted.
+      yield* TestClock.adjust("60 millis").pipe(
+        Effect.withSpan("slow-ok"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+      );
+      // 3. Fast failed span -> persisted.
+      yield* Effect.fail("boom").pipe(
+        Effect.withSpan("fast-fail"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+        Effect.ignore,
+      );
+      // 4. Fast successful span with an event -> persisted.
+      yield* Effect.logInfo("span-log").pipe(
+        Effect.withSpan("fast-with-event"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+      );
+      // 5. Default (minDurationMs omitted) -> persists fast spans too.
+      const defaultTracer = yield* makeTracer();
+      yield* Effect.void.pipe(
+        Effect.withSpan("default-fast-ok"),
+        Effect.provideService(Tracer.Tracer, defaultTracer),
+      );
+
+      assert.deepStrictEqual(
+        records.map((r) => r.name),
+        ["slow-ok", "fast-fail", "fast-with-event", "default-fast-ok"],
+      );
+      assert.include(delegateRecords, "fast-ok");
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it("normalizes circular arrays, maps, and sets without recursing forever", () => {

@@ -66,6 +66,7 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as CollabRooms from "../collab-rooms/CollabRooms.ts";
 import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { planModeNote } from "../plans/planMode.ts";
@@ -299,6 +300,8 @@ export const layer: Layer.Layer<
     const loops = Option.getOrUndefined(
       yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
     );
+    // Absent where no collaboration rooms run, as in tests.
+    const collabRooms = Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms));
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
@@ -2040,9 +2043,12 @@ export const layer: Layer.Layer<
         (yield* serverSettings.getSettings).memory,
         projection.thread.projectId,
       );
-      // An agent that keeps Tianshu's plan is told with every prompt that using it is required.
+      const inCollabRoom =
+        collabRooms === undefined ? false : yield* collabRooms.hasThread(input.threadId);
+      // An agent that keeps Tianshu's plan is told with every prompt that using it is required,
+      // except collaboration room members whose coordination lives in the room transcript.
       const planRuleForRun =
-        threadPlans === undefined || goalCommand
+        threadPlans === undefined || goalCommand || inCollabRoom
           ? ""
           : yield* threadPlans
               .requirement({

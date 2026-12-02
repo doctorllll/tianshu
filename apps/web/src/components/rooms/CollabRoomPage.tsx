@@ -20,10 +20,12 @@ import { Textarea } from "~/components/ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useUiText } from "~/i18n/useUiText";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
-import { useProjects, useThreadShell } from "~/state/entities";
+import { useProjects, useThreadProjection, useThreadShell } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+
+import { extractActiveMemberProgress } from "./collabRoomLive";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -48,6 +50,7 @@ function MemberChip(props: {
     shell?.modelSelection.model;
   const working = props.room.active?.member === props.member.name;
   const waiting = props.room.queue.includes(props.member.name);
+  const needsAttention = shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
   const inner = (
     <>
       {provider === undefined ? null : (
@@ -61,7 +64,11 @@ function MemberChip(props: {
         <span className="truncate text-sm font-medium">{props.member.name}</span>
         <span className="text-muted-foreground truncate text-xs">{model ?? ""}</span>
       </span>
-      {working ? (
+      {needsAttention ? (
+        <span className="text-warning-foreground ml-1 shrink-0 text-xs font-medium">
+          {uiText("Awaiting confirmation")}
+        </span>
+      ) : working ? (
         <span className="text-primary ml-1 shrink-0 text-xs">{uiText("working")}</span>
       ) : waiting ? (
         <span className="text-muted-foreground ml-1 shrink-0 text-xs">{uiText("next")}</span>
@@ -70,10 +77,11 @@ function MemberChip(props: {
   );
   const chipProps = {
     type: "button",
-    className:
-      "flex min-w-0 max-w-64 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left hover:bg-accent",
+    className: `flex min-w-0 max-w-64 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left hover:bg-accent ${
+      needsAttention ? "border-warning/60 bg-warning-surface" : ""
+    }`,
     "data-collab-room-member-chip": props.member.name,
-    "data-state": working ? "working" : waiting ? "waiting" : "idle",
+    "data-state": needsAttention ? "attention" : working ? "working" : waiting ? "waiting" : "idle",
     onClick: () => {
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     },
@@ -152,6 +160,95 @@ function MessageRow(props: {
   );
 }
 
+function ActiveSpeakerBubble(props: {
+  environmentId: EnvironmentId;
+  member: CollabRoomMember;
+  messageId: string;
+  cwd: string | undefined;
+  onActivity: () => void;
+}) {
+  const uiText = useUiText();
+  const navigate = useNavigate();
+  const ref = scopeThreadRef(props.environmentId, props.member.threadId);
+  const shell = useThreadShell(ref);
+  const thread = useThreadProjection(ref);
+  const progress = extractActiveMemberProgress(thread?.projection ?? null, props.messageId);
+  const hasApproval = shell?.hasPendingApprovals === true;
+  const hasQuestion = shell?.hasPendingUserInput === true;
+  const needsAttention = hasApproval || hasQuestion;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps live streaming output pinned to the bottom when the reader is at the end
+  useEffect(() => {
+    props.onActivity();
+  });
+
+  const openMemberThread = () => {
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  };
+
+  return (
+    <div
+      className="flex flex-col items-start gap-1"
+      data-collab-room-live-speaker={props.member.name}
+    >
+      <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+        <span
+          className={`size-1.5 shrink-0 animate-pulse rounded-full ${
+            needsAttention ? "bg-warning" : "bg-primary"
+          }`}
+        />
+        <span className="text-foreground font-medium">{props.member.name}</span>
+        {needsAttention ? (
+          <span className="text-warning-foreground font-medium">
+            {uiText("Awaiting confirmation")}
+          </span>
+        ) : (
+          <span>{progress.activeToolTitle ?? uiText("Thinking")}</span>
+        )}
+        <button
+          type="button"
+          className={`underline-offset-2 hover:underline ${
+            needsAttention
+              ? "text-warning-foreground font-medium"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+          onClick={openMemberThread}
+        >
+          {hasApproval
+            ? uiText("Open approval")
+            : hasQuestion
+              ? uiText("Open question")
+              : uiText("Open thread")}
+        </button>
+      </div>
+      {progress.streamingText !== null ? (
+        <div
+          className={`max-w-[min(100%,48rem)] min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${
+            needsAttention ? "border-warning/40 bg-warning-surface border" : "bg-muted/60"
+          }`}
+        >
+          <ChatMarkdown
+            text={progress.streamingText}
+            cwd={props.cwd}
+            environmentId={props.environmentId}
+            isStreaming
+          />
+        </div>
+      ) : (
+        <div
+          className={`text-muted-foreground rounded-xl px-3.5 py-2 text-xs ${
+            needsAttention ? "border-warning/40 bg-warning-surface border" : "bg-muted/40"
+          }`}
+        >
+          {needsAttention
+            ? uiText("Awaiting confirmation")
+            : (progress.activeToolTitle ?? uiText("Thinking"))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Timeline(props: {
   room: CollabRoom;
   environmentId: EnvironmentId;
@@ -161,10 +258,17 @@ function Timeline(props: {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stuckToEnd = useRef(true);
   const count = props.room.messages.length;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the newest message in view unless the reader scrolled up
-  useEffect(() => {
+  const activeMember =
+    props.room.active === null
+      ? undefined
+      : props.room.members.find((member) => member.name === props.room.active?.member);
+  const scrollToEndIfStuck = () => {
     const scroller = scrollerRef.current;
     if (scroller !== null && stuckToEnd.current) scroller.scrollTop = scroller.scrollHeight;
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the newest message in view unless the reader scrolled up
+  useEffect(() => {
+    scrollToEndIfStuck();
   });
   return (
     <div
@@ -178,7 +282,7 @@ function Timeline(props: {
       }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-5 py-4">
-        {count === 0 ? (
+        {count === 0 && props.room.active === null ? (
           <p className="text-muted-foreground py-10 text-center text-sm">
             {uiText("Say something. Start a line with @name to hand it to a member.")}
           </p>
@@ -191,6 +295,15 @@ function Timeline(props: {
             cwd={props.cwd}
           />
         ))}
+        {props.room.active !== null && activeMember !== undefined ? (
+          <ActiveSpeakerBubble
+            environmentId={props.environmentId}
+            member={activeMember}
+            messageId={props.room.active.messageId}
+            cwd={props.cwd}
+            onActivity={scrollToEndIfStuck}
+          />
+        ) : null}
       </div>
     </div>
   );

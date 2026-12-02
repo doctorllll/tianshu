@@ -81,6 +81,8 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as CollabRooms from "../collab-rooms/CollabRooms.ts";
+import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
@@ -486,6 +488,8 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   readonly missingProviderSession?: boolean;
   readonly recoveryReadFailure?: string;
+  readonly threadPlansRequirement?: string;
+  readonly inCollabRoom?: boolean;
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed" | "interrupted";
     readonly turnStatus: "running" | "completed" | "interrupted";
@@ -1175,7 +1179,7 @@ function makeLocalCommandHarness(input: {
           startTurn(ProviderAdapter.resumeTurnInput(input)),
   };
   const open = vi.fn(() =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.threadPlansRequirement !== undefined
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
         ? Effect.interrupt
@@ -1211,7 +1215,7 @@ function makeLocalCommandHarness(input: {
       input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.threadPlansRequirement !== undefined
       ? (runInput.resume
           ? runInput.session.resumeTurn!({
               ...runInput,
@@ -1410,6 +1414,20 @@ function makeLocalCommandHarness(input: {
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
+        ...(input.threadPlansRequirement === undefined
+          ? []
+          : [
+              Layer.mock(ThreadPlans.ThreadPlans)({
+                requirement: () => Effect.succeed(input.threadPlansRequirement!),
+              }),
+            ]),
+        ...(input.inCollabRoom === undefined
+          ? []
+          : [
+              Layer.mock(CollabRooms.CollabRooms)({
+                hasThread: () => Effect.succeed(input.inCollabRoom!),
+              }),
+            ]),
       ),
     ),
   );
@@ -3430,5 +3448,26 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
       },
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
+  }),
+);
+
+effectIt.effect("skips thread plan rules for collaboration room member threads", () =>
+  Effect.gen(function* () {
+    const ruleText = "<plan_rules>\nWrite a plan first.\n</plan_rules>";
+    const normalHarness = makeLocalCommandHarness({
+      text: "Hello",
+      threadPlansRequirement: ruleText,
+      inCollabRoom: false,
+    });
+    yield* normalHarness.start;
+    expect(normalHarness.startTurn.mock.calls[0]?.[0].message.text).toContain(ruleText);
+
+    const roomHarness = makeLocalCommandHarness({
+      text: "Hello",
+      threadPlansRequirement: ruleText,
+      inCollabRoom: true,
+    });
+    yield* roomHarness.start;
+    expect(roomHarness.startTurn.mock.calls[0]?.[0].message.text ?? "").not.toContain(ruleText);
   }),
 );

@@ -10,17 +10,25 @@ import * as CollabRooms from "./CollabRooms.ts";
 const THREAD = "thread-planner";
 
 /** A room waiting on the Planner's turn `m-turn`, and what the Planner's session holds. */
-const fixture = (reply: string) => {
+const fixture = (
+  reply: string,
+  options?: {
+    readonly runs?: ReadonlyArray<Record<string, unknown>>;
+    readonly messages?: ReadonlyArray<Record<string, unknown>>;
+  },
+) => {
   const handled: unknown[] = [];
+  const defaultMessages = [
+    { id: "m-turn", role: "user", runId: "run-1", text: "your turn" },
+    { id: "m-a", role: "assistant", runId: "run-1", text: "thinking..." },
+    { id: "m-b", role: "assistant", runId: "run-1", text: reply },
+    { id: "m-other", role: "assistant", runId: "run-9", text: "another run" },
+  ];
   const projections = {
     getThreadRecords: () =>
       Effect.succeed({
-        messages: [
-          { id: "m-turn", role: "user", runId: "run-1", text: "your turn" },
-          { id: "m-a", role: "assistant", runId: "run-1", text: "thinking..." },
-          { id: "m-b", role: "assistant", runId: "run-1", text: reply },
-          { id: "m-other", role: "assistant", runId: "run-9", text: "another run" },
-        ],
+        runs: options?.runs ?? [],
+        messages: options?.messages ?? defaultMessages,
       }),
   };
   const rooms = {
@@ -46,19 +54,28 @@ const fixture = (reply: string) => {
   return { handled, layer };
 };
 
-const ended = (patch: { threadId?: string; status?: string; userMessageId?: string }) =>
+const ended = (patch: {
+  id?: string;
+  threadId?: string;
+  status?: string;
+  userMessageId?: string;
+  restartContinuationOfRunId?: string;
+}) =>
   ({
     type: "run.updated",
     threadId: patch.threadId ?? THREAD,
     payload: {
-      id: "run-1",
+      id: patch.id ?? "run-1",
       status: patch.status ?? "completed",
       userMessageId: patch.userMessageId ?? "m-turn",
+      ...(patch.restartContinuationOfRunId === undefined
+        ? {}
+        : { restartContinuationOfRunId: patch.restartContinuationOfRunId }),
     },
   }) as never;
 
-const react = (event: never, reply = "The outline.") => {
-  const { handled, layer } = fixture(reply);
+const react = (event: never, reply = "The outline.", options?: Parameters<typeof fixture>[1]) => {
+  const { handled, layer } = fixture(reply, options);
   return Effect.gen(function* () {
     const reactor = yield* CollabRoomReactor.CollabRoomReactor;
     yield* reactor.handle(event);
@@ -93,4 +110,68 @@ it.effect("ignores other runs of the member's session, other sessions, and runs 
     assert.deepStrictEqual(yield* react(ended({ threadId: "thread-elsewhere" })), []);
     assert.deepStrictEqual(yield* react(ended({ status: "running" })), []);
   }),
+);
+
+it.effect(
+  "waits for a restart continuation chain instead of failing on the cancelled run, and settles on completion",
+  () =>
+    Effect.gen(function* () {
+      const runs = [
+        { id: "run-1", status: "cancelled", userMessageId: "m-turn" },
+        {
+          id: "run-2",
+          status: "cancelled",
+          userMessageId: "m-restart-1",
+          restartContinuationOfRunId: "run-1",
+        },
+        {
+          id: "run-3",
+          status: "completed",
+          userMessageId: "m-restart-2",
+          restartContinuationOfRunId: "run-2",
+        },
+      ];
+      const messages = [
+        { id: "m-turn", role: "user", runId: "run-1", text: "your turn" },
+        { id: "m-r3", role: "assistant", runId: "run-3", text: "Resumed and finished." },
+      ];
+
+      // Cancelled original run with continuation -> ignored so the room keeps waiting.
+      assert.deepStrictEqual(
+        yield* react(ended({ id: "run-1", status: "cancelled" }), "unused", { runs, messages }),
+        [],
+      );
+
+      // Completed chained continuation -> settles the room for `m-turn` with run-3's reply.
+      const settled = yield* react(
+        ended({
+          id: "run-3",
+          status: "completed",
+          userMessageId: "m-restart-2",
+          restartContinuationOfRunId: "run-2",
+        }),
+        "unused",
+        { runs, messages },
+      );
+      assert.strictEqual(settled.length, 1);
+      assert.deepInclude(settled[0]!.event, {
+        type: "turn_settled",
+        messageId: "m-turn",
+        ok: true,
+        reply: "Resumed and finished.",
+      });
+
+      // Cancelled run without any continuation -> settles as cancelled.
+      const cancelledAlone = yield* react(ended({ id: "run-1", status: "cancelled" }), "unused", {
+        runs: [{ id: "run-1", status: "cancelled", userMessageId: "m-turn" }],
+        messages,
+      });
+      assert.deepInclude(cancelledAlone[0]!.event, {
+        type: "turn_settled",
+        messageId: "m-turn",
+        ok: false,
+        reply: null,
+        detail: "cancelled",
+      });
+    }),
 );

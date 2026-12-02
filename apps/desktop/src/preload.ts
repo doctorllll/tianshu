@@ -12,6 +12,7 @@ import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
+import { createLazySyncCache } from "./lazySyncValue.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 import { createLocalBootstrapCache } from "./localBootstrapCache.ts";
 const localBootstraps = createLocalBootstrapCache(() => {
@@ -123,18 +124,41 @@ contextBridge.exposeInMainWorld("tianshuLaunch", {
   id: launchArgument ? launchArgument.slice(IpcChannels.LAUNCH_ARGUMENT_PREFIX.length) : null,
 });
 
-contextBridge.exposeInMainWorld("desktopBridge", {
-  getAppBranding: () => {
+const getCachedAppBranding = createLazySyncCache<ReturnType<DesktopBridge["getAppBranding"]>>(
+  () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
     if (typeof result !== "object" || result === null) {
       return null;
     }
     return result as ReturnType<DesktopBridge["getAppBranding"]>;
   },
-  getRelayTelemetryEnabled: () => {
+);
+
+const getCachedRelayTelemetryEnabled = createLazySyncCache<boolean | null>(
+  () => {
     const enabled = ipcRenderer.sendSync(IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL);
     return enabled === null ? null : enabled === true;
   },
+  (value) => value !== null,
+);
+
+const getCachedSystemLocale = createLazySyncCache<string | null>(() => {
+  const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
+  return typeof result === "string" ? result : null;
+});
+
+const getCachedPreferredSystemLanguages = createLazySyncCache<readonly string[]>(() => {
+  const result: unknown = ipcRenderer.sendSync(IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL);
+  return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
+});
+
+const getCachedLocalEnvironmentEnabled = createLazySyncCache<boolean>(
+  () => ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+);
+
+contextBridge.exposeInMainWorld("desktopBridge", {
+  getAppBranding: getCachedAppBranding,
+  getRelayTelemetryEnabled: getCachedRelayTelemetryEnabled,
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
@@ -157,22 +181,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
-  getSystemLocale: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
-    return typeof result === "string" ? result : null;
-  },
-  getPreferredSystemLanguages: () => {
-    const result: unknown = ipcRenderer.sendSync(
-      IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL,
-    );
-    return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
-  },
+  getSystemLocale: getCachedSystemLocale,
+  getPreferredSystemLanguages: () => [...getCachedPreferredSystemLanguages()],
   getLocalEnvironmentBootstraps: localBootstraps.read,
   onLocalEnvironmentBootstrapsChanged: localBootstraps.subscribe,
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  getLocalEnvironmentEnabled: getCachedLocalEnvironmentEnabled,
   setLocalEnvironmentEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),

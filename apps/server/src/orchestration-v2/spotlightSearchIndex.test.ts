@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - real synchronous worker index fixtures.
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -270,6 +271,42 @@ it.live("searches through the isolated stdio worker and closes it with its scope
         { concurrency: 2 },
       );
       for (const result of results) expect(result.matches[0]?.threadId).toBe("worker");
+    }).pipe(Effect.provide(service), Effect.scoped);
+  }),
+);
+
+it.live("reclaims an idle worker and respawns it on the next search", () =>
+  Effect.gen(function* () {
+    using f = fixture();
+    f.thread("idle-worker", "自动回收进程");
+    f.message("idle-worker", "空闲后释放内存并能再次拉起");
+    const root = NodePath.dirname(f.file);
+    let exits = 0;
+    const firstExit = yield* Deferred.make<void>();
+    const service = SpotlightSearch.makeLayer({
+      idleTimeoutMs: 50,
+      onWorkerExit: () => {
+        exits += 1;
+        if (exits === 1) Deferred.doneUnsafe(firstExit, Effect.void);
+      },
+    }).pipe(
+      Layer.provide(
+        Layer.mock(ServerConfig.ServerConfig)({
+          dbPath: f.file,
+          providerStatusCacheDir: root,
+          stateDir: root,
+        } as ServerConfig.ServerConfig["Service"]),
+      ),
+      Layer.provide(NodeServices.layer),
+    );
+    yield* Effect.gen(function* () {
+      const search = yield* SpotlightSearch.SpotlightSearch;
+      const first = yield* search.search("自动回收", 10);
+      expect(first.matches[0]?.threadId).toBe("idle-worker");
+      yield* Deferred.await(firstExit);
+      expect(exits).toBe(1);
+      const second = yield* search.search("释放内存", 10);
+      expect(second.matches[0]?.threadId).toBe("idle-worker");
     }).pipe(Effect.provide(service), Effect.scoped);
   }),
 );

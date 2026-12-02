@@ -181,8 +181,12 @@ it.effect("removes a room, stopping it first, and refuses one that is gone", () 
     const { rooms, calls } = yield* setup();
     yield* rooms.create(input);
     const room = yield* onlyRoom(rooms);
+    assert.isTrue(yield* rooms.hasThread("thread-0" as never));
+    assert.isTrue(yield* rooms.hasThread("thread-1" as never));
+    assert.isFalse(yield* rooms.hasThread("thread-other" as never));
     yield* rooms.post({ roomId: room.id, text: "@Planner go" });
     yield* rooms.remove(room.id);
+    assert.isFalse(yield* rooms.hasThread("thread-0" as never));
     assert.deepStrictEqual(calls.stopped, ["thread-0"]);
     assert.deepStrictEqual(yield* rooms.all, []);
     const gone = yield* rooms.post({ roomId: room.id, text: "hello?" }).pipe(Effect.flip);

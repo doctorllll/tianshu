@@ -183,6 +183,8 @@ export interface TraceSink {
 export interface LocalFileTracerOptions extends TraceSinkOptions {
   readonly delegate?: Tracer.Tracer;
   readonly sink?: TraceSink;
+  /** Minimum span duration (ms) to persist when successful and without events. Defaults to 0 (all spans). */
+  readonly minDurationMs?: number;
 }
 
 type OtlpSpan = OtlpTracer.ScopeSpan["spans"][number];
@@ -597,14 +599,17 @@ class LocalFileSpan implements Tracer.Span {
   events: Array<[name: string, startTime: bigint, attributes: Record<string, unknown>]>;
   private readonly delegate: Tracer.Span;
   private readonly push: (record: EffectTraceRecord) => void;
+  private readonly minDurationMs: number;
 
   constructor(
     options: Parameters<Tracer.Tracer["span"]>[0],
     delegate: Tracer.Span,
     push: (record: EffectTraceRecord) => void,
+    minDurationMs = 0,
   ) {
     this.delegate = delegate;
     this.push = push;
+    this.minDurationMs = minDurationMs;
     this.name = delegate.name;
     this.spanId = delegate.spanId;
     this.traceId = delegate.traceId;
@@ -633,7 +638,15 @@ class LocalFileSpan implements Tracer.Span {
     this.delegate.end(endTime, redactExitCredentials(traceExit));
 
     if (this.sampled) {
-      this.push(spanToTraceRecord(this));
+      const durationMs = Number(endTime - this.status.startTime) / 1_000_000;
+      const shouldPersist =
+        this.minDurationMs <= 0 ||
+        !ExitRuntime.isSuccess(exit) ||
+        this.events.length > 0 ||
+        durationMs >= this.minDurationMs;
+      if (shouldPersist) {
+        this.push(spanToTraceRecord(this));
+      }
     }
   }
 
@@ -680,10 +693,11 @@ export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
     Tracer.make({
       span: (spanOptions) => new Tracer.NativeSpan(spanOptions),
     });
+  const minDurationMs = Math.max(0, options.minDurationMs ?? 0);
 
   return Tracer.make({
     span(spanOptions) {
-      return new LocalFileSpan(spanOptions, delegate.span(spanOptions), sink.push);
+      return new LocalFileSpan(spanOptions, delegate.span(spanOptions), sink.push, minDurationMs);
     },
     ...(delegate.context ? { context: delegate.context } : {}),
   });

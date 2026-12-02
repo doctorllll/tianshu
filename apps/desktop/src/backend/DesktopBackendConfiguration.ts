@@ -4,6 +4,7 @@ import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serve
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Mac from "effect/crypto/Mac";
@@ -518,6 +519,8 @@ const buildObservabilityFragment = (observabilitySettings: BackendObservabilityS
   }),
 });
 
+const DEFAULT_DESKTOP_SERVER_TRACE_MIN_DURATION_MS = "50";
+
 const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolvePrimary")(
   function* (
     input: SharedBootstrapInput & {
@@ -534,6 +537,16 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const backendExposure = yield* serverExposure.backendConfig;
+    const configuredTraceMinDurationMs = yield* Config.String("T3CODE_TRACE_MIN_DURATION_MS").pipe(
+      Config.option,
+      Effect.map((value) =>
+        Option.getOrElse(
+          Option.filter(value, (v) => v.trim().length > 0),
+          () => DEFAULT_DESKTOP_SERVER_TRACE_MIN_DURATION_MS,
+        ),
+      ),
+      Effect.orElseSucceed(() => DEFAULT_DESKTOP_SERVER_TRACE_MIN_DURATION_MS),
+    );
 
     const bootstrap = {
       mode: "desktop" as const,
@@ -573,9 +586,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ...backendChildEnvPatch(),
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
-        // 天枢: short agent notes, and no product analytics.
+        // 天枢: short agent notes, no product analytics, and slow/error-only local trace spans.
         T3CODE_AGENT_NOTES: "lean",
         T3CODE_TELEMETRY_ENABLED: "false",
+        T3CODE_TRACE_MIN_DURATION_MS: configuredTraceMinDurationMs,
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
       },

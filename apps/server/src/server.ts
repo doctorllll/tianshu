@@ -660,6 +660,8 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerThreadPlans),
   // The planner woken by its executor is told to review; one instance, shared with /mcp.
   Layer.provide(OrchestrationLoops.layer),
+  // Collaboration room members skip per-thread plan prompts; one instance, shared with /mcp.
+  Layer.provide(CollabRooms.layer),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),

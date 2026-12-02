@@ -94,6 +94,8 @@ export class CollabRooms extends Context.Service<
     readonly turnOf: (
       threadId: ThreadId,
     ) => Effect.Effect<{ readonly roomId: string; readonly turn: CollabRoomTurn } | undefined>;
+    /** Whether this thread belongs to a collaboration room as a member's session. */
+    readonly hasThread: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly all: Effect.Effect<CollabRoomList>;
     /** Set by the service that can start sessions and run threads, once it is up. */
     readonly setRunner: (run: CollabRoomRunner) => Effect.Effect<void>;
@@ -326,6 +328,13 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
       }),
     );
 
+  const hasThread: CollabRooms["Service"]["hasThread"] = (threadId) =>
+    SubscriptionRef.get(state).pipe(
+      Effect.map((rooms) =>
+        rooms.some((room) => room.members.some((member) => member.threadId === threadId)),
+      ),
+    );
+
   return CollabRooms.of({
     changes: SubscriptionRef.changes(state),
     create,
@@ -334,6 +343,7 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
     remove,
     handle,
     turnOf,
+    hasThread,
     all: SubscriptionRef.get(state),
     setRunner: Effect.fn("CollabRooms.setRunner")(function* (run: CollabRoomRunner) {
       yield* Ref.set(runner, run);

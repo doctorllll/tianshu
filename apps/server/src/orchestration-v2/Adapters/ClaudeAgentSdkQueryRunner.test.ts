@@ -32,6 +32,7 @@ import {
   type ClaudeAgentSdkQueryOpenInput,
   layerQueryRunner,
   makeClaudeDescendantTracker,
+  makeCoalescedProcessTableReader,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapterV2.ts";
 
@@ -838,6 +839,51 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         );
       });
     },
+  );
+
+  it.effect(
+    "coalesces concurrent process-table reads, caches non-empty snapshots within TTL, and skips caching empty reads",
+    () =>
+      Effect.gen(function* () {
+        let calls = 0;
+        const firstGate = Deferred.makeUnsafe<void>();
+        const firstStarted = Deferred.makeUnsafe<void>();
+        let nextRows: ReadonlyArray<{ readonly pid: number }> = [{ pid: 101 }];
+        const reader = yield* makeCoalescedProcessTableReader(
+          Effect.gen(function* () {
+            const currentCall = ++calls;
+            if (currentCall === 1) {
+              yield* Deferred.succeed(firstStarted, undefined);
+              yield* Deferred.await(firstGate);
+            }
+            return nextRows;
+          }),
+          750,
+        );
+
+        const f1 = yield* reader.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(firstStarted);
+        const f2 = yield* reader.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(firstGate, undefined);
+        assert.deepStrictEqual(yield* Fiber.join(f1), [{ pid: 101 }]);
+        assert.deepStrictEqual(yield* Fiber.join(f2), [{ pid: 101 }]);
+        assert.strictEqual(calls, 1);
+
+        // Within TTL: reuses cached non-empty snapshot.
+        yield* TestClock.adjust("500 millis");
+        assert.deepStrictEqual(yield* reader, [{ pid: 101 }]);
+        assert.strictEqual(calls, 1);
+
+        // Past TTL: reads again; empty result is not cached.
+        yield* TestClock.adjust("300 millis");
+        nextRows = [];
+        assert.deepStrictEqual(yield* reader, []);
+        assert.strictEqual(calls, 2);
+
+        nextRows = [{ pid: 202 }];
+        assert.deepStrictEqual(yield* reader, [{ pid: 202 }]);
+        assert.strictEqual(calls, 3);
+      }),
   );
 
   const rootRefusal =

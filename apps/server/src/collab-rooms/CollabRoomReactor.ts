@@ -5,6 +5,7 @@
  */
 import type {
   CollabRoom,
+  CollabRoomTurn,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   ThreadId,
@@ -28,6 +29,37 @@ const TERMINAL_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "cancelled",
   "rolled_back",
 ]);
+
+const latestRestartContinuation = (
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  root: OrchestrationV2Run,
+): OrchestrationV2Run => {
+  let current = root;
+  for (let hops = 0; hops < runs.length; hops++) {
+    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
+    if (next === undefined) break;
+    current = next;
+  }
+  return current;
+};
+
+const belongsToTurn = (
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  run: OrchestrationV2Run,
+  messageId: string,
+): boolean => {
+  let current: OrchestrationV2Run | undefined = run;
+  for (let hops = 0; hops <= runs.length && current !== undefined; hops++) {
+    if (current.userMessageId === messageId) return true;
+    const parentId: string | undefined = current.restartContinuationOfRunId;
+    if (parentId === undefined) return false;
+    current = runs.find((candidate) => candidate.id === parentId);
+  }
+  return false;
+};
+
+const hasRestartContinuation = (runs: ReadonlyArray<OrchestrationV2Run>, runId: string): boolean =>
+  runs.some((candidate) => candidate.restartContinuationOfRunId === runId);
 
 export class CollabRoomReactor extends Context.Service<
   CollabRoomReactor,
@@ -65,11 +97,12 @@ const make = Effect.gen(function* () {
     roomId: string,
     threadId: ThreadId,
     run: OrchestrationV2Run,
+    turnMessageId: CollabRoomTurn["messageId"],
   ) {
     const ok = run.status === "completed";
     yield* rooms.handle(roomId, {
       type: "turn_settled",
-      messageId: run.userMessageId as never,
+      messageId: turnMessageId,
       ok,
       reply: ok ? yield* replyOf(threadId, run.id) : null,
       detail: ok ? null : run.status,
@@ -81,8 +114,24 @@ const make = Effect.gen(function* () {
     function* (event) {
       if (event.type !== "run.updated" || !TERMINAL_RUN.has(event.payload.status)) return;
       const active = yield* rooms.turnOf(event.threadId);
-      if (active === undefined || event.payload.userMessageId !== active.turn.messageId) return;
-      yield* settle(active.roomId, event.threadId, event.payload);
+      if (active === undefined) return;
+      const matchesTurnMessage = event.payload.userMessageId === active.turn.messageId;
+      if (!matchesTurnMessage && event.payload.restartContinuationOfRunId === undefined) return;
+
+      if (matchesTurnMessage && event.payload.status !== "cancelled") {
+        yield* settle(active.roomId, event.threadId, event.payload, active.turn.messageId);
+        return;
+      }
+
+      const records = yield* projections.getThreadRecords(event.threadId, ["runs"]);
+      const runs = records.runs ?? [];
+      if (!matchesTurnMessage && !belongsToTurn(runs, event.payload, active.turn.messageId)) {
+        return;
+      }
+      if (event.payload.status === "cancelled" && hasRestartContinuation(runs, event.payload.id)) {
+        return;
+      }
+      yield* settle(active.roomId, event.threadId, event.payload, active.turn.messageId);
     },
     (effect, event) =>
       effect.pipe(
@@ -100,10 +149,13 @@ const make = Effect.gen(function* () {
     const turn = room.active;
     const speaker = room.members.find((member) => member.name === turn?.member);
     if (turn === null || speaker === undefined) return;
-    const { runs } = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
-    const run = runs.find((candidate) => candidate.userMessageId === turn.messageId);
-    if (run !== undefined && TERMINAL_RUN.has(run.status)) {
-      yield* settle(room.id, speaker.threadId, run);
+    const records = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
+    const runs = records.runs ?? [];
+    const root = runs.find((candidate) => candidate.userMessageId === turn.messageId);
+    if (root === undefined) return;
+    const latest = latestRestartContinuation(runs, root);
+    if (TERMINAL_RUN.has(latest.status)) {
+      yield* settle(room.id, speaker.threadId, latest, turn.messageId);
     }
   });
 
