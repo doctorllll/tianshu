@@ -23,7 +23,7 @@
 
 ## 特点
 
-- **原生 harness，纯外壳**：Claude 走 Claude Code CLI，ZCode 走 `zcode-acp-server`，Antigravity 和 DeepSeek Harness 通过各自 app 的本地服务接入（见 `bridges/`），不另造一套请求。
+- **原生 harness，纯外壳**：Claude 走 Claude Code CLI，ZCode 走 `zcode-acp-server`，Antigravity 走官方 CLI `agy acp`，DeepSeek Harness 通过它 app 的本地服务接入（见 `bridges/`），不另造一套请求。「完全访问」就是各家官方的完全访问：Codex 不再弹任何批准，Antigravity 以 Turbo 启动。
 - **会话归原生**：会话正本在各 agent 自己的存储里，天枢只记索引和父子关系；在原生 app 里也能接着用。
 - **子会话**：一个会话可以把子任务派给任意 agent（比如 Claude 派给 ZCode），子会话完成后带着它的回复自动唤醒父会话；新建子会话时按「剩余额度多、离重置近」推荐 agent。
 - **套餐额度**：顶栏和用量页显示各 agent 的剩余额度与重置时间（ZCode Coding Plan、Antigravity、Grok 等）。

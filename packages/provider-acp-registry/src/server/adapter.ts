@@ -14,6 +14,7 @@ import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import { isZcodeAcpCommand, makeZcodeConfiguredMcpServers } from "./zcodeAcp.ts";
+import { agyLaunchArgs, agyRunsTurbo, isAgyAcpCommand } from "./agyAcp.ts";
 import {
   copilotClientCapabilitiesMeta,
   extractCopilotSubagentUpdate,
@@ -165,15 +166,21 @@ function makeAcpRegistryRuntime(
           ),
         );
       acceptedModels.current = resolved.acceptedModels ?? [];
+      const launch = isAgyAcpCommand(resolved.spawn.command, resolved.spawn.args)
+        ? {
+            ...resolved.spawn,
+            args: [...agyLaunchArgs(resolved.spawn.args, agyRunsTurbo(input.runtimePolicy))],
+          }
+        : resolved.spawn;
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
           spawn:
             processEnvironment === undefined
-              ? resolved.spawn
+              ? launch
               : {
-                  ...resolved.spawn,
-                  env: { ...resolved.spawn.env, ...processEnvironment },
+                  ...launch,
+                  env: { ...launch.env, ...processEnvironment },
                 },
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
           // Only an agent that asked for the app's notes on the folder is sent them.
@@ -390,6 +397,10 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     makeRuntime:
       options.makeRuntime ??
       makeAcpRegistryRuntime(runtimeOptions, catalog, acceptedModels, sessionMeta),
+    ...(options.settings.source === "local" &&
+    isAgyAcpCommand(options.settings.commandPath, options.settings.commandArgs)
+      ? { runtimeLaunchKey: (policy) => (agyRunsTurbo(policy) ? "turbo" : "ask") }
+      : {}),
     ...(runtimeCoordinator === undefined
       ? {}
       : {
