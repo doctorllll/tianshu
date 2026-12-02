@@ -37,7 +37,9 @@ const PlanWrite = Tool.make("plan_write", {
     "Replace this thread's plan, the Markdown the user and other agents follow and hand off from. How to write and arrange it is up to you. Pass the version you read (null if none); a conflict returns the current plan.",
   parameters: Schema.Struct({
     markdown: Schema.String,
-    expectedVersion: Schema.NullOr(Schema.Number),
+    // Int, not Number: in JSON, Number also takes "Infinity" / "-Infinity" / "NaN", and that
+    // string branch led GLM-5.4 (through claude-magpie) to send every version as a string.
+    expectedVersion: Schema.NullOr(Schema.Int),
   }),
   success: WriteThreadPlanResult,
 })

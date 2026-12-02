@@ -21,6 +21,54 @@ describe("PlanFiles", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("takes the first write whatever version it names, then checks versions", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = path.join(yield* fs.makeTempDirectoryScoped(), "plans", "thread%3A2");
+
+      const first = yield* writePlanDir({
+        dir,
+        markdown: "# Goal\n",
+        expectedVersion: 0,
+        updatedBy: "agent",
+        now,
+      });
+      assert.strictEqual(first.result, "saved");
+      assert.strictEqual(first.plan.version, 1);
+
+      const stale = yield* writePlanDir({
+        dir,
+        markdown: "# Other\n",
+        expectedVersion: 0,
+        updatedBy: "agent",
+        now,
+      });
+      assert.strictEqual(stale.result, "conflict");
+      assert.strictEqual(stale.plan.markdown, "# Goal\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps a plan that has text but no recorded version", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = path.join(yield* fs.makeTempDirectoryScoped(), "plans", "thread%3A3");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      yield* fs.writeFileString(path.join(dir, "plan.md"), "# Kept\n");
+
+      const guessed = yield* writePlanDir({
+        dir,
+        markdown: "# Other\n",
+        expectedVersion: 4,
+        updatedBy: "agent",
+        now,
+      });
+      assert.strictEqual(guessed.result, "conflict");
+      assert.strictEqual(guessed.plan.markdown, "# Kept\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("writes versions in DSH's layout and refuses a stale one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

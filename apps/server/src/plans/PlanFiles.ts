@@ -88,7 +88,8 @@ const writeAtomically = Effect.fn("PlanFiles.writeAtomically")(function* (
 
 /**
  * Writes the next version when the plan is still at `expectedVersion`; otherwise returns the
- * current plan as a conflict. Callers serialize writes to one directory.
+ * current plan as a conflict. An empty plan with no version takes any write, since there is
+ * nothing to overwrite. Callers serialize writes to one directory.
  */
 export const writePlanDir = Effect.fn("PlanFiles.write")(function* (input: {
   readonly dir: string;
@@ -100,7 +101,8 @@ export const writePlanDir = Effect.fn("PlanFiles.write")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const current = yield* readPlanDir(input.dir);
-  if ((current.version ?? null) !== input.expectedVersion) {
+  const nothingToOverwrite = current.version === null && current.markdown.trim() === "";
+  if (current.version !== input.expectedVersion && !nothingToOverwrite) {
     return { result: "conflict", plan: current } satisfies PlanWriteResult;
   }
   const version = (current.version ?? 0) + 1;
