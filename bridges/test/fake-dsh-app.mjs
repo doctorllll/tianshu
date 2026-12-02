@@ -17,6 +17,7 @@ let seq = 10; // the session already has 10 records before the turn
 const clients = new Set(); // { socket, follows: Set<streamId>, buffer }
 let refuse = false;
 let busy = null; // { target }: a turn is running, so a prompt is only queued in the inbox
+let lastCreate = null; // the request of the last session/create
 
 const encode = (text) => {
   const p = Buffer.from(text);
@@ -64,7 +65,7 @@ function onClientMessage(c, text) {
         cursor: seq,
         hasMore: false,
         records: max > 1 ? events.map((event) => ({ type: "event", event })) : [],
-        projections: { values: {} },
+        projections: { values: { agentPreset: "standard" } },
       },
     });
   } else if (m.type === "cancel") {
@@ -134,7 +135,7 @@ const server = http.createServer(async (req, res) => {
     else if (what === "busy")
       busy = arg.on === false ? null : { target: arg.target || "next-turn" };
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ seq, clients: clients.size }));
+    res.end(JSON.stringify({ seq, clients: clients.size, lastCreate }));
     return;
   }
   if (!/peer=/.test(req.headers.cookie || "")) {
@@ -152,8 +153,26 @@ const server = http.createServer(async (req, res) => {
       push("turn/start", { turn: 1 });
     }
   }
+  let value = {};
+  if (method === "agentPresets/list") {
+    value = {
+      presets: [
+        { id: "standard", order: 1, isDefault: true },
+        { id: "ptc", order: 2 },
+      ],
+    };
+  } else if (method === "session/create") {
+    lastCreate = args?.request ?? {};
+    value = { sessionId: `session-new-${seq}`, agentPreset: lastCreate.agentPreset ?? "standard" };
+  } else if (method === "agentPresets/select") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({ result: { ok: false, error: { message: "the session has started" } } }),
+    );
+    return;
+  }
   res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify({ result: { ok: true, value: {} } }));
+  res.end(JSON.stringify({ result: { ok: true, value } }));
 });
 
 server.on("upgrade", (req, socket) => {

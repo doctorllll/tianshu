@@ -31,6 +31,7 @@ const APP_DIR = path.join(STATE_DIR, "app");
 const APP_LOG = path.join(APP_DIR, "stdout.log");
 const LAUNCH_LOCK = path.join(APP_DIR, "launch.lock");
 const CATALOG_CACHE = path.join(STATE_DIR, "catalog.json");
+const DEFAULTS = path.join(STATE_DIR, "defaults.json"); // the mode last chosen, for sessions that name none
 const LAUNCH_TIMEOUT_MS = 90_000;
 const LAUNCH_TRIES = 3;
 // An App that `open` started is up within a second; one not running this long after is gone without its address.
@@ -433,8 +434,33 @@ function presetList(cat) {
     }));
 }
 
+/** The mode chosen last for a new session; a client that switches a conversation to DSH may send none. */
+function lastPreset(presets) {
+  let id = null;
+  try {
+    id = JSON.parse(fs.readFileSync(DEFAULTS, "utf8")).preset || null;
+  } catch {}
+  return id && (!presets || presets.some((p) => p.id === id)) ? id : null;
+}
+
+function rememberPreset(id) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
+    const tmp = `${DEFAULTS}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ preset: id }));
+    fs.renameSync(tmp, DEFAULTS);
+  } catch (e) {
+    log("defaults:", e.message);
+  }
+}
+
 const presetNow = (s, presets) =>
-  s.preset || s.known?.preset || presets.find((p) => p.isDefault)?.id || presets[0]?.id || null;
+  (s.started ? s.known?.preset || s.preset : s.preset || lastPreset(presets)) ||
+  presets.find((p) => p.isDefault)?.id ||
+  presets[0]?.id ||
+  null;
+
+const presetLabel = (id) => PRESET_LABELS[id] || id;
 
 function configOptions(s, cat) {
   const models = modelList(cat);
@@ -461,9 +487,10 @@ function configOptions(s, cat) {
     });
   }
   const presets = presetList(cat);
-  if (presets.length > 1 && !s.started) {
-    // The App's agent presets (标准 / PTC / …), chosen before a session's first turn as in the App; not the
-    // client's interaction-mode category.
+  if (presets.length > 1) {
+    // DSH modes (标准 / PTC / …). Taken only before a session's first turn, yet always listed: the client keeps
+    // one option list per agent, so leaving it out for a started session hid it also for a conversation switched
+    // to DSH whose session does not exist yet. A started session shows its own mode.
     opts.push({
       id: "preset",
       name: "DSH 模式",
@@ -751,8 +778,13 @@ async function runTurn(acpId, s, content) {
   };
   const onItem = (v) => {
     if (v?.type === "snapshot") {
-      if (t.baseline === null) t.baseline = v.cursor;
-      else t.snapshot = v;
+      if (t.baseline === null) {
+        t.baseline = v.cursor;
+        const mode = v.projections?.values?.agentPreset;
+        if (typeof mode === "string") s.known = { ...s.known, preset: mode };
+      } else {
+        t.snapshot = v;
+      }
       return;
     }
     if (v?.type === "assistant-stream") return onStreamFrame(acpId, t, v.frame);
@@ -878,6 +910,20 @@ async function runTurn(acpId, s, content) {
       if (follow.failure) throw follow.failure;
     }
     startPids = appPids();
+    // A mode asked for after the session started: say once per asked mode that it stays as it is.
+    const asked = s.presetAsked;
+    s.presetAsked = null;
+    const mode = s.known?.preset;
+    if (asked && mode && asked !== mode && s.presetToldFor !== asked) {
+      s.presetToldFor = asked;
+      update(
+        acpId,
+        textChunk(
+          "agent_message_chunk",
+          `（这个 DSH 会话是「${presetLabel(mode)}」模式。DSH 只能在会话开头选模式，所以没有换成「${presetLabel(asked)}」；要用「${presetLabel(asked)}」请新开一个会话。）\n\n`,
+        ),
+      );
+    }
     let lost = null;
     let promptUnsure = false;
     try {
@@ -1024,7 +1070,8 @@ async function ensureSession(acpId, s) {
     if (e instanceof UserError) throw e; // the App is not reachable: session/create would only try again
     log("workspace:", e.message);
   }
-  if (s.preset) request.agentPreset = s.preset;
+  const preset = s.preset || lastPreset(presetList(await catalog(true)));
+  if (preset) request.agentPreset = preset;
   const created = await app.call("session/create", { request });
   s.dsh = created.sessionId;
   s.known = { ...(s.known || {}), preset: created.agentPreset };
@@ -1122,14 +1169,21 @@ async function hSetOption(p) {
   } else if (p.configId === "effort") {
     s.effort = value;
   } else if (p.configId === "preset") {
-    if (s.dsh && value) {
-      try {
-        await app.call("agentPresets/select", { agentId: s.dsh, agentPreset: value });
-      } catch (e) {
-        throw new Error(`DSH 模式只能在会话开始前选：${e.message}`);
+    if (s.dsh && s.started) {
+      // DSH picks a mode only before a session's first turn. Keep the session's mode, rather than failing the
+      // message the client sends this with; the next turn compares it with the mode the App reports.
+      s.presetAsked = value;
+    } else {
+      if (s.dsh && value) {
+        try {
+          await app.call("agentPresets/select", { agentId: s.dsh, agentPreset: value });
+        } catch (e) {
+          throw new Error(`DSH 模式只能在会话开始前选：${e.message}`);
+        }
       }
+      s.preset = value;
+      if (value) rememberPreset(value);
     }
-    s.preset = value;
   }
   remember(acpId, {
     model: s.model,

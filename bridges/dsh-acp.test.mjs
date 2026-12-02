@@ -319,3 +319,99 @@ describe("a message sent while DSH is busy with another turn", { timeout: 60_000
 });
 
 const answer8 = (text) => ({ turn: 8, step: 1, message: { content: [{ type: "text", text }] } });
+
+describe("the DSH mode (preset)", { timeout: 60_000 }, () => {
+  it(
+    "asked for after the session started does not fail the message, and the answer says why",
+    { timeout: 15_000 },
+    async () => {
+      const app = await startApp();
+      const bridge = startBridge();
+      const set = await bridge.request("session/set_config_option", {
+        sessionId: "acp-1",
+        configId: "preset",
+        value: "ptc",
+      });
+      assert.equal(set.error, undefined, JSON.stringify(set.error));
+      const { result } = await startTurn(app, bridge);
+      await app.push("assistant/message", answer("Hello world"));
+      await app.push("turn/end", { turn: 1, reason: { kind: "completed" } });
+      assert.equal((await result).result.stopReason, "end_turn");
+      assert.match(bridge.text(), /这个 DSH 会话是「标准」模式/);
+      assert.match(bridge.text(), /「PTC」/);
+      // Asked again with the next message: not said again.
+      await bridge.request("session/set_config_option", {
+        sessionId: "acp-1",
+        configId: "preset",
+        value: "ptc",
+      });
+      const before = bridge.text().length;
+      const again = bridge.request("session/prompt", {
+        sessionId: "acp-1",
+        prompt: [{ type: "text", text: "more" }],
+      });
+      await until(
+        async () => (await app.admin("noop")).seq >= 16,
+        "the second prompt to reach the App",
+      );
+      await new Promise((r) => setTimeout(r, 200));
+      await app.push("assistant/message", {
+        turn: 1,
+        step: 2,
+        message: { content: [{ type: "text", text: "More." }] },
+      });
+      await app.push("turn/end", { turn: 1, reason: { kind: "completed" } });
+      assert.equal((await again).result.stopReason, "end_turn");
+      assert.doesNotMatch(bridge.text().slice(before), /只能在会话开头选模式/);
+    },
+  );
+
+  it(
+    "asked for after the session started, the same as the session's, says nothing",
+    { timeout: 15_000 },
+    async () => {
+      const app = await startApp();
+      const bridge = startBridge();
+      await bridge.request("session/set_config_option", {
+        sessionId: "acp-1",
+        configId: "preset",
+        value: "standard",
+      });
+      const { result } = await startTurn(app, bridge);
+      await app.frame({
+        type: "chunk",
+        attemptId: "a1",
+        chunk: { type: "text-delta", text: "lo world" },
+      });
+      await app.push("assistant/message", answer("Hello world"));
+      await app.push("turn/end", { turn: 1, reason: { kind: "completed" } });
+      assert.equal((await result).result.stopReason, "end_turn");
+      assert.equal(bridge.text(), "Hello world");
+    },
+  );
+
+  it(
+    "not named for a new session (a conversation switched to DSH) is the mode chosen last",
+    { timeout: 15_000 },
+    async () => {
+      const app = await startApp();
+      const bridge = startBridge();
+      const first = await bridge.request("session/new", { cwd: home, mcpServers: [] });
+      await bridge.request("session/set_config_option", {
+        sessionId: first.result.sessionId,
+        configId: "preset",
+        value: "ptc",
+      });
+      const second = await bridge.request("session/new", { cwd: home, mcpServers: [] });
+      const result = bridge.request("session/prompt", {
+        sessionId: second.result.sessionId,
+        prompt: [{ type: "text", text: "hi" }],
+      });
+      await until(async () => (await app.admin("noop")).seq >= 12, "the prompt to reach the App");
+      assert.equal((await app.admin("noop")).lastCreate?.agentPreset, "ptc");
+      await app.push("assistant/message", answer("ok"));
+      await app.push("turn/end", { turn: 1, reason: { kind: "completed" } });
+      assert.equal((await result).result.stopReason, "end_turn");
+    },
+  );
+});
