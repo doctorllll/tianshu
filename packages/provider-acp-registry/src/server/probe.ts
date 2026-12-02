@@ -40,6 +40,7 @@ import {
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { isAgyAcpCommand } from "./agyAcp.ts";
 
 const MAX_AUTH_METHODS = 32;
 const MAX_MODELS = 256;
@@ -53,6 +54,7 @@ const COMMAND_ADVERTISEMENT_GRACE = "500 millis";
 // settle it in seconds, not milliseconds; commands arrive much sooner.
 const MODEL_ADVERTISEMENT_GRACE = "5 seconds";
 const PROBE_SESSION_DELETE_TIMEOUT = "5 seconds";
+const PER_MODEL_OPTIONS_TIMEOUT = "5 seconds";
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const boundedText = (value: string, maximumLength: number): string =>
@@ -93,6 +95,47 @@ function advertisedReasoningEffort(
     })[0] ?? null
   );
 }
+
+/** The reasoning option a session reports for its current model; null when it has none. */
+function sessionReasoningEffort(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+): Exclude<AcpRegistryProbeModel["reasoningEffort"], undefined> {
+  const option =
+    configOptions.find((candidate) => candidate.category === "thought_level") ??
+    configOptions.find(isAcpThoughtLevelOption);
+  if (option === undefined) return null;
+  return acpProviderOptionDescriptors({ configOptions: [option], modeState: undefined })[0] ?? null;
+}
+
+/**
+ * Fills in the thinking levels of the models the session is not on, for agents that report them
+ * only for the current model (`agy acp`: the levels differ by model and its orchestrators have
+ * none). `selectModel` switches the throwaway probe session to a model and returns the options it
+ * then reports, or undefined when that failed. Levels a model already advertises are kept.
+ */
+export const withReasoningPerModel = Effect.fn("AcpRegistryProbe.withReasoningPerModel")(function* <
+  R,
+>(
+  configuration: AcpRegistryLiveConfiguration,
+  selectModel: (
+    modelId: string,
+  ) => Effect.Effect<ReadonlyArray<EffectAcpSchema.SessionConfigOption> | undefined, never, R>,
+): Effect.fn.Return<AcpRegistryLiveConfiguration, never, R> {
+  const models: Array<AcpRegistryProbeModel> = [];
+  for (const model of configuration.models) {
+    if (model.id === configuration.currentModelId || model.reasoningEffort !== undefined) {
+      models.push(model);
+      continue;
+    }
+    const reported = yield* selectModel(model.id);
+    models.push(
+      reported === undefined
+        ? model
+        : { ...model, reasoningEffort: sessionReasoningEffort(reported) },
+    );
+  }
+  return { ...configuration, models };
+});
 
 export function normalizeAcpRegistryWebUrl(value: string): string | undefined {
   if (value.length > 2_048 || !URL.canParse(value)) return undefined;
@@ -650,11 +693,25 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       );
 
       // config_option_update replaces the full option set, so an empty notice is authoritative.
-      const liveConfiguration = normalizeAcpRegistryLiveConfiguration(
-        (yield* Ref.get(configOptionsRef)) ?? (yield* runtime.getConfigOptions),
+      const configOptions = (yield* Ref.get(configOptionsRef)) ?? (yield* runtime.getConfigOptions);
+      const sessionConfiguration = normalizeAcpRegistryLiveConfiguration(
+        configOptions,
         (yield* runtime.getModeState) ?? parseSessionModeState(started.sessionSetupResult),
         started.sessionSetupResult.models,
       );
+      const modelOptionId = findModelConfigOption(configOptions)?.id;
+      const liveConfiguration =
+        modelOptionId !== undefined &&
+        isAgyAcpCommand(input.settings.commandPath || resolved.spawn.command, resolved.spawn.args)
+          ? yield* withReasoningPerModel(sessionConfiguration, (modelId) =>
+              runtime.setConfigOption(modelOptionId, modelId).pipe(
+                Effect.map((response) => response.configOptions ?? undefined),
+                Effect.timeoutOption(PER_MODEL_OPTIONS_TIMEOUT),
+                Effect.map(Option.getOrUndefined),
+                Effect.orElseSucceed(() => undefined),
+              ),
+            )
+          : sessionConfiguration;
 
       return {
         resolved,
