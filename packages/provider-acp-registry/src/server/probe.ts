@@ -423,6 +423,59 @@ const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekP
   },
 );
 
+/**
+ * `agy acp` persists session/new and cannot delete it, so a probe would leave an empty conversation
+ * in the user's list. A throwaway app data dir (beneath the gemini dir) keeps the same account,
+ * skills and MCP servers. Returns the probe's arguments and that folder, or nothing to change.
+ */
+export function antigravityProbeIsolation(
+  commandPath: string,
+  spawn: Pick<AcpSessionRuntime.AcpSpawnInput, "command" | "args">,
+  home: string | undefined,
+  name: string,
+  join: (...parts: Array<string>) => string,
+): { readonly args: ReadonlyArray<string>; readonly directory: string } | undefined {
+  const executable = (commandPath || spawn.command).split(/[\\/]/u).at(-1) ?? "";
+  if (!/^agy(?:\.exe)?$/iu.test(executable) || spawn.args[0] !== "acp") return undefined;
+  if (spawn.args.some((arg) => /^--app[-_]data[-_]dir(?:=|$)/u.test(arg))) return undefined;
+  let gemini: string | undefined;
+  for (const [index, arg] of spawn.args.entries()) {
+    if (arg === "--gemini-dir" || arg === "--gemini_dir") gemini = spawn.args[index + 1];
+    else if (/^--gemini[-_]dir=/u.test(arg)) gemini = arg.slice(arg.indexOf("=") + 1);
+  }
+  if (gemini === undefined && home === undefined) return undefined;
+  return {
+    args: [...spawn.args, "--app-data-dir", name],
+    directory: join(gemini ?? join(home ?? "", ".gemini"), name),
+  };
+}
+
+const isolateAntigravityProbeHistory = Effect.fn("AcpRegistryProbe.isolateAntigravityProbe")(
+  function* (
+    commandPath: string,
+    spawn: AcpSessionRuntime.AcpSpawnInput,
+    environment: NodeJS.ProcessEnv,
+  ) {
+    const path = yield* Path.Path;
+    const random = yield* SecureRandom.SecureRandom;
+    const suffix = Buffer.from(yield* random.randomBytes(4)).toString("hex");
+    const isolation = antigravityProbeIsolation(
+      commandPath,
+      spawn,
+      environment.HOME ?? environment.USERPROFILE,
+      `antigravity-cli-probe-${suffix}`,
+      path.join,
+    );
+    if (isolation === undefined) return spawn;
+    const fs = yield* FileSystem.FileSystem;
+    // Registered before the runtime, so it runs after the agent has exited.
+    yield* Effect.addFinalizer(() =>
+      fs.remove(isolation.directory, { recursive: true }).pipe(Effect.ignore),
+    );
+    return { ...spawn, args: [...isolation.args] };
+  },
+);
+
 export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeConfiguration")(
   function* (
     input: AcpRegistryConfigurationProbeInput,
@@ -461,6 +514,9 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
               message: "Could not prepare temporary history for the DeepSeek Harness probe.",
               cause,
             }),
+        ),
+        Effect.flatMap((prepared) =>
+          isolateAntigravityProbeHistory(input.settings.commandPath, prepared, input.environment),
         ),
       );
       const authMethodsRef = yield* Ref.make<ReadonlyArray<AcpRegistryProbeAuthMethod>>([]);

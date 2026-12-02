@@ -172,7 +172,7 @@ const LOCAL_AGENT_ICONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/zcode-acp-server|ZCODE_BIN=/, "/agents/zcode.png"],
   [/dsh-acp|DSH_BIN=/, "/agents/deepseek.png"],
   [/fastctx-acp/, "/agents/fastctx.png"],
-  [/antigravity-acp/, "/agents/antigravity.png"],
+  [/antigravity-acp|(?:^|[\\/])agy(?:\.exe)? acp\b/, "/agents/antigravity.png"],
   [/\bmcode\b/, "/agents/minimax.png"],
 ];
 

@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { dshSessionId, fastctxOwner, nativePlanSource } from "./ThreadPlans.ts";
+import {
+  antigravityBrainRoot,
+  dshSessionId,
+  fastctxOwner,
+  nativePlanSource,
+} from "./ThreadPlans.ts";
 
 describe("ThreadPlans", () => {
   it("knows the agents that keep their own plan by their bridge", () => {
@@ -43,6 +48,49 @@ describe("ThreadPlans", () => {
     assert.strictEqual(
       nativePlanSource({ source: "registry", commandArgs: ["fastctx-acp"] }),
       undefined,
+    );
+    assert.strictEqual(
+      nativePlanSource({ source: "local", commandPath: "/h/.local/bin/agy", commandArgs: ["acp"] }),
+      "antigravity",
+    );
+    assert.strictEqual(
+      nativePlanSource({ source: "local", commandPath: "/h/.local/bin/agy", commandArgs: ["-p"] }),
+      undefined,
+    );
+  });
+
+  it("finds Antigravity's artifacts with the App or with the CLI", () => {
+    const path = {
+      join: (...parts: Array<string>) => parts.join("/").replaceAll(/\/+/gu, "/"),
+      isAbsolute: (part: string) => part.startsWith("/"),
+    };
+    assert.strictEqual(
+      antigravityBrainRoot(
+        { source: "local", commandPath: "/x/bridges/antigravity-acp", commandArgs: [] },
+        "/h",
+        path,
+      ),
+      "/h/.gemini/antigravity/brain",
+    );
+    assert.strictEqual(
+      antigravityBrainRoot(
+        { source: "local", commandPath: "/h/.local/bin/agy", commandArgs: ["acp"] },
+        "/h",
+        path,
+      ),
+      "/h/.gemini/antigravity-cli/brain",
+    );
+    assert.strictEqual(
+      antigravityBrainRoot(
+        {
+          source: "local",
+          commandPath: "agy",
+          commandArgs: ["acp", "--gemini-dir", "/p", "--app-data-dir=/abs"],
+        },
+        "/h",
+        path,
+      ),
+      "/p/abs/brain",
     );
   });
 

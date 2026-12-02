@@ -70,7 +70,56 @@ export function nativePlanSource(
   if (parts.some((part) => /^fastctx-acp(?:\.[\w-]+)?$/i.test(part))) return "fastctx";
   if (parts.some((part) => /^dsh-acp(?:\.py)?$/i.test(part))) return "dsh";
   if (parts.some((part) => /^antigravity-acp(?:\.py)?$/i.test(part))) return "antigravity";
+  if (agyAcpArgs(config) !== undefined) return "antigravity";
   return undefined;
+}
+
+/** The arguments of Antigravity's official CLI started as an ACP server (`agy acp …`). */
+export function agyAcpArgs(config: unknown): ReadonlyArray<string> | undefined {
+  if (!isRecord(config) || config.source !== "local") return undefined;
+  const command = typeof config.commandPath === "string" ? basename(config.commandPath) : "";
+  const args = (Array.isArray(config.commandArgs) ? config.commandArgs : []).filter(
+    (part): part is string => typeof part === "string",
+  );
+  return /^agy(?:\.exe)?$/i.test(command) && args[0] === "acp" ? args : undefined;
+}
+
+/**
+ * Where Antigravity keeps each session's artifacts (`<root>/<session id>`): the App's folder for
+ * the bridge; for the CLI the app data dir under the gemini dir, which `agy` joins even when the
+ * app data dir is absolute.
+ */
+export function antigravityBrainRoot(
+  config: unknown,
+  home: string,
+  path: {
+    readonly join: (...parts: Array<string>) => string;
+    readonly isAbsolute: (part: string) => boolean;
+  },
+): string {
+  const args = agyAcpArgs(config);
+  if (args === undefined) return path.join(home, ".gemini", "antigravity", "brain");
+  const flag = (...names: Array<string>) => {
+    for (const [index, part] of args.entries()) {
+      for (const name of names) {
+        if (part === name) return args[index + 1];
+        if (part.startsWith(`${name}=`)) return part.slice(name.length + 1);
+      }
+    }
+    return undefined;
+  };
+  const gemini = flag("--gemini-dir", "--gemini_dir");
+  const geminiDir =
+    gemini === undefined
+      ? path.join(home, ".gemini")
+      : path.isAbsolute(gemini)
+        ? gemini
+        : path.join(home, gemini);
+  return path.join(
+    geminiDir,
+    flag("--app-data-dir", "--app_data_dir") ?? "antigravity-cli",
+    "brain",
+  );
 }
 
 /** fastctx-acp names a session `<resident>@<machine>`, or keeps a new one in acp-sessions.json. */
@@ -265,7 +314,7 @@ const make = Effect.gen(function* () {
           source,
           dir:
             nativeId !== null && ANTIGRAVITY_SESSION.test(nativeId)
-              ? path.join(home, ".gemini", "antigravity", "brain", nativeId)
+              ? path.join(antigravityBrainRoot(instance?.config, home, path), nativeId)
               : null,
         } satisfies PlanLocation;
     }

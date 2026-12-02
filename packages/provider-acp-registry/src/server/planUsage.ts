@@ -276,12 +276,18 @@ const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
 
 const ANTIGRAVITY_ACP_EXECUTABLE = /^antigravity-acp(?:\.py)?$/i;
 
+/**
+ * The bridge to the App, or the official CLI as an ACP server (`agy acp`). The CLI's sign-in is
+ * the App's account, so its limits are the ones the App's language server reports while it runs.
+ */
 export function isAntigravityAcpCommand(
   commandPath: string,
   commandArgs: ReadonlyArray<string>,
 ): boolean {
-  return [commandPath, ...commandArgs].some((part) =>
-    ANTIGRAVITY_ACP_EXECUTABLE.test(part.split(/[\\/]/).pop() ?? ""),
+  const name = (part: string) => part.split(/[\\/]/).pop() ?? "";
+  return (
+    [commandPath, ...commandArgs].some((part) => ANTIGRAVITY_ACP_EXECUTABLE.test(name(part))) ||
+    (/^agy(?:\.exe)?$/i.test(name(commandPath)) && commandArgs[0] === "acp")
   );
 }
 

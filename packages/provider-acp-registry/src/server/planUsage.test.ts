@@ -155,5 +155,7 @@ describe("antigravityQuota", () => {
     expect(isAntigravityAcpCommand("/usr/bin/env", ["python3", "/x/bridges/antigravity-acp"])).toBe(
       true,
     );
+    expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["acp"])).toBe(true);
+    expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["models"])).toBe(false);
   });
 });
