@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   activeTurnsOf,
+  addCustomPlaybook,
   buildCollabPlaybookDraft,
+  buildQuoteReplyDraft,
   buildRoomTranscriptMarkdown,
+  CUSTOM_PLAYBOOKS_STORAGE_KEY,
   computeTurnDurationMs,
   extractActiveMemberProgress,
+  extractMemberChangedFiles,
   formatTurnDuration,
+  loadCustomPlaybooks,
+  removeCustomPlaybook,
   resolveDraftRecipients,
   resolveHopLimitPending,
+  saveCustomPlaybooks,
   type ActiveMemberProgressSource,
 } from "./collabRoomLive";
 
@@ -267,5 +274,96 @@ describe("collabRoomLive routing and timeline helpers", () => {
       text: "@Planner summarize above",
       parallel: false,
     });
+  });
+
+  it("extracts and deduplicates member changed files newest-first, stripping cwd prefix", () => {
+    const items = [
+      {
+        type: "file_change",
+        fileName: "/repo/app/src/a.ts",
+        additions: 3,
+        deletions: 1,
+      },
+      {
+        type: "command_execution",
+        input: "vp test",
+      },
+      {
+        type: "file_change",
+        fileName: "/repo/app/src/b.ts",
+        additions: 10,
+        deletions: 0,
+      },
+      {
+        type: "file_change",
+        fileName: "/repo/app/src/a.ts",
+        additions: 2,
+        deletions: 4,
+      },
+    ] as unknown as Parameters<typeof extractMemberChangedFiles>[0];
+
+    expect(extractMemberChangedFiles(items, "/repo/app/")).toEqual([
+      {
+        path: "/repo/app/src/a.ts",
+        displayPath: "src/a.ts",
+        additions: 5,
+        deletions: 5,
+        count: 2,
+      },
+      {
+        path: "/repo/app/src/b.ts",
+        displayPath: "src/b.ts",
+        additions: 10,
+        deletions: 0,
+        count: 1,
+      },
+    ]);
+    expect(extractMemberChangedFiles(undefined)).toEqual([]);
+  });
+
+  it("formats quote-and-reply drafts cleanly across short, multi-line, and empty replies", () => {
+    expect(buildQuoteReplyDraft("Planner", "")).toBe("@Planner ");
+    expect(buildQuoteReplyDraft("Planner", "\n  First point  \n\n  Second point \nThird")).toBe(
+      "@Planner\n> First point Second point\n\n",
+    );
+    const longLine = "a".repeat(200);
+    const quoted = buildQuoteReplyDraft("ZCode", longLine);
+    expect(quoted.startsWith("@ZCode\n> ")).toBe(true);
+    expect(quoted.endsWith("...\n\n")).toBe(true);
+  });
+
+  it("keeps a quoted @name from waking that member", () => {
+    const members = [{ name: "Planner" }, { name: "Coder" }];
+    const draft = buildQuoteReplyDraft("Planner", "Done.\n@Coder please run the tests");
+    expect(draft).toBe("@Planner\n> Done. ＠Coder please run the tests\n\n");
+    expect(resolveDraftRecipients(draft, members, null).recipients).toEqual(["Planner"]);
+  });
+
+  it("loads, saves, adds, and removes custom playbooks against storage safely", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    expect(loadCustomPlaybooks(storage)).toEqual([]);
+    store.set(CUSTOM_PLAYBOOKS_STORAGE_KEY, "{broken json");
+    expect(loadCustomPlaybooks(storage)).toEqual([]);
+
+    let list = addCustomPlaybook([], { title: "  ", prompt: "abc", parallel: false });
+    expect(list).toEqual([]);
+    list = addCustomPlaybook(list, {
+      id: "pb-1",
+      title: "Tri-check",
+      prompt: "@all cross check",
+      parallel: true,
+    });
+    saveCustomPlaybooks(list, storage);
+    expect(loadCustomPlaybooks(storage)).toEqual([
+      { id: "pb-1", title: "Tri-check", prompt: "@all cross check", parallel: true },
+    ]);
+    const afterRemove = removeCustomPlaybook(loadCustomPlaybooks(storage), "pb-1");
+    expect(afterRemove).toEqual([]);
   });
 });

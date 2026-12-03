@@ -18,7 +18,9 @@ import {
   CheckIcon,
   ClipboardListIcon,
   CopyIcon,
+  FileDiffIcon,
   PlayIcon,
+  ReplyIcon,
   SendIcon,
   SquareIcon,
   Trash2Icon,
@@ -26,7 +28,14 @@ import {
   WorkflowIcon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
@@ -44,7 +53,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -58,21 +67,33 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isChineseLocale } from "~/i18n/customLocale";
 import { useUiText } from "~/i18n/useUiText";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
-import { useProjects, useThreadProjection, useThreadShell } from "~/state/entities";
+import {
+  useProjects,
+  useQuietThreadProjection,
+  useThreadProjection,
+  useThreadShell,
+} from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import {
   activeTurnsOf,
+  addCustomPlaybook,
   buildCollabPlaybookDraft,
+  buildQuoteReplyDraft,
   buildRoomTranscriptMarkdown,
   type CollabPlaybookId,
+  type CustomCollabPlaybook,
   computeTurnDurationMs,
   extractActiveMemberProgress,
+  extractMemberChangedFiles,
   formatTurnDuration,
+  loadCustomPlaybooks,
+  removeCustomPlaybook,
   resolveDraftRecipients,
   resolveHopLimitPending,
+  saveCustomPlaybooks,
 } from "./collabRoomLive";
 import { defaultTargetForSeat } from "./collabRoomPresets";
 
@@ -222,6 +243,56 @@ function NoteRow(props: {
   );
 }
 
+function MemberChangedFilesChips(props: {
+  environmentId: EnvironmentId;
+  member: CollabRoomMember;
+  cwd: string | undefined;
+}) {
+  const navigate = useNavigate();
+  const ref = scopeThreadRef(props.environmentId, props.member.threadId);
+  // The quiet structure leaves out streamed text, so a speaking member does not redraw this strip per token.
+  const thread = useQuietThreadProjection(ref);
+  const files = extractMemberChangedFiles(thread?.projection?.turnItems, props.cwd);
+  if (files.length === 0) return null;
+  const openMemberThread = () => {
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  };
+  return (
+    <>
+      {files.map((file) => {
+        const parts = file.displayPath.split("/");
+        const basename = parts.at(-1) || file.displayPath;
+        const delta =
+          file.additions > 0 || file.deletions > 0
+            ? ` (+${file.additions}/-${file.deletions})`
+            : "";
+        return (
+          <Tooltip key={`${props.member.name}:${file.displayPath}`}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  className="bg-muted text-muted-foreground hover:bg-accent hover:text-foreground inline-flex max-w-56 items-center gap-1 rounded px-1.5 py-0.5 text-xs"
+                  data-collab-room-changed-file={file.displayPath}
+                  onClick={openMemberThread}
+                />
+              }
+            >
+              <span className="text-foreground shrink-0 font-medium">{props.member.name}</span>
+              <span>·</span>
+              <span className="truncate">{basename}</span>
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              {file.displayPath}
+              {delta}
+            </TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </>
+  );
+}
+
 function MessageRow(props: {
   message: CollabRoomMessage;
   environmentId: EnvironmentId;
@@ -232,6 +303,7 @@ function MessageRow(props: {
   canContinue: boolean;
   continuing: boolean;
   onContinue: (targets: ReadonlyArray<string>) => void;
+  onQuoteReply?: ((memberName: string, messageText: string) => void) | undefined;
 }) {
   const uiText = useUiText();
   const navigate = useNavigate();
@@ -293,6 +365,24 @@ function MessageRow(props: {
                 {copied ? uiText("Copied!") : uiText("Copy message")}
               </TooltipPopup>
             </Tooltip>
+            {message.member !== null && props.onQuoteReply !== undefined ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={uiText("Quote & reply")}
+                      data-collab-room-quote-reply=""
+                      onClick={() => props.onQuoteReply!(message.member!, message.text)}
+                      className="hover:text-foreground cursor-pointer rounded p-0.5"
+                    />
+                  }
+                >
+                  <ReplyIcon className="size-3" />
+                </TooltipTrigger>
+                <TooltipPopup side="top">{uiText("Quote & reply")}</TooltipPopup>
+              </Tooltip>
+            ) : null}
             {props.memberThreadId !== undefined ? (
               <Tooltip>
                 <TooltipTrigger
@@ -448,6 +538,7 @@ function Timeline(props: {
   cwd: string | undefined;
   continuing: boolean;
   onContinue: (targets: ReadonlyArray<string>) => void;
+  onQuoteReply: (memberName: string, messageText: string) => void;
 }) {
   const uiText = useUiText();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -496,6 +587,7 @@ function Timeline(props: {
             canContinue={index === count - 1 && props.room.status === "idle"}
             continuing={props.continuing}
             onContinue={props.onContinue}
+            onQuoteReply={props.onQuoteReply}
           />
         ))}
         {activeTurns.map((turn) => {
@@ -522,7 +614,152 @@ function Timeline(props: {
 const mentionBefore = (text: string, caret: number) =>
   /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
 
-function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId }) {
+interface RoomComposerHandle {
+  readonly insertDraft: (value: string, parallel?: boolean) => void;
+}
+
+function CustomPlaybookForm(props: {
+  initialPrompt: string;
+  initialParallel: boolean;
+  items: ReadonlyArray<CustomCollabPlaybook>;
+  onSave: (next: ReadonlyArray<CustomCollabPlaybook>) => void;
+  onClose: () => void;
+}) {
+  const uiText = useUiText();
+  const [title, setTitle] = useState("");
+  const [prompt, setPrompt] = useState(props.initialPrompt);
+  const [parallel, setParallel] = useState(props.initialParallel);
+
+  const canSave = title.trim() !== "" && prompt.trim() !== "";
+
+  const handleAdd = () => {
+    if (!canSave) return;
+    const next = addCustomPlaybook(props.items, { title, prompt, parallel });
+    props.onSave(next);
+    setTitle("");
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{uiText("Custom playbooks")}</DialogTitle>
+        <DialogDescription>
+          {uiText("Save reusable prompt templates for this composer.")}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label>{uiText("Playbook title")}</Label>
+            <Input
+              value={title}
+              placeholder={uiText("e.g. Case gap cross-check")}
+              aria-label={uiText("Playbook title")}
+              data-collab-room-playbook-title=""
+              onChange={(event) => setTitle(event.currentTarget.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label>{uiText("Prompt template")}</Label>
+            <Textarea
+              className="min-h-20"
+              value={prompt}
+              placeholder={uiText("Write what members should do when this playbook is picked.")}
+              aria-label={uiText("Prompt template")}
+              data-collab-room-playbook-prompt=""
+              onChange={(event) => setPrompt(event.currentTarget.value)}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <Label>{uiText("Run mode")}</Label>
+            <Button
+              variant={parallel ? "secondary" : "outline"}
+              size="xs"
+              aria-pressed={parallel}
+              onClick={() => setParallel((current) => !current)}
+            >
+              {parallel ? uiText("Parallel") : uiText("Sequential")}
+            </Button>
+          </div>
+          <div className="border-t pt-2">
+            <p className="text-muted-foreground mb-1.5 text-xs font-medium">
+              {uiText("Saved playbooks")}
+            </p>
+            {props.items.length === 0 ? (
+              <p className="text-muted-foreground text-xs">{uiText("No saved playbooks yet.")}</p>
+            ) : (
+              <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                {props.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium">{item.title}</span>
+                        <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded px-1 py-0.5">
+                          {item.parallel ? uiText("Parallel") : uiText("Sequential")}
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground truncate">{item.prompt}</p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={uiText("Delete playbook")}
+                      onClick={() => props.onSave(removeCustomPlaybook(props.items, item.id))}
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <Button variant="outline" onClick={props.onClose}>
+          {uiText("Close")}
+        </Button>
+        <Button disabled={!canSave} data-collab-room-playbook-save="" onClick={handleAdd}>
+          {uiText("Save playbook")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function CustomPlaybookDialog(props: {
+  open: boolean;
+  initialPrompt: string;
+  initialParallel: boolean;
+  items: ReadonlyArray<CustomCollabPlaybook>;
+  onSave: (next: ReadonlyArray<CustomCollabPlaybook>) => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogPopup>
+        {props.open ? (
+          <CustomPlaybookForm
+            initialPrompt={props.initialPrompt}
+            initialParallel={props.initialParallel}
+            items={props.items}
+            onSave={props.onSave}
+            onClose={() => props.onOpenChange(false)}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function RoomComposer(props: {
+  room: CollabRoom;
+  environmentId: EnvironmentId;
+  composerRef?: RefObject<RoomComposerHandle | null> | undefined;
+}) {
   const uiText = useUiText();
   const post = useAtomCommand(collabRooms.post, { reportFailure: false });
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -530,6 +767,10 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
   const [parallel, setParallel] = useState(false);
+  const [customPlaybooks, setCustomPlaybooks] = useState<ReadonlyArray<CustomCollabPlaybook>>(() =>
+    loadCustomPlaybooks(),
+  );
+  const [playbookDialogOpen, setPlaybookDialogOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -565,6 +806,15 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
     setCaret(position);
     setPick(0);
   };
+
+  useImperativeHandle(props.composerRef, () => ({
+    // The quote goes in front of whatever is already typed, which stays.
+    insertDraft: (value, nextParallel) => {
+      if (nextParallel !== undefined) setParallel(nextParallel);
+      const typedSoFar = (inputRef.current?.value ?? text).trim();
+      writeValue(typedSoFar === "" ? value : `${value}${typedSoFar}`, value.length);
+    },
+  }));
 
   const choose = (label: string) => {
     const value = inputRef.current?.value ?? text;
@@ -720,6 +970,26 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
               <MenuItem onClick={() => applyPlaybook("synthesize")}>
                 {uiText("Synthesize & conclude")}
               </MenuItem>
+              {customPlaybooks.length > 0 ? <MenuSeparator /> : null}
+              {customPlaybooks.map((pb) => (
+                <MenuItem
+                  key={pb.id}
+                  data-collab-room-custom-playbook={pb.id}
+                  onClick={() => {
+                    setParallel(pb.parallel);
+                    writeValue(pb.prompt, pb.prompt.length);
+                  }}
+                >
+                  {pb.title}
+                </MenuItem>
+              ))}
+              <MenuSeparator />
+              <MenuItem
+                data-collab-room-save-playbook=""
+                onClick={() => setPlaybookDialogOpen(true)}
+              >
+                {uiText("Custom playbooks...")}
+              </MenuItem>
             </MenuPopup>
           </Menu>
           {routing.recipients.length > 1 ? (
@@ -773,6 +1043,17 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
           </p>
         )}
       </div>
+      <CustomPlaybookDialog
+        open={playbookDialogOpen}
+        initialPrompt={text}
+        initialParallel={parallel}
+        items={customPlaybooks}
+        onSave={(next) => {
+          setCustomPlaybooks(next);
+          saveCustomPlaybooks(next);
+        }}
+        onOpenChange={setPlaybookDialogOpen}
+      />
     </div>
   );
 }
@@ -921,6 +1202,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const [continuing, setContinuing] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
+  const composerRef = useRef<RoomComposerHandle | null>(null);
   const copyTranscript = () => {
     const markdown = buildRoomTranscriptMarkdown(room, {
       userLabel: uiText("You"),
@@ -1092,14 +1374,34 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           </span>
         ) : null}
       </div>
+      <div
+        className="hidden shrink-0 flex-wrap items-center gap-1.5 border-b px-5 py-1.5 has-[[data-collab-room-changed-file]]:flex"
+        data-collab-room-changed-files=""
+      >
+        <span className="text-muted-foreground mr-1 inline-flex items-center gap-1 text-xs">
+          <FileDiffIcon className="size-3.5" />
+          {uiText("Changed files")}
+        </span>
+        {room.members.map((member) => (
+          <MemberChangedFilesChips
+            key={member.threadId}
+            environmentId={props.environmentId}
+            member={member}
+            cwd={cwd}
+          />
+        ))}
+      </div>
       <Timeline
         room={room}
         environmentId={props.environmentId}
         cwd={cwd}
         continuing={continuing}
         onContinue={handleContinue}
+        onQuoteReply={(memberName, messageText) =>
+          composerRef.current?.insertDraft(buildQuoteReplyDraft(memberName, messageText), false)
+        }
       />
-      <RoomComposer room={room} environmentId={props.environmentId} />
+      <RoomComposer room={room} environmentId={props.environmentId} composerRef={composerRef} />
       <AddMemberDialog
         open={addingMember}
         environmentId={props.environmentId}

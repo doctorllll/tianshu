@@ -11,8 +11,14 @@ export function buildSpotlightGroups(input: {
   query: string;
   projectItems: readonly CommandPaletteActionItem[];
   threadItems: readonly CommandPaletteActionItem[];
+  /** Collaboration rooms; a query finds them by title or member name. */
+  roomItems?: readonly CommandPaletteActionItem[];
 }): CommandPaletteGroup[] {
   const query = normalizeSearchText(input.query);
+  const matchesEveryToken = (item: CommandPaletteActionItem) =>
+    query
+      .split(" ")
+      .every((token) => normalizeSearchText(item.searchTerms.join(" ")).includes(token));
   if (!query) {
     const actions = input.activeGroups.filter((g) => g.value === "actions");
     const recent = input.activeGroups.filter((g) => g.value !== "actions");
@@ -42,13 +48,7 @@ export function buildSpotlightGroups(input: {
     ];
   }
   const ranked = input.threadItems
-    .filter(
-      (item) =>
-        item.searchScore !== undefined ||
-        query
-          .split(" ")
-          .every((token) => normalizeSearchText(item.searchTerms.join(" ")).includes(token)),
-    )
+    .filter((item) => item.searchScore !== undefined || matchesEveryToken(item))
     .toSorted(
       (a, b) =>
         (b.searchScore ?? 0) - (a.searchScore ?? 0) ||
@@ -136,6 +136,9 @@ export function buildSpotlightGroups(input: {
   const groups: CommandPaletteGroup[] = [];
   if (input.projectItems.length)
     groups.push({ value: "projects-top", label: uiText("Projects"), items: input.projectItems });
+  const rooms = (input.roomItems ?? []).filter(matchesEveryToken);
+  if (rooms.length)
+    groups.push({ value: "collab-rooms-search", label: uiText("Rooms"), items: rooms });
   if (items.length)
     groups.push({
       value: "spotlight-results",

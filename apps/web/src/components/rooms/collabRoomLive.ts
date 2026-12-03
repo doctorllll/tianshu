@@ -302,3 +302,171 @@ export function buildCollabPlaybookDraft(
     }
   }
 }
+
+export interface MemberChangedFile {
+  readonly path: string;
+  readonly displayPath: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly count: number;
+}
+
+const MAX_MEMBER_CHANGED_FILES = 12;
+
+type FileChangeTurnItem = Extract<OrchestrationV2TurnItem, { readonly type: "file_change" }>;
+/**
+ * What the changed-files strip reads from a turn item: the quiet thread structure
+ * (which drops streamed text) fits as well as the full projection.
+ */
+export type ChangedFileSourceItem =
+  | Pick<FileChangeTurnItem, "type" | "fileName" | "additions" | "deletions">
+  | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "file_change"> };
+
+/** Files a member's session changed, newest first, one entry per path (a member session only ever works in its room). */
+export function extractMemberChangedFiles(
+  turnItems: ReadonlyArray<ChangedFileSourceItem> | undefined,
+  cwd?: string,
+): ReadonlyArray<MemberChangedFile> {
+  if (turnItems === undefined || turnItems.length === 0) return [];
+  const normalizedCwd = cwd ? cwd.replace(/\/+$/, "") : "";
+  const cwdPrefix = normalizedCwd ? `${normalizedCwd}/` : "";
+  const toDisplayPath = (rawPath: string): string =>
+    cwdPrefix !== "" && rawPath.startsWith(cwdPrefix) ? rawPath.slice(cwdPrefix.length) : rawPath;
+
+  const byDisplay = new Map<string, MemberChangedFile>();
+  const order: Array<string> = [];
+
+  for (let index = turnItems.length - 1; index >= 0; index -= 1) {
+    const item = turnItems[index]!;
+    if (item.type !== "file_change") continue;
+    const rawPath = item.fileName;
+    const displayPath = toDisplayPath(rawPath);
+    const additions = item.additions ?? 0;
+    const deletions = item.deletions ?? 0;
+    const existing = byDisplay.get(displayPath);
+    if (existing !== undefined) {
+      byDisplay.set(displayPath, {
+        ...existing,
+        additions: existing.additions + additions,
+        deletions: existing.deletions + deletions,
+        count: existing.count + 1,
+      });
+      continue;
+    }
+    order.push(displayPath);
+    byDisplay.set(displayPath, {
+      path: rawPath,
+      displayPath,
+      additions,
+      deletions,
+      count: 1,
+    });
+  }
+
+  return order.slice(0, MAX_MEMBER_CHANGED_FILES).map((key) => byDisplay.get(key)!);
+}
+
+const MAX_QUOTE_EXCERPT_LENGTH = 160;
+
+export function buildQuoteReplyDraft(memberName: string, messageText: string): string {
+  const lines = messageText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 2);
+  if (lines.length === 0) return `@${memberName} `;
+  // A quoted "@name" would wake that member too; a full-width ＠ reads the same and wakes no one.
+  const joined = lines.join(" ").replaceAll("@", "＠");
+  const excerpt =
+    joined.length > MAX_QUOTE_EXCERPT_LENGTH
+      ? `${joined.slice(0, MAX_QUOTE_EXCERPT_LENGTH - 3)}...`
+      : joined;
+  return `@${memberName}\n> ${excerpt}\n\n`;
+}
+
+export interface CustomCollabPlaybook {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly parallel: boolean;
+}
+
+export const CUSTOM_PLAYBOOKS_STORAGE_KEY = "tianshu.collabRoom.customPlaybooks.v1";
+const MAX_CUSTOM_PLAYBOOKS = 20;
+
+export function loadCustomPlaybooks(
+  storage: Pick<Storage, "getItem"> | null | undefined = globalThis.localStorage,
+): ReadonlyArray<CustomCollabPlaybook> {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(CUSTOM_PLAYBOOKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const items: Array<CustomCollabPlaybook> = [];
+    for (const candidate of parsed) {
+      if (typeof candidate !== "object" || candidate === null) continue;
+      const record = candidate as Record<string, unknown>;
+      if (
+        typeof record.id !== "string" ||
+        typeof record.title !== "string" ||
+        typeof record.prompt !== "string" ||
+        typeof record.parallel !== "boolean"
+      ) {
+        continue;
+      }
+      const title = record.title.trim();
+      const prompt = record.prompt.trim();
+      if (record.id.trim() === "" || title === "" || prompt === "") continue;
+      items.push({ id: record.id.trim(), title, prompt, parallel: record.parallel });
+      if (items.length >= MAX_CUSTOM_PLAYBOOKS) break;
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPlaybooks(
+  items: ReadonlyArray<CustomCollabPlaybook>,
+  storage: Pick<Storage, "setItem"> | null | undefined = globalThis.localStorage,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(
+      CUSTOM_PLAYBOOKS_STORAGE_KEY,
+      JSON.stringify(items.slice(0, MAX_CUSTOM_PLAYBOOKS)),
+    );
+  } catch {
+    // Best-effort local persistence; ignore quota or restricted storage.
+  }
+}
+
+export function addCustomPlaybook(
+  list: ReadonlyArray<CustomCollabPlaybook>,
+  input: {
+    readonly title: string;
+    readonly prompt: string;
+    readonly parallel: boolean;
+    readonly id?: string;
+  },
+): ReadonlyArray<CustomCollabPlaybook> {
+  const title = input.title.trim();
+  const prompt = input.prompt.trim();
+  if (title === "" || prompt === "") return list;
+  const id = input.id?.trim() || `pb-${Date.now().toString(36)}`;
+  const next: CustomCollabPlaybook = {
+    id,
+    title,
+    prompt,
+    parallel: input.parallel,
+  };
+  return [next, ...list.filter((item) => item.id !== id)].slice(0, MAX_CUSTOM_PLAYBOOKS);
+}
+
+export function removeCustomPlaybook(
+  list: ReadonlyArray<CustomCollabPlaybook>,
+  id: string,
+): ReadonlyArray<CustomCollabPlaybook> {
+  return list.filter((item) => item.id !== id);
+}

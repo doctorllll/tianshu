@@ -49,6 +49,42 @@ it("keeps approximate matches, orders relevance and collapses related rows", () 
     expect(first.groups.map((x) => x.items.map((i) => i.value))).toEqual([["old"], ["child"]]);
   expect(r[0]?.items).toHaveLength(2);
 });
+it("finds collaboration rooms by title or member and lists them after projects", () => {
+  const room = item("collab-room:r1", {
+    title: "Batch review",
+    searchTerms: ["Batch review", "Planner", "Writer"],
+  });
+  const byTitle = buildSpotlightGroups({
+    query: "batch",
+    activeGroups: [],
+    projectItems: [item("project")],
+    threadItems: [item("batch notes")],
+    roomItems: [room],
+  });
+  expect(byTitle.map((group) => group.value)).toEqual([
+    "projects-top",
+    "collab-rooms-search",
+    "spotlight-results",
+  ]);
+  expect(byTitle[1]?.items.map((entry) => entry.value)).toEqual(["collab-room:r1"]);
+  const byMember = buildSpotlightGroups({
+    query: "writer",
+    activeGroups: [],
+    projectItems: [],
+    threadItems: [],
+    roomItems: [room],
+  });
+  expect(byMember.map((group) => group.value)).toEqual(["collab-rooms-search"]);
+  expect(
+    buildSpotlightGroups({
+      query: "unrelated",
+      activeGroups: [],
+      projectItems: [],
+      threadItems: [],
+      roomItems: [room],
+    }),
+  ).toEqual([]);
+});
 it("hides unrelated commands and sessions from keyword results", () => {
   expect(
     buildSpotlightGroups({

@@ -9984,4 +9984,20 @@ export const zhCN: Readonly<Record<string, string>> = {
     "{first} 先核对事实并给出方案，完成后交给 {second} 落地与核验。",
   "Synthesize the views above into key points, disagreements, and clear next steps.":
     "请综合以上各方观点，梳理共识、分歧与结论，并给出清晰的下一步动作。",
+  "Changed files": "改动文件",
+  "Quote & reply": "引用追问",
+  "Custom playbooks...": "自定义剧本…",
+  "Custom playbooks": "自定义剧本",
+  "Save reusable prompt templates for this composer.":
+    "将常用提问模版保存下来，随时在协作室一键填入。",
+  "Playbook title": "剧本名称",
+  "Prompt template": "提问模版内容",
+  "e.g. Case gap cross-check": "例如：案件材料缺口三方核对",
+  "Write what members should do when this playbook is picked.":
+    "填写选中该剧本时要自动填入的指令内容。",
+  "Run mode": "运行方式",
+  "Save playbook": "保存剧本",
+  "Saved playbooks": "已保存剧本",
+  "No saved playbooks yet.": "还没有保存自定义剧本。",
+  "Delete playbook": "删除剧本",
 };

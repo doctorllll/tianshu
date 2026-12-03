@@ -601,6 +601,8 @@ export function filterCommandPaletteGroups(
     projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
     threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
+    /** Collaboration rooms, searched in the spotlight view. */
+    roomSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
     /** Threads whose messages match, best first; threads already listed are skipped. */
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
     now?: number;
@@ -629,6 +631,7 @@ export function filterCommandPaletteGroups(
       query: input.query,
       projectItems: input.topProjectItems ?? input.projectSearchItems,
       threadItems: input.threadSearchItems,
+      ...(input.roomSearchItems ? { roomItems: input.roomSearchItems } : {}),
     });
   }
   if (normalizedQuery.length === 0) {

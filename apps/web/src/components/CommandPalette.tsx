@@ -102,6 +102,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -138,6 +139,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+import { useCollabRooms } from "../state/collabRooms";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
@@ -518,6 +520,7 @@ function OpenCommandPaletteDialog(props: {
   const { environments } = useEnvironments();
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const rooms = useCollabRooms(primaryEnvironmentId);
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
@@ -1966,6 +1969,23 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+  const collabRoomItems: CommandPaletteActionItem[] = rooms.map((room) => ({
+    kind: "action",
+    value: `collab-room:${room.id}`,
+    title: room.title,
+    description: room.members.map((member) => member.name).join(" · "),
+    searchTerms: [
+      "room",
+      "collab",
+      uiText("Rooms"),
+      room.title,
+      ...room.members.map((member) => member.name),
+    ],
+    icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/rooms/$roomId", params: { roomId: room.id } });
+    },
+  }));
   const rootGroups = [
     {
       value: "recent-projects",
@@ -1975,6 +1995,10 @@ function OpenCommandPaletteDialog(props: {
         .slice(0, 5)
         .map((candidate) => candidate.item),
     },
+    // The newest rooms open the palette; a query searches all of them.
+    ...(collabRoomItems.length > 0
+      ? [{ value: "collab-rooms", label: uiText("Rooms"), items: collabRoomItems.slice(0, 5) }]
+      : []),
     ...buildRootGroups({ actionItems, recentThreadItems }, messages),
   ];
   // Every setting goes to the palette's own matcher, so settings get the same
@@ -2053,6 +2077,7 @@ function OpenCommandPaletteDialog(props: {
       projectSearchItems: projectSearchItems,
       topProjectItems,
       settingsSearchItems,
+      roomSearchItems: collabRoomItems,
       threadSearchItems:
         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
           ? buildLinkedThreadActionItems(

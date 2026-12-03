@@ -127,6 +127,11 @@ vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
   useEnvironmentQuery: () => ({ data: scopes.sourceControl, isLoading: false }),
 }));
+// Every environment query above answers with source-control data, which is not a room list.
+vi.mock("../state/collabRooms", async (original) => ({
+  ...(await original<typeof import("../state/collabRooms")>()),
+  useCollabRooms: () => [],
+}));
 vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
 }));
