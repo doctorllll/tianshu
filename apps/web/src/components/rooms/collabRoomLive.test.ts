@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  activeTurnsOf,
   computeTurnDurationMs,
   extractActiveMemberProgress,
   formatTurnDuration,
@@ -178,5 +179,21 @@ describe("collabRoomLive routing and timeline helpers", () => {
     expect(formatTurnDuration(18_000, true)).toBe("18 秒");
     expect(formatTurnDuration(551_000, true)).toBe("9 分 11 秒");
     expect(formatTurnDuration(3_720_000, false)).toBe("1h 02m");
+  });
+
+  it("reads activeTurns with fallback to legacy active turn", () => {
+    expect(activeTurnsOf({ active: null })).toEqual([]);
+    expect(activeTurnsOf({ active: { member: "A", messageId: "m1" as never } })).toEqual([
+      { member: "A", messageId: "m1" },
+    ]);
+    expect(
+      activeTurnsOf({
+        active: { member: "A", messageId: "m1" as never },
+        activeTurns: [
+          { member: "A", messageId: "m1" as never },
+          { member: "B", messageId: "m2" as never },
+        ],
+      }),
+    ).toHaveLength(2);
   });
 });

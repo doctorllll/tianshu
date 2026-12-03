@@ -2826,6 +2826,7 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeCollabRooms]: (_input) => collabRooms.changes,
         [WS_METHODS.createCollabRoom]: (input) => collabRooms.create(input),
         [WS_METHODS.postCollabRoomMessage]: (input) => collabRooms.post(input).pipe(Effect.as({})),
+        [WS_METHODS.updateCollabRoom]: (input) => collabRooms.update(input).pipe(Effect.as({})),
         [WS_METHODS.stopCollabRoom]: (input) => collabRooms.stop(input.roomId).pipe(Effect.as({})),
         [WS_METHODS.removeCollabRoom]: (input) =>
           collabRooms.remove(input.roomId).pipe(Effect.as({})),

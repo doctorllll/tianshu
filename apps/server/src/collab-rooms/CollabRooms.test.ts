@@ -312,3 +312,66 @@ it.effect("rejects duplicate existing threads or threads already in another room
     assert.include(taken.message, "already belongs");
   }),
 );
+
+it.effect("runs parallel user posts and tracks every active thread via turnOf", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    const { roomId } = yield* rooms.create(input);
+
+    yield* rooms.post({
+      roomId,
+      text: "@Planner @Writer answer independently",
+      parallel: true,
+    });
+
+    assert.deepStrictEqual(
+      calls.sent.map((entry) => entry.member),
+      ["Planner", "Writer"],
+    );
+    const updated = yield* onlyRoom(rooms);
+    assert.strictEqual(updated.activeTurns?.length, 2);
+    const plannerTurn = yield* rooms.turnOf(updated.members[0]!.threadId);
+    const writerTurn = yield* rooms.turnOf(updated.members[1]!.threadId);
+    assert.strictEqual(plannerTurn?.turn.member, "Planner");
+    assert.strictEqual(writerTurn?.turn.member, "Writer");
+  }),
+);
+
+it.effect("updates maxHops, adds/removes idle members, and refuses removing active speakers", () =>
+  Effect.gen(function* () {
+    const { rooms } = yield* setup();
+    const { roomId } = yield* rooms.create(input);
+
+    yield* rooms.update({
+      roomId,
+      maxHops: 12,
+      addMembers: [{ name: "Reviewer", strength: "checks edge cases", modelSelection: selection }],
+    });
+    let updated = yield* onlyRoom(rooms);
+    assert.strictEqual(updated.maxHops, 12);
+    assert.deepStrictEqual(
+      updated.members.map((member) => member.name),
+      ["Planner", "Writer", "Reviewer"],
+    );
+
+    // Start Planner speaking and verify removing Planner fails while removing idle Writer succeeds.
+    yield* rooms.post({ roomId, text: "@Planner start" });
+    const removeSpeaking = yield* rooms
+      .update({
+        roomId,
+        removeMemberNames: ["Planner"],
+      })
+      .pipe(Effect.flip);
+    assert.include(removeSpeaking.message, "still speaking");
+
+    yield* rooms.update({
+      roomId,
+      removeMemberNames: ["Writer"],
+    });
+    updated = yield* onlyRoom(rooms);
+    assert.deepStrictEqual(
+      updated.members.map((member) => member.name),
+      ["Planner", "Reviewer"],
+    );
+  }),
+);

@@ -23,6 +23,7 @@ import {
   type PostCollabRoomMessageInput,
   type ProjectId,
   type ThreadId,
+  type UpdateCollabRoomInput,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
@@ -40,7 +41,13 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
-import { type RoomAction, type RoomEvent, memberProblem, step } from "./roomMachine.ts";
+import {
+  type RoomAction,
+  type RoomEvent,
+  activeTurnsOf,
+  memberProblem,
+  step,
+} from "./roomMachine.ts";
 
 type RunnerFailure = { readonly message: string };
 
@@ -90,6 +97,7 @@ export class CollabRooms extends Context.Service<
       input: CreateCollabRoomInput,
     ) => Effect.Effect<CreateCollabRoomResult, CollabRoomError>;
     readonly post: (input: PostCollabRoomMessageInput) => Effect.Effect<void, CollabRoomError>;
+    readonly update: (input: UpdateCollabRoomInput) => Effect.Effect<void, CollabRoomError>;
     readonly stop: (roomId: string) => Effect.Effect<void, CollabRoomError>;
     /** Removes the room; the members' sessions stay as they are. */
     readonly remove: (roomId: string) => Effect.Effect<void, CollabRoomError>;
@@ -235,6 +243,98 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
     return run;
   });
 
+  const hasThread: CollabRooms["Service"]["hasThread"] = (threadId) =>
+    SubscriptionRef.get(state).pipe(
+      Effect.map((rooms) =>
+        rooms.some((room) => room.members.some((member) => member.threadId === threadId)),
+      ),
+    );
+
+  const provisionMembers = Effect.fn("CollabRooms.provisionMembers")(function* (input: {
+    readonly roomId: string;
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly members: ReadonlyArray<CollabRoomMemberInput>;
+    readonly indexFor: (offset: number) => number;
+  }) {
+    const seenExistingThreads = new Set<ThreadId>();
+    for (const member of input.members) {
+      if (member.existingThreadId === undefined) continue;
+      if (seenExistingThreads.has(member.existingThreadId)) {
+        return yield* new CollabRoomError({
+          message: "Two members cannot share the same session.",
+        });
+      }
+      seenExistingThreads.add(member.existingThreadId);
+      if (yield* hasThread(member.existingThreadId)) {
+        return yield* new CollabRoomError({
+          message: "That session already belongs to a collaboration room.",
+        });
+      }
+    }
+    const run = yield* requireRunner;
+    const made: Array<CollabRoomMember> = [];
+    const createdThreadIds: Array<ThreadId> = [];
+    const rollbackCreatedThreads = () =>
+      Effect.forEach(createdThreadIds, (threadId) => run.deleteThread(threadId), {
+        discard: true,
+      });
+    for (const [offset, member] of input.members.entries()) {
+      if (member.existingThreadId !== undefined) {
+        if (run.attachThread === undefined) {
+          yield* rollbackCreatedThreads();
+          return yield* new CollabRoomError({
+            message: `Could not attach session for ${member.name}: attaching an existing session is unavailable.`,
+          });
+        }
+        const attached = yield* run
+          .attachThread({
+            projectId: input.projectId,
+            threadId: member.existingThreadId,
+          })
+          .pipe(Effect.result);
+        if (attached._tag === "Failure") {
+          yield* rollbackCreatedThreads();
+          return yield* new CollabRoomError({
+            message: `Could not attach session for ${member.name}: ${attached.failure.message}`,
+          });
+        }
+        made.push({
+          name: member.name,
+          strength: member.strength,
+          threadId: attached.success,
+          introduced: false,
+          seen: 0,
+        });
+        continue;
+      }
+      const created = yield* run
+        .createThread({
+          roomId: input.roomId,
+          index: input.indexFor(offset),
+          projectId: input.projectId,
+          title: `${input.title} · ${member.name}`,
+          member,
+        })
+        .pipe(Effect.result);
+      if (created._tag === "Failure") {
+        yield* rollbackCreatedThreads();
+        return yield* new CollabRoomError({
+          message: `Could not open a session for ${member.name}: ${created.failure.message}`,
+        });
+      }
+      createdThreadIds.push(created.success);
+      made.push({
+        name: member.name,
+        strength: member.strength,
+        threadId: created.success,
+        introduced: false,
+        seen: 0,
+      });
+    }
+    return made;
+  });
+
   const create: CollabRooms["Service"]["create"] = Effect.fn("CollabRooms.create")(
     function* (input) {
       if (input.maxHops > COLLAB_ROOM_MAX_HOPS_LIMIT) {
@@ -247,82 +347,14 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
         max: COLLAB_ROOM_MAX_MEMBERS,
       });
       if (problem !== null) return yield* new CollabRoomError({ message: problem });
-      const seenExistingThreads = new Set<ThreadId>();
-      for (const member of input.members) {
-        if (member.existingThreadId === undefined) continue;
-        if (seenExistingThreads.has(member.existingThreadId)) {
-          return yield* new CollabRoomError({
-            message: "Two members cannot share the same session.",
-          });
-        }
-        seenExistingThreads.add(member.existingThreadId);
-        if (yield* hasThread(member.existingThreadId)) {
-          return yield* new CollabRoomError({
-            message: "That session already belongs to a collaboration room.",
-          });
-        }
-      }
-      const run = yield* requireRunner;
       const roomId = `room-${NodeCrypto.randomUUID()}`;
-      const made: Array<CollabRoomMember> = [];
-      const createdThreadIds: Array<ThreadId> = [];
-      const rollbackCreatedThreads = () =>
-        Effect.forEach(createdThreadIds, (threadId) => run.deleteThread(threadId), {
-          discard: true,
-        });
-      for (const [index, member] of input.members.entries()) {
-        if (member.existingThreadId !== undefined) {
-          if (run.attachThread === undefined) {
-            yield* rollbackCreatedThreads();
-            return yield* new CollabRoomError({
-              message: `Could not attach session for ${member.name}: attaching an existing session is unavailable.`,
-            });
-          }
-          const attached = yield* run
-            .attachThread({
-              projectId: input.projectId,
-              threadId: member.existingThreadId,
-            })
-            .pipe(Effect.result);
-          if (attached._tag === "Failure") {
-            yield* rollbackCreatedThreads();
-            return yield* new CollabRoomError({
-              message: `Could not attach session for ${member.name}: ${attached.failure.message}`,
-            });
-          }
-          made.push({
-            name: member.name,
-            strength: member.strength,
-            threadId: attached.success,
-            introduced: false,
-            seen: 0,
-          });
-          continue;
-        }
-        const created = yield* run
-          .createThread({
-            roomId,
-            index,
-            projectId: input.projectId,
-            title: `${input.title} · ${member.name}`,
-            member,
-          })
-          .pipe(Effect.result);
-        if (created._tag === "Failure") {
-          yield* rollbackCreatedThreads();
-          return yield* new CollabRoomError({
-            message: `Could not open a session for ${member.name}: ${created.failure.message}`,
-          });
-        }
-        createdThreadIds.push(created.success);
-        made.push({
-          name: member.name,
-          strength: member.strength,
-          threadId: created.success,
-          introduced: false,
-          seen: 0,
-        });
-      }
+      const made = yield* provisionMembers({
+        roomId,
+        projectId: input.projectId,
+        title: input.title,
+        members: input.members,
+        indexFor: (offset) => offset,
+      });
       const at = yield* now;
       yield* replace({
         id: roomId,
@@ -332,6 +364,7 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
         messages: [],
         status: "idle",
         active: null,
+        activeTurns: [],
         queue: [],
         hops: 0,
         maxHops: input.maxHops,
@@ -347,8 +380,79 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
     if ((yield* find(input.roomId)) === undefined) {
       return yield* new CollabRoomError({ message: "This room no longer exists." });
     }
-    yield* handle(input.roomId, { type: "user_posted", text: input.text, at: yield* now });
+    yield* handle(input.roomId, {
+      type: "user_posted",
+      text: input.text,
+      at: yield* now,
+      ...(input.parallel !== undefined ? { parallel: input.parallel } : {}),
+    });
   });
+
+  const update: CollabRooms["Service"]["update"] = Effect.fn("CollabRooms.update")(
+    function* (input) {
+      if (input.maxHops !== undefined && input.maxHops > COLLAB_ROOM_MAX_HOPS_LIMIT) {
+        return yield* new CollabRoomError({
+          message: `A chain runs at most ${COLLAB_ROOM_MAX_HOPS_LIMIT} turns.`,
+        });
+      }
+      yield* perRoom.withLock(
+        input.roomId,
+        Effect.gen(function* () {
+          const current = yield* find(input.roomId);
+          if (current === undefined) {
+            return yield* new CollabRoomError({ message: "This room no longer exists." });
+          }
+          const removeSet = new Set(input.removeMemberNames ?? []);
+          const activeNames = new Set(activeTurnsOf(current).map((turn) => turn.member));
+          for (const name of removeSet) {
+            if (activeNames.has(name)) {
+              return yield* new CollabRoomError({
+                message: `Cannot remove ${name} while that member is still speaking.`,
+              });
+            }
+          }
+          const keptMembers = current.members.filter((member) => !removeSet.has(member.name));
+          const additions = input.addMembers ?? [];
+          const problem = memberProblem([...keptMembers, ...additions], {
+            min: COLLAB_ROOM_MIN_MEMBERS,
+            max: COLLAB_ROOM_MAX_MEMBERS,
+          });
+          if (problem !== null) {
+            return yield* new CollabRoomError({ message: problem });
+          }
+          const nextTitle = input.title?.trim() ? input.title.trim() : current.title;
+          const baseIndex = NodeCrypto.randomInt(1_000, 999_999);
+          const addedMembers =
+            additions.length === 0
+              ? []
+              : yield* provisionMembers({
+                  roomId: current.id,
+                  projectId: current.projectId,
+                  title: nextTitle,
+                  members: additions,
+                  indexFor: (offset) => baseIndex + offset,
+                });
+          const nextMembers = [...keptMembers, ...addedMembers];
+          const nextMemberNames = new Set(nextMembers.map((member) => member.name));
+          const nextQueue = current.queue.filter((name) => nextMemberNames.has(name));
+          const nextLastSpeaker =
+            current.lastSpeaker !== null && nextMemberNames.has(current.lastSpeaker)
+              ? current.lastSpeaker
+              : null;
+          const at = yield* now;
+          yield* replace({
+            ...current,
+            title: nextTitle,
+            members: nextMembers,
+            maxHops: input.maxHops ?? current.maxHops,
+            queue: nextQueue,
+            lastSpeaker: nextLastSpeaker,
+            updatedAt: at,
+          });
+        }),
+      );
+    },
+  );
 
   const stop: CollabRooms["Service"]["stop"] = Effect.fn("CollabRooms.stop")(function* (roomId) {
     const room = yield* find(roomId);
@@ -372,25 +476,20 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
     SubscriptionRef.get(state).pipe(
       Effect.map((rooms) => {
         for (const room of rooms) {
-          if (room.active === null) continue;
-          const speaker = room.members.find((member) => member.name === room.active?.member);
-          if (speaker?.threadId === threadId) return { roomId: room.id, turn: room.active };
+          for (const turn of activeTurnsOf(room)) {
+            const speaker = room.members.find((member) => member.name === turn.member);
+            if (speaker?.threadId === threadId) return { roomId: room.id, turn };
+          }
         }
         return undefined;
       }),
-    );
-
-  const hasThread: CollabRooms["Service"]["hasThread"] = (threadId) =>
-    SubscriptionRef.get(state).pipe(
-      Effect.map((rooms) =>
-        rooms.some((room) => room.members.some((member) => member.threadId === threadId)),
-      ),
     );
 
   return CollabRooms.of({
     changes: SubscriptionRef.changes(state),
     create,
     post,
+    update,
     stop,
     remove,
     handle,

@@ -1,11 +1,14 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  CollabRoom,
-  CollabRoomMember,
-  CollabRoomMessage,
-  EnvironmentId,
-  ServerProvider,
-  ThreadId,
+import {
+  COLLAB_ROOM_MAX_MEMBERS,
+  COLLAB_ROOM_MIN_MEMBERS,
+  type CollabRoom,
+  type CollabRoomMember,
+  type CollabRoomMessage,
+  type EnvironmentId,
+  type OrchestrationLoopTarget,
+  type ServerProvider,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
@@ -18,13 +21,34 @@ import {
   SendIcon,
   SquareIcon,
   Trash2Icon,
+  UserPlusIcon,
+  XIcon,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { useNavigateToMainApp } from "~/components/sidebar/mainAppLocation";
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -37,14 +61,20 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import {
+  activeTurnsOf,
   computeTurnDurationMs,
   extractActiveMemberProgress,
   formatTurnDuration,
   resolveDraftRecipients,
   resolveHopLimitPending,
 } from "./collabRoomLive";
+import { defaultTargetForSeat } from "./collabRoomPresets";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const HOP_LIMIT_CHOICES = ["4", "8", "12", "20", "30"] as const;
+
+const handleOf = (provider: ServerProvider | undefined, fallback: string) =>
+  (provider?.displayName ?? fallback).replace(/[\s@]+/g, "").slice(0, 24);
 
 const failureText = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
@@ -55,6 +85,8 @@ function MemberChip(props: {
   environmentId: EnvironmentId;
   room: CollabRoom;
   member: CollabRoomMember;
+  canRemove: boolean;
+  onRemove: () => void;
 }) {
   const uiText = useUiText();
   const navigate = useNavigate();
@@ -65,7 +97,7 @@ function MemberChip(props: {
   const model =
     provider?.models.find((item) => item.slug === shell?.modelSelection.model)?.name ??
     shell?.modelSelection.model;
-  const working = props.room.active?.member === props.member.name;
+  const working = activeTurnsOf(props.room).some((turn) => turn.member === props.member.name);
   const waiting = props.room.queue.includes(props.member.name);
   const needsAttention = shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
   const inner = (
@@ -103,12 +135,30 @@ function MemberChip(props: {
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     },
   } as const;
-  if (props.member.strength === "") return <button {...chipProps}>{inner}</button>;
+  const trigger =
+    props.member.strength === "" ? (
+      <button {...chipProps}>{inner}</button>
+    ) : (
+      <Tooltip>
+        <TooltipTrigger render={<button {...chipProps} />}>{inner}</TooltipTrigger>
+        <TooltipPopup side="bottom">{props.member.strength}</TooltipPopup>
+      </Tooltip>
+    );
   return (
-    <Tooltip>
-      <TooltipTrigger render={<button {...chipProps} />}>{inner}</TooltipTrigger>
-      <TooltipPopup side="bottom">{props.member.strength}</TooltipPopup>
-    </Tooltip>
+    <div className="group relative flex items-center">
+      {trigger}
+      {props.canRemove && !working ? (
+        <button
+          type="button"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground -ml-1.5 mr-0.5 rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+          aria-label={uiText("Remove {name}", { name: props.member.name })}
+          data-collab-room-remove-member={props.member.name}
+          onClick={props.onRemove}
+        >
+          <XIcon className="size-3.5" />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -397,10 +447,7 @@ function Timeline(props: {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stuckToEnd = useRef(true);
   const count = props.room.messages.length;
-  const activeMember =
-    props.room.active === null
-      ? undefined
-      : props.room.members.find((member) => member.name === props.room.active?.member);
+  const activeTurns = activeTurnsOf(props.room);
   const threadIdByMember = new Map(
     props.room.members.map((member) => [member.name, member.threadId] as const),
   );
@@ -424,7 +471,7 @@ function Timeline(props: {
       }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-5 py-4">
-        {count === 0 && props.room.active === null ? (
+        {count === 0 && activeTurns.length === 0 ? (
           <p className="text-muted-foreground py-10 text-center text-sm">
             {uiText("Say something. Start a line with @name to hand it to a member.")}
           </p>
@@ -445,16 +492,21 @@ function Timeline(props: {
             onContinue={props.onContinue}
           />
         ))}
-        {props.room.active !== null && activeMember !== undefined ? (
-          <ActiveSpeakerBubble
-            environmentId={props.environmentId}
-            member={activeMember}
-            messageId={props.room.active.messageId}
-            startedAtIso={props.room.messages.at(-1)?.at ?? props.room.updatedAt}
-            cwd={props.cwd}
-            onActivity={scrollToEndIfStuck}
-          />
-        ) : null}
+        {activeTurns.map((turn) => {
+          const speaker = props.room.members.find((member) => member.name === turn.member);
+          if (speaker === undefined) return null;
+          return (
+            <ActiveSpeakerBubble
+              key={`${turn.member}:${turn.messageId}`}
+              environmentId={props.environmentId}
+              member={speaker}
+              messageId={turn.messageId}
+              startedAtIso={props.room.messages.at(-1)?.at ?? props.room.updatedAt}
+              cwd={props.cwd}
+              onActivity={scrollToEndIfStuck}
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -471,6 +523,7 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
+  const [parallel, setParallel] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -494,6 +547,7 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
         ]
       : memberOptions;
   const routing = resolveDraftRecipients(text, props.room.members, props.room.lastSpeaker);
+  const effectiveParallel = parallel && routing.recipients.length > 1;
 
   const writeValue = (value: string, position: number) => {
     const input = inputRef.current;
@@ -527,7 +581,11 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
     setProblem(null);
     const result = await post({
       environmentId: props.environmentId,
-      input: { roomId: props.room.id, text: value },
+      input: {
+        roomId: props.room.id,
+        text: value,
+        ...(effectiveParallel ? { parallel: true } : {}),
+      },
     });
     setSending(false);
     if (result._tag === "Success") {
@@ -565,9 +623,13 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
         ? uiText("Default to {targets}", { targets: `@${routing.recipients[0]}` })
         : routing.recipients.length === 1
           ? uiText("Hand to {targets}", { targets: `@${routing.recipients[0]}` })
-          : uiText("Hand in order: {targets}", {
-              targets: routing.recipients.map((name) => `@${name}`).join(" → "),
-            });
+          : effectiveParallel
+            ? uiText("Ask in parallel: {targets}", {
+                targets: routing.recipients.map((name) => `@${name}`).join(" · "),
+              })
+            : uiText("Hand in order: {targets}", {
+                targets: routing.recipients.map((name) => `@${name}`).join(" → "),
+              });
 
   return (
     <div className="border-t px-5 py-3" data-collab-room-composer="">
@@ -618,6 +680,18 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
           >
             @all
           </Button>
+          {routing.recipients.length > 1 ? (
+            <Button
+              variant={effectiveParallel ? "secondary" : "outline"}
+              size="xs"
+              aria-pressed={effectiveParallel}
+              title={uiText("Switch between sequential handoff and parallel independent answers")}
+              data-collab-room-parallel-toggle=""
+              onClick={() => setParallel((current) => !current)}
+            >
+              {effectiveParallel ? uiText("Parallel") : uiText("Sequential")}
+            </Button>
+          ) : null}
           {routingText !== null ? (
             <span
               className="text-muted-foreground ml-auto truncate text-xs"
@@ -661,20 +735,158 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
   );
 }
 
+function AddMemberForm(props: {
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  onClose: () => void;
+}) {
+  const uiText = useUiText();
+  const providers = useEnvironmentProviders().get(props.environmentId) ?? NO_PROVIDERS;
+  const update = useAtomCommand(collabRooms.update, { reportFailure: false });
+  const [name, setName] = useState("");
+  const [strength, setStrength] = useState("");
+  const [target, setTarget] = useState<OrchestrationLoopTarget | null>(() =>
+    defaultTargetForSeat(providers, props.room.members.length),
+  );
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const selectedTarget = target ?? defaultTargetForSeat(providers, props.room.members.length);
+  const selectedAgent = providers.find(
+    (item) => item.instanceId === selectedTarget?.providerInstanceId,
+  );
+  const fallbackName = handleOf(selectedAgent, String(props.room.members.length + 1));
+
+  const submit = async () => {
+    if (selectedTarget === null) {
+      setProblem(uiText("An agent has no model to pick yet."));
+      return;
+    }
+    setProblem(null);
+    setSaving(true);
+    const result = await update({
+      environmentId: props.environmentId,
+      input: {
+        roomId: props.room.id,
+        addMembers: [
+          {
+            name: name.trim() || fallbackName,
+            strength: strength.trim(),
+            modelSelection: toModelSelection(selectedTarget),
+            runtimeMode: selectedTarget.runtimeMode ?? "full-access",
+          },
+        ],
+      },
+    });
+    setSaving(false);
+    if (result._tag === "Success") {
+      props.onClose();
+      return;
+    }
+    setProblem(failureText(result.cause) ?? uiText("Could not update the room."));
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{uiText("Add a member")}</DialogTitle>
+        <DialogDescription>
+          {uiText("New member joins the room with an isolated session.")}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-[8rem_1fr] gap-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label>{uiText("Name")}</Label>
+              <Input
+                value={name}
+                placeholder={fallbackName}
+                aria-label={uiText("Name")}
+                onChange={(event) => setName(event.currentTarget.value)}
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label>{uiText("Good at")}</Label>
+              <Input
+                value={strength}
+                placeholder={uiText("e.g. thorough, good at planning")}
+                aria-label={uiText("Good at")}
+                onChange={(event) => setStrength(event.currentTarget.value)}
+              />
+            </div>
+          </div>
+          <AgentModelEffortPicker
+            label={uiText("Member")}
+            providers={providers}
+            value={selectedTarget}
+            defaultMode="full-access"
+            onChange={(next) => setTarget(next)}
+          />
+          {problem === null ? null : (
+            <p className="text-destructive text-sm" role="alert">
+              {problem}
+            </p>
+          )}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <Button variant="outline" onClick={props.onClose}>
+          {uiText("Cancel")}
+        </Button>
+        <Button
+          disabled={saving}
+          data-collab-room-add-member-submit=""
+          onClick={() => void submit()}
+        >
+          {saving ? uiText("Adding...") : uiText("Add")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function AddMemberDialog(props: {
+  open: boolean;
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogPopup>
+        {props.open ? (
+          <AddMemberForm
+            environmentId={props.environmentId}
+            room={props.room}
+            onClose={() => props.onOpenChange(false)}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const uiText = useUiText();
   const { room } = props;
   const navigateToMainApp = useNavigateToMainApp();
   const post = useAtomCommand(collabRooms.post, { reportFailure: false });
+  const update = useAtomCommand(collabRooms.update, { reportFailure: false });
   const stop = useAtomCommand(collabRooms.stop, { reportFailure: false });
   const remove = useAtomCommand(collabRooms.remove, { reportFailure: false });
   const [confirming, setConfirming] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [addingMember, setAddingMember] = useState(false);
   const cwd = useProjects().find(
     (project) => project.environmentId === props.environmentId && project.id === room.projectId,
   )?.workspaceRoot;
   const running = room.status === "running";
+  const activeTurns = activeTurnsOf(room);
   const hopWarn = room.hops >= room.maxHops || (running && room.hops >= room.maxHops - 1);
+  const hopChoices = Array.from(new Set([...HOP_LIMIT_CHOICES, String(room.maxHops)])).sort(
+    (a, b) => Number(a) - Number(b),
+  );
   const handleContinue = (targets: ReadonlyArray<string>) => {
     if (continuing || targets.length === 0) return;
     setContinuing(true);
@@ -695,19 +907,50 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           data-collab-room-status={room.status}
         >
           {running
-            ? uiText("{name} is working", { name: room.active?.member ?? "" })
+            ? activeTurns.length > 1
+              ? uiText("{count} members are working", { count: activeTurns.length })
+              : uiText("{name} is working", { name: activeTurns[0]?.member ?? "" })
             : uiText("Your move")}
         </span>
-        <span
-          className={`shrink-0 rounded-md px-2 py-0.5 text-xs tabular-nums ${
+        <div
+          className={`shrink-0 rounded-md tabular-nums ${
             hopWarn
               ? "bg-warning-surface text-warning-foreground font-medium"
               : "bg-muted text-muted-foreground"
           }`}
-          data-collab-room-hops=""
         >
-          {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
-        </span>
+          <Select
+            value={String(room.maxHops)}
+            onValueChange={(value) => {
+              if (value === null) return;
+              const nextMaxHops = Number(value);
+              if (!Number.isFinite(nextMaxHops) || nextMaxHops === room.maxHops) return;
+              void update({
+                environmentId: props.environmentId,
+                input: { roomId: room.id, maxHops: nextMaxHops },
+              });
+            }}
+          >
+            <SelectTrigger
+              size="xs"
+              variant="ghost"
+              aria-label={uiText("Turns per chain")}
+              data-collab-room-max-hops=""
+              className="w-auto min-w-0"
+            >
+              <SelectValue data-collab-room-hops="">
+                {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {hopChoices.map((choice) => (
+                <SelectItem key={choice} value={choice}>
+                  {choice}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
         <div className="ml-auto flex items-center gap-1">
           {running ? (
             <Button
@@ -749,8 +992,26 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
             environmentId={props.environmentId}
             room={room}
             member={member}
+            canRemove={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
+            onRemove={() =>
+              void update({
+                environmentId: props.environmentId,
+                input: { roomId: room.id, removeMemberNames: [member.name] },
+              })
+            }
           />
         ))}
+        {room.members.length < COLLAB_ROOM_MAX_MEMBERS ? (
+          <Button
+            variant="outline"
+            size="xs"
+            aria-label={uiText("Add a member")}
+            data-collab-room-add-member-live=""
+            onClick={() => setAddingMember(true)}
+          >
+            <UserPlusIcon />
+          </Button>
+        ) : null}
         {room.queue.length > 0 ? (
           <span className="text-muted-foreground ml-auto text-xs" data-collab-room-queue="">
             {uiText("Up next: {names}", {
@@ -767,6 +1028,12 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
         onContinue={handleContinue}
       />
       <RoomComposer room={room} environmentId={props.environmentId} />
+      <AddMemberDialog
+        open={addingMember}
+        environmentId={props.environmentId}
+        room={room}
+        onOpenChange={setAddingMember}
+      />
     </>
   );
 }

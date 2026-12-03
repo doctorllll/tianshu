@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KEPT_MESSAGES,
   type RoomAction,
+  activeTurnsOf,
   handoffsIn,
   memberProblem,
   mentionsIn,
@@ -362,5 +363,63 @@ describe("memberProblem", () => {
     expect(memberProblem([{ name: "A" }, { name: "a" }], limits)).toContain("Two members");
     expect(memberProblem([{ name: "A B" }, { name: "C" }], limits)).toContain("spaces");
     expect(memberProblem([{ name: "A" }, { name: "x".repeat(25) }], limits)).toContain("24");
+  });
+});
+
+describe("parallel fan-out", () => {
+  it("asks multiple mentioned members in parallel, settles independently, then hands off", () => {
+    const start = step(room(), {
+      type: "user_posted",
+      text: "@Planner @Writer review this independently",
+      at: AT,
+      parallel: true,
+    });
+    expect(sent(start.actions).map((action) => action.member.name)).toEqual(["Planner", "Writer"]);
+    expect(sent(start.actions)[0]?.text).toContain("independently");
+    expect(activeTurnsOf(start.room).map((turn) => turn.member)).toEqual(["Planner", "Writer"]);
+    expect(start.room.status).toBe("running");
+
+    const plannerTurn = activeTurnsOf(start.room)[0]!;
+    const writerTurn = activeTurnsOf(start.room)[1]!;
+
+    const firstSettled = step(start.room, {
+      type: "turn_settled",
+      messageId: writerTurn.messageId,
+      ok: true,
+      reply: "Writer angle.\n@Checker should inspect next.",
+      detail: null,
+      at: AT,
+    });
+    expect(firstSettled.room.status).toBe("running");
+    expect(sent(firstSettled.actions)).toEqual([]);
+    expect(activeTurnsOf(firstSettled.room).map((turn) => turn.member)).toEqual(["Planner"]);
+    expect(firstSettled.room.queue).toEqual(["Checker"]);
+
+    const secondSettled = step(firstSettled.room, {
+      type: "turn_settled",
+      messageId: plannerTurn.messageId,
+      ok: true,
+      reply: "Planner angle done.",
+      detail: null,
+      at: AT,
+    });
+    expect(secondSettled.room.status).toBe("running");
+    expect(sent(secondSettled.actions).map((action) => action.member.name)).toEqual(["Checker"]);
+  });
+
+  it("stops every active parallel turn on stop", () => {
+    const start = step(room(), {
+      type: "user_posted",
+      text: "@Planner @Writer compare",
+      at: AT,
+      parallel: true,
+    });
+    const stopped = step(start.room, { type: "stop", at: AT });
+    expect(stopped.room.status).toBe("idle");
+    expect(activeTurnsOf(stopped.room)).toEqual([]);
+    expect(stopped.actions).toEqual([
+      { type: "stop_turn", threadId: "thread-Planner" },
+      { type: "stop_turn", threadId: "thread-Writer" },
+    ]);
   });
 });

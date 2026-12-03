@@ -8,12 +8,23 @@ import type {
   CollabRoomMember,
   CollabRoomMessage,
   CollabRoomNote,
+  CollabRoomTurn,
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
 
 /** Messages kept in a room; older ones are dropped, and numbers are not reused. */
 export const KEPT_MESSAGES = 300;
+
+/** Returns every active turn in the room (single or parallel fan-out), preserving legacy `active`. */
+export function activeTurnsOf(
+  room: Pick<CollabRoom, "active" | "activeTurns">,
+): ReadonlyArray<CollabRoomTurn> {
+  if (room.activeTurns !== undefined && room.activeTurns.length > 0) {
+    return room.activeTurns;
+  }
+  return room.active !== null ? [room.active] : [];
+}
 
 export type RoomAction =
   /** Ask a member to take its turn: `text` goes to its session as a message. */
@@ -27,7 +38,12 @@ export type RoomAction =
   | { readonly type: "stop_turn"; readonly threadId: ThreadId };
 
 export type RoomEvent =
-  | { readonly type: "user_posted"; readonly text: string; readonly at: string }
+  | {
+      readonly type: "user_posted";
+      readonly text: string;
+      readonly at: string;
+      readonly parallel?: boolean;
+    }
   | {
       readonly type: "turn_settled";
       readonly messageId: MessageId;
@@ -152,7 +168,11 @@ const reminder = (room: CollabRoom) =>
   `(Room "${room.title}", members: ${room.members.map((member) => member.name).join(", ")}. To hand the floor on, start a line with @name; a reply without such a line gives it back to the user.)`;
 
 /** What a member is told when its turn comes: what it has not seen yet, from everyone else. */
-export function relayText(room: CollabRoom, me: CollabRoomMember): string {
+export function relayText(
+  room: CollabRoom,
+  me: CollabRoomMember,
+  options?: { readonly parallel?: boolean },
+): string {
   const unseen = room.messages.filter(
     (message) =>
       message.seq > me.seen &&
@@ -169,6 +189,11 @@ export function relayText(room: CollabRoom, me: CollabRoomMember): string {
     me.introduced ? "New in the room:" : "In the room so far:",
     ...said,
     "",
+    ...(options?.parallel
+      ? [
+          "(Parallel round: multiple members are answering this message independently at the same time.)",
+        ]
+      : []),
     `It is your turn, ${me.name}.`,
   ].join("\n");
 }
@@ -179,7 +204,7 @@ function startNext(room: CollabRoom, at: string): RoomStep {
   const member = name === undefined ? undefined : memberNamed(room, name);
   if (name === undefined) {
     return {
-      room: { ...room, status: "idle", active: null, queue: [], updatedAt: at },
+      room: { ...room, status: "idle", active: null, activeTurns: [], queue: [], updatedAt: at },
       actions: [],
     };
   }
@@ -187,11 +212,13 @@ function startNext(room: CollabRoom, at: string): RoomStep {
   const messageId = `message:room:${room.id}:${lastSeq(room)}:${member.threadId}` as MessageId;
   const text = relayText(room, member);
   const asked: CollabRoomMember = { ...member, introduced: true, seen: lastSeq(room) };
+  const turn: CollabRoomTurn = { member: member.name, messageId };
   return {
     room: {
       ...room,
       status: "running",
-      active: { member: member.name, messageId },
+      active: turn,
+      activeTurns: [turn],
       queue: rest,
       members: room.members.map((candidate) =>
         candidate.name === member.name ? asked : candidate,
@@ -202,10 +229,47 @@ function startNext(room: CollabRoom, at: string): RoomStep {
   };
 }
 
+function startParallel(room: CollabRoom, targets: ReadonlyArray<string>, at: string): RoomStep {
+  const resolved = targets
+    .map((name) => memberNamed(room, name))
+    .filter((member): member is CollabRoomMember => member !== undefined);
+  if (resolved.length === 0) {
+    return { room: ended(room, at), actions: [] };
+  }
+  if (resolved.length === 1) {
+    return startNext({ ...room, queue: [resolved[0]!.name] }, at);
+  }
+  const baseSeq = lastSeq(room);
+  const turns: Array<CollabRoomTurn> = [];
+  const actions: Array<RoomAction> = [];
+  const askedByName = new Map<string, CollabRoomMember>();
+  for (const member of resolved) {
+    const messageId = `message:room:${room.id}:${baseSeq}:${member.threadId}` as MessageId;
+    const text = relayText(room, member, { parallel: true });
+    const asked: CollabRoomMember = { ...member, introduced: true, seen: baseSeq };
+    askedByName.set(member.name, asked);
+    turns.push({ member: member.name, messageId });
+    actions.push({ type: "send_turn", member: asked, messageId, text });
+  }
+  return {
+    room: {
+      ...room,
+      status: "running",
+      active: turns[0] ?? null,
+      activeTurns: turns,
+      queue: [],
+      members: room.members.map((candidate) => askedByName.get(candidate.name) ?? candidate),
+      updatedAt: at,
+    },
+    actions,
+  };
+}
+
 const ended = (room: CollabRoom, at: string): CollabRoom => ({
   ...room,
   status: "idle",
   active: null,
+  activeTurns: [],
   queue: [],
   updatedAt: at,
 });
@@ -226,18 +290,35 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         note: null,
         to,
       });
+      if (event.parallel === true && to.length > 1 && activeTurnsOf(posted).length === 0) {
+        return startParallel({ ...posted, queue: [], hops: 0 }, to, event.at);
+      }
       // The user's words replace whatever was waiting for the floor, and a new chain begins.
       const next = { ...posted, queue: to, hops: 0 };
-      return next.active === null ? startNext(next, event.at) : { room: next, actions: [] };
+      return activeTurnsOf(next).length === 0
+        ? startNext(next, event.at)
+        : { room: next, actions: [] };
     }
     case "turn_settled": {
-      const turn = room.active;
-      if (turn === null || turn.messageId !== event.messageId) return { room, actions: [] };
+      const currentTurns = activeTurnsOf(room);
+      const turn = currentTurns.find((candidate) => candidate.messageId === event.messageId);
+      if (turn === undefined) return { room, actions: [] };
+      const remaining = currentTurns.filter((candidate) => candidate.messageId !== event.messageId);
       const reply = (event.reply ?? "").trim();
       if (!event.ok || reply === "") {
         const detail = event.ok ? "The member finished without a reply." : event.detail;
+        const base =
+          remaining.length > 0
+            ? {
+                ...room,
+                status: "running" as const,
+                active: remaining[0] ?? null,
+                activeTurns: remaining,
+                updatedAt: event.at,
+              }
+            : ended(room, event.at);
         return {
-          room: withNote(ended(room, event.at), event.at, {
+          room: withNote(base, event.at, {
             code: "turn_failed",
             member: turn.member,
             detail,
@@ -245,6 +326,7 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
           actions: [],
         };
       }
+      const runningNames = new Set(remaining.map((candidate) => candidate.member));
       const to = handoffsIn(reply, room.members, turn.member);
       const spoke = withMessage(room, {
         at: event.at,
@@ -254,15 +336,25 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         note: null,
         to,
       });
-      const queue = [...spoke.queue, ...to.filter((name) => !spoke.queue.includes(name))];
+      const queue = [
+        ...spoke.queue,
+        ...to.filter((name) => !spoke.queue.includes(name) && !runningNames.has(name)),
+      ];
       const hops = spoke.hops + 1;
       const next: CollabRoom = {
         ...spoke,
-        active: null,
+        active: remaining[0] ?? null,
+        activeTurns: remaining,
         lastSpeaker: turn.member,
         queue,
         hops,
       };
+      if (remaining.length > 0) {
+        return {
+          room: { ...next, status: "running" },
+          actions: [],
+        };
+      }
       if (queue.length > 0 && hops >= next.maxHops) {
         return {
           room: withNote(ended(next, event.at), event.at, {
@@ -277,10 +369,22 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
       return startNext(next, event.at);
     }
     case "turn_not_started": {
-      const turn = room.active;
-      if (turn === null || turn.messageId !== event.messageId) return { room, actions: [] };
+      const currentTurns = activeTurnsOf(room);
+      const turn = currentTurns.find((candidate) => candidate.messageId === event.messageId);
+      if (turn === undefined) return { room, actions: [] };
+      const remaining = currentTurns.filter((candidate) => candidate.messageId !== event.messageId);
+      const base =
+        remaining.length > 0
+          ? {
+              ...room,
+              status: "running" as const,
+              active: remaining[0] ?? null,
+              activeTurns: remaining,
+              updatedAt: event.at,
+            }
+          : ended(room, event.at);
       return {
-        room: withNote(ended(room, event.at), event.at, {
+        room: withNote(base, event.at, {
           code: "not_started",
           member: turn.member,
           detail: event.detail,
@@ -290,14 +394,21 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
     }
     case "stop": {
       if (room.status === "idle") return { room, actions: [] };
-      const working = room.active === null ? undefined : memberNamed(room, room.active.member);
+      const active = activeTurnsOf(room);
+      const stopActions: Array<RoomAction> = [];
+      for (const turn of active) {
+        const working = memberNamed(room, turn.member);
+        if (working !== undefined) {
+          stopActions.push({ type: "stop_turn", threadId: working.threadId });
+        }
+      }
       return {
         room: withNote(ended(room, event.at), event.at, {
           code: "stopped",
           member: null,
           detail: null,
         }),
-        actions: working === undefined ? [] : [{ type: "stop_turn", threadId: working.threadId }],
+        actions: stopActions,
       };
     }
   }

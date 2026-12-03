@@ -92,6 +92,8 @@ export const CollabRoom = Schema.Struct({
   messages: Schema.Array(CollabRoomMessage),
   status: CollabRoomStatus,
   active: Schema.NullOr(CollabRoomTurn),
+  /** Parallel in-flight turns when multiple members were asked at once. */
+  activeTurns: Schema.optional(Schema.Array(CollabRoomTurn)),
   /** Members waiting for the floor, in order. */
   queue: Schema.Array(TrimmedNonEmptyString),
   /** Member turns finished since the user last spoke. */
@@ -132,8 +134,19 @@ export type CreateCollabRoomResult = typeof CreateCollabRoomResult.Type;
 export const PostCollabRoomMessageInput = Schema.Struct({
   roomId: TrimmedNonEmptyString,
   text: TrimmedNonEmptyString,
+  /** When true and multiple members are targeted, ask them all concurrently before merging. */
+  parallel: Schema.optional(Schema.Boolean),
 });
 export type PostCollabRoomMessageInput = typeof PostCollabRoomMessageInput.Type;
+
+export const UpdateCollabRoomInput = Schema.Struct({
+  roomId: TrimmedNonEmptyString,
+  title: Schema.optional(TrimmedNonEmptyString),
+  maxHops: Schema.optional(PositiveInt),
+  addMembers: Schema.optional(Schema.Array(CollabRoomMemberInput)),
+  removeMemberNames: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+});
+export type UpdateCollabRoomInput = typeof UpdateCollabRoomInput.Type;
 
 export const CollabRoomIdInput = Schema.Struct({ roomId: TrimmedNonEmptyString });
 export type CollabRoomIdInput = typeof CollabRoomIdInput.Type;

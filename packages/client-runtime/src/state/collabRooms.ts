@@ -22,6 +22,10 @@ export function createCollabRoomAtoms<R, E>(runtime: Atom.AtomRuntime<Environmen
       label: "environment-data:collab-rooms:post",
       tag: WS_METHODS.postCollabRoomMessage,
     }),
+    update: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:collab-rooms:update",
+      tag: WS_METHODS.updateCollabRoom,
+    }),
     stop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:collab-rooms:stop",
       tag: WS_METHODS.stopCollabRoom,

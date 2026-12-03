@@ -247,6 +247,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeCollabRooms]: AuthOrchestrationReadScope,
   [WS_METHODS.createCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.postCollabRoomMessage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.updateCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.stopCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.removeCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.deviceConfigure]: AuthSettingsWriteScope,

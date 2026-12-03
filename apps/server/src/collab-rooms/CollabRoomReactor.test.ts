@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -174,4 +176,80 @@ it.effect(
         detail: "cancelled",
       });
     }),
+);
+
+it.effect("reconciles every finished branch among parallel activeTurns", () =>
+  Effect.gen(function* () {
+    const handled: unknown[] = [];
+    const settledDone = yield* Deferred.make<void>();
+    const parallelRoom = {
+      id: "room-1",
+      projectId: "project-1",
+      title: "Parallel room",
+      members: [
+        { name: "Planner", strength: "", threadId: "thread-planner", introduced: true, seen: 1 },
+        { name: "Writer", strength: "", threadId: "thread-writer", introduced: true, seen: 1 },
+      ],
+      messages: [],
+      status: "running",
+      active: { member: "Planner", messageId: "m-p" },
+      activeTurns: [
+        { member: "Planner", messageId: "m-p" },
+        { member: "Writer", messageId: "m-w" },
+      ],
+      queue: [],
+      hops: 0,
+      maxHops: 4,
+      lastSpeaker: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const projections = {
+      getThreadRecords: (threadId: string) =>
+        Effect.succeed(
+          threadId === "thread-planner"
+            ? {
+                runs: [{ id: "run-p", status: "completed", userMessageId: "m-p" }],
+                messages: [{ id: "m-p-reply", role: "assistant", runId: "run-p", text: "Plan ok" }],
+              }
+            : {
+                runs: [{ id: "run-w", status: "running", userMessageId: "m-w" }],
+                messages: [],
+              },
+        ),
+    };
+    const rooms = {
+      turnOf: () => Effect.void,
+      handle: (roomId: string, event: unknown) =>
+        Effect.sync(() => void handled.push({ roomId, event })).pipe(
+          Effect.andThen(Deferred.succeed(settledDone, undefined)),
+        ),
+      all: Effect.succeed([parallelRoom]),
+    };
+    const layer = CollabRoomReactor.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(Orchestrator.OrchestratorV2, {
+            streamDomainEvents: Stream.empty,
+          } as never),
+          Layer.succeed(ProjectionStore.ProjectionStoreV2, projections as never),
+          Layer.succeed(CollabRooms.CollabRooms, rooms as never),
+        ),
+      ),
+    );
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const reactor = yield* CollabRoomReactor.CollabRoomReactor;
+        yield* reactor.start();
+        yield* Deferred.await(settledDone);
+      }).pipe(Effect.provide(layer)),
+    );
+    assert.strictEqual(handled.length, 1);
+    assert.deepInclude((handled[0] as { event: Record<string, unknown> }).event, {
+      type: "turn_settled",
+      messageId: "m-p",
+      ok: true,
+      reply: "Plan ok",
+    });
+  }),
 );

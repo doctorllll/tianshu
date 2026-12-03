@@ -12576,5 +12576,14 @@
   "9e2a4958ec2f2165": "Ask every member in order",
   "55fc4dd44d5df935": "Default to {targets}",
   "71eed9a335da7395": "Hand to {targets}",
-  "2b9e27ffe2e43830": "Hand in order: {targets}"
+  "2b9e27ffe2e43830": "Hand in order: {targets}",
+  "c1c66f394c0dd66d": "{count} members are working",
+  "c9aa8d9eb5ef3c26": "Sequential",
+  "40f0e64e0f9f32a3": "Parallel",
+  "2aca0aa99ce885df": "Ask in parallel: {targets}",
+  "d94ef17d34d844bb": "Switch between sequential handoff and parallel independent answers",
+  "3346e7dd07e54ccf": "Add",
+  "6a6156940573ca3e": "New member joins the room with an isolated session.",
+  "2057df48523fc574": "Turns per chain",
+  "2162a8f8ebe9d3ca": "Could not update the room."
 }

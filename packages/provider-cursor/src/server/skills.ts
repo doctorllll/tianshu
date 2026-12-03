@@ -20,6 +20,20 @@ const MAX_SKILL_BYTES = ByteSize.bytes(1_000_000);
 const MAX_SKILL_SCAN_ENTRIES = 10_000;
 const MAX_SKILL_SCAN_STATS = 100_000;
 const MAX_SKILL_SCAN_BYTES = ByteSize.bytes(8_000_000);
+const SKILL_STAT_CONCURRENCY = 8;
+const SKIPPED_SKILL_DIRECTORIES = new Set([
+  "node_modules",
+  ".git",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".cache",
+  "dist",
+  "build",
+  "target",
+  ".next",
+  ".turbo",
+]);
 
 interface CursorSkillFrontmatter {
   readonly description?: string;
@@ -138,7 +152,7 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   input.scannedRoots.add(rootDirectory);
   const visitedDirectories = new Set<string>();
 
-  const visit = Effect.fn("visitCursorSkillDirectory")(function* (
+  const visit = Effect.fnUntraced(function* (
     directory: string,
     depth: number,
   ): Effect.fn.Return<void, never> {
@@ -156,67 +170,88 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       resolvedDirectory === rootDirectory ||
       resolvedDirectory.startsWith(`${rootDirectory}${path.sep}`);
 
-    if (input.budget.remainingStats === 0) {
-      input.budget.exhausted = true;
-      return;
-    }
-    input.budget.remainingStats -= 1;
-    const skillPath = path.join(directory, "SKILL.md");
-    const skillInfo = yield* orUndefined(fileSystem.stat(skillPath), input.budget);
-    if (skillInfo?.type === "File") {
-      let frontmatter: CursorSkillFrontmatter | undefined = { cliVisible: true };
-      if (skillInfo.size <= MAX_SKILL_BYTES && skillInfo.size <= input.budget.remainingBytes) {
-        const contents = yield* orUndefined(fileSystem.readFileString(skillPath));
-        if (contents !== undefined) {
-          input.budget.remainingBytes -= skillInfo.size;
-          frontmatter = parseSkillFrontmatter(contents);
-        }
-      }
-      const name = path.basename(directory).trim();
-      if (frontmatter?.cliVisible && name) {
-        skills.push({
-          name,
-          path: skillPath,
-          scope: input.scope,
-          enabled: true,
-          ...(frontmatter.displayName && frontmatter.displayName !== name
-            ? { displayName: frontmatter.displayName }
-            : {}),
-          ...(frontmatter.description ? { description: frontmatter.description } : {}),
-          ...(frontmatter.userInvocationOnly ? { userInvocationOnly: true } : {}),
-          ...(frontmatter.userInvocable === false ? { userInvocable: false } : {}),
-        });
-      }
-    }
+    const entries = insideRoot
+      ? yield* orUndefined(fileSystem.readDirectory(directory), input.budget)
+      : undefined;
+    const mayHaveSkillFile = !insideRoot || (entries !== undefined && entries.includes("SKILL.md"));
 
-    if (!insideRoot) {
-      return;
-    }
-    const entries = yield* orUndefined(fileSystem.readDirectory(directory), input.budget);
-    if (!entries) {
-      return;
-    }
-    for (const entry of [...entries].sort()) {
-      // Installed dependencies can exhaust the shared budget and hide unrelated skills.
-      if (entry === "node_modules") continue;
-      // Files spend no directory budget, so a separate cap keeps a huge file tree bounded.
+    if (mayHaveSkillFile) {
       if (input.budget.remainingStats === 0) {
         input.budget.exhausted = true;
         return;
       }
       input.budget.remainingStats -= 1;
-      const child = path.join(directory, entry);
-      const info = yield* orUndefined(fileSystem.stat(child), input.budget);
-      // Only directories can hold skills, so only they spend the budget: a skill
-      // shipping many ordinary files must not hide its siblings.
-      if (info?.type !== "Directory") continue;
-      if (depth >= MAX_SKILL_DEPTH) continue;
-      if (input.budget.remainingEntries === 0) {
+      const skillPath = path.join(directory, "SKILL.md");
+      const skillInfo = yield* orUndefined(fileSystem.stat(skillPath), input.budget);
+      if (skillInfo?.type === "File") {
+        let frontmatter: CursorSkillFrontmatter | undefined = { cliVisible: true };
+        if (skillInfo.size <= MAX_SKILL_BYTES && skillInfo.size <= input.budget.remainingBytes) {
+          const contents = yield* orUndefined(fileSystem.readFileString(skillPath));
+          if (contents !== undefined) {
+            input.budget.remainingBytes -= skillInfo.size;
+            frontmatter = parseSkillFrontmatter(contents);
+          }
+        }
+        const name = path.basename(directory).trim();
+        if (frontmatter?.cliVisible && name) {
+          skills.push({
+            name,
+            path: skillPath,
+            scope: input.scope,
+            enabled: true,
+            ...(frontmatter.displayName && frontmatter.displayName !== name
+              ? { displayName: frontmatter.displayName }
+              : {}),
+            ...(frontmatter.description ? { description: frontmatter.description } : {}),
+            ...(frontmatter.userInvocationOnly ? { userInvocationOnly: true } : {}),
+            ...(frontmatter.userInvocable === false ? { userInvocable: false } : {}),
+          });
+        }
+      }
+    }
+
+    if (!insideRoot || !entries) {
+      return;
+    }
+    const sorted = [...entries].sort().filter((entry) => !SKIPPED_SKILL_DIRECTORIES.has(entry));
+    for (let offset = 0; offset < sorted.length; offset += SKILL_STAT_CONCURRENCY) {
+      if (input.budget.exhausted) return;
+      if (input.budget.remainingStats === 0) {
         input.budget.exhausted = true;
         return;
       }
-      input.budget.remainingEntries -= 1;
-      yield* visit(child, depth + 1);
+      const allowed = Math.min(SKILL_STAT_CONCURRENCY, input.budget.remainingStats);
+      const batch = sorted.slice(offset, offset + allowed);
+      input.budget.remainingStats -= batch.length;
+      const hitStatCapAfterBatch =
+        allowed < Math.min(SKILL_STAT_CONCURRENCY, sorted.length - offset);
+      const infos = yield* Effect.forEach(
+        batch,
+        (entry) => {
+          const child = path.join(directory, entry);
+          return orUndefined(fileSystem.stat(child), input.budget).pipe(
+            Effect.map((info) => ({ child, info })),
+          );
+        },
+        { concurrency: SKILL_STAT_CONCURRENCY },
+      );
+      for (const { child, info } of infos) {
+        // Only directories can hold skills, so only they spend the budget: a skill
+        // shipping many ordinary files must not hide its siblings.
+        if (info?.type !== "Directory") continue;
+        if (depth >= MAX_SKILL_DEPTH) continue;
+        if (input.budget.remainingEntries === 0) {
+          input.budget.exhausted = true;
+          return;
+        }
+        input.budget.remainingEntries -= 1;
+        yield* visit(child, depth + 1);
+        if (input.budget.exhausted) return;
+      }
+      if (hitStatCapAfterBatch) {
+        input.budget.exhausted = true;
+        return;
+      }
     }
   });
 

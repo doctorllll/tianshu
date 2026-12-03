@@ -331,4 +331,61 @@ describe("Cursor skills", () => {
       expect(rewriteCursorSkillMentions(text, names)).toBe(text);
     }
   });
+
+  it("skips VCS, virtualenv, cache, and build directories without statting inside them", async () => {
+    const root = "/workspace/.cursor/skills";
+    const statted: string[] = [];
+    const fileSystem = FileSystem.layerNoop({
+      realPath: (path) => Effect.succeed(path),
+      readDirectory: (path) => {
+        if (path === root) {
+          return Effect.succeed([".git", ".venv", "__pycache__", "dist", "real-skill"]);
+        }
+        if (path === `${root}/real-skill`) {
+          return Effect.succeed(["SKILL.md"]);
+        }
+        return Effect.succeed([]);
+      },
+      stat: (path) => {
+        statted.push(path);
+        if (path === `${root}/real-skill` || path === root) {
+          return Effect.succeed({ type: "Directory" } as FileSystem.File.Info);
+        }
+        if (path === `${root}/real-skill/SKILL.md`) {
+          return Effect.succeed({ type: "File", size: 12n } as FileSystem.File.Info);
+        }
+        return Effect.fail(
+          PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat" }),
+        );
+      },
+      readFileString: (path) =>
+        path === `${root}/real-skill/SKILL.md`
+          ? Effect.succeed("---\n---\n")
+          : Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "FileSystem",
+                method: "readFileString",
+              }),
+            ),
+    });
+
+    const skills = await discoverCursorSkills("/workspace", { HOME: "/home" }).pipe(
+      Effect.provide(Layer.mergeAll(fileSystem, Path.layer)),
+      Effect.runPromise,
+    );
+
+    expect(skills).toEqual([
+      {
+        name: "real-skill",
+        path: `${root}/real-skill/SKILL.md`,
+        scope: "project",
+        enabled: true,
+      },
+    ]);
+    expect(statted.some((entry) => /\/(?:\.git|\.venv|__pycache__|dist)(?:\/|$)/.test(entry))).toBe(
+      false,
+    );
+    expect(statted).not.toContain(`${root}/SKILL.md`);
+  });
 });

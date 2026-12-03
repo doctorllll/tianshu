@@ -9962,4 +9962,13 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Default to {targets}": "默认发给 {targets}",
   "Hand to {targets}": "发给 {targets}",
   "Hand in order: {targets}": "依次发给 {targets}",
+  "{count} members are working": "{count} 位成员并行处理中",
+  Sequential: "顺序轮流",
+  Parallel: "并行盲答",
+  "Ask in parallel: {targets}": "并行同时发问: {targets}",
+  "Switch between sequential handoff and parallel independent answers":
+    "切换顺序接力或并行独立作答",
+  "New member joins the room with an isolated session.": "新成员将带着独立会话加入当前协作室。",
+  "Turns per chain": "单轮连环上限",
+  "Could not update the room.": "无法更新协作室设置。",
 };

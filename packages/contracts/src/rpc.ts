@@ -28,6 +28,7 @@ import {
   CreateCollabRoomInput,
   CreateCollabRoomResult,
   PostCollabRoomMessageInput,
+  UpdateCollabRoomInput,
 } from "./collabRoom.ts";
 import {
   RespondSubSessionProposalInput,
@@ -783,6 +784,7 @@ export const WS_METHODS = {
   subscribeCollabRooms: "subscribeCollabRooms",
   createCollabRoom: "collabRoom.create",
   postCollabRoomMessage: "collabRoom.post",
+  updateCollabRoom: "collabRoom.update",
   stopCollabRoom: "collabRoom.stop",
   removeCollabRoom: "collabRoom.remove",
   subscribeThreadPlan: "subscribeThreadPlan",
@@ -2187,6 +2189,12 @@ const WsPostCollabRoomMessageRpc = Rpc.make(WS_METHODS.postCollabRoomMessage, {
   error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
 });
 
+const WsUpdateCollabRoomRpc = Rpc.make(WS_METHODS.updateCollabRoom, {
+  payload: UpdateCollabRoomInput,
+  success: CollabRoomAckResult,
+  error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
+});
+
 const WsStopCollabRoomRpc = Rpc.make(WS_METHODS.stopCollabRoom, {
   payload: CollabRoomIdInput,
   success: CollabRoomAckResult,
@@ -2823,6 +2831,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeCollabRoomsRpc,
   WsCreateCollabRoomRpc,
   WsPostCollabRoomMessageRpc,
+  WsUpdateCollabRoomRpc,
   WsStopCollabRoomRpc,
   WsRemoveCollabRoomRpc,
   WsSubscribeThreadPlanRpc,

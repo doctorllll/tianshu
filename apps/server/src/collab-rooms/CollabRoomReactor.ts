@@ -21,6 +21,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CollabRooms from "./CollabRooms.ts";
+import { activeTurnsOf } from "./roomMachine.ts";
 
 const TERMINAL_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "completed",
@@ -146,16 +147,17 @@ const make = Effect.gen(function* () {
 
   /** After a restart: a turn that ended while Tianshu was down has no event to wait for. */
   const reconcile = Effect.fn("CollabRoomReactor.reconcile")(function* (room: CollabRoom) {
-    const turn = room.active;
-    const speaker = room.members.find((member) => member.name === turn?.member);
-    if (turn === null || speaker === undefined) return;
-    const records = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
-    const runs = records.runs ?? [];
-    const root = runs.find((candidate) => candidate.userMessageId === turn.messageId);
-    if (root === undefined) return;
-    const latest = latestRestartContinuation(runs, root);
-    if (TERMINAL_RUN.has(latest.status)) {
-      yield* settle(room.id, speaker.threadId, latest, turn.messageId);
+    for (const turn of activeTurnsOf(room)) {
+      const speaker = room.members.find((member) => member.name === turn.member);
+      if (speaker === undefined) continue;
+      const records = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
+      const runs = records.runs ?? [];
+      const root = runs.find((candidate) => candidate.userMessageId === turn.messageId);
+      if (root === undefined) continue;
+      const latest = latestRestartContinuation(runs, root);
+      if (TERMINAL_RUN.has(latest.status)) {
+        yield* settle(room.id, speaker.threadId, latest, turn.messageId);
+      }
     }
   });
 

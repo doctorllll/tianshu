@@ -1,11 +1,23 @@
 import type {
+  CollabRoom,
   CollabRoomMember,
   CollabRoomMessage,
+  CollabRoomTurn,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 
 import { chineseDuration } from "~/i18n/conversationLabel";
+
+/** Returns every active turn in the room (single or parallel fan-out), preserving legacy `active`. */
+export function activeTurnsOf(
+  room: Pick<CollabRoom, "active" | "activeTurns">,
+): ReadonlyArray<CollabRoomTurn> {
+  if (room.activeTurns !== undefined && room.activeTurns.length > 0) {
+    return room.activeTurns;
+  }
+  return room.active !== null ? [room.active] : [];
+}
 
 export interface ActiveMemberProgress {
   readonly streamingText: string | null;

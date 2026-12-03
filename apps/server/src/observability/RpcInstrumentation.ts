@@ -265,6 +265,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeCollabRooms]: "orchestration",
   [WS_METHODS.createCollabRoom]: "orchestration",
   [WS_METHODS.postCollabRoomMessage]: "orchestration",
+  [WS_METHODS.updateCollabRoom]: "orchestration",
   [WS_METHODS.stopCollabRoom]: "orchestration",
   [WS_METHODS.removeCollabRoom]: "orchestration",
   [WS_METHODS.previewStopLocalServer]: "preview",
