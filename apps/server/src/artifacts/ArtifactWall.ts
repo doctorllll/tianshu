@@ -1,12 +1,14 @@
 import * as Config from "effect/Config";
 // @effect-diagnostics nodeBuiltinImport:off - bounded header reads and canonical inode identities.
 import * as NodeCrypto from "node:crypto";
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { WallArtifact, WallArtifactVerification } from "@t3tools/contracts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,10 +20,12 @@ import { openMediaFile, readMediaFileHeader } from "../assets/MediaFile.ts";
 import {
   artifactKind,
   artifactReferenceIsFresh,
-  resolveArtifactCandidates,
+  extractThreadArtifactHints,
+  resolveExtractedArtifactCandidates,
   dedupeCandidates,
   excludedArtifactPath,
   type ArtifactRecord,
+  type ThreadArtifactHints,
 } from "./collection.ts";
 import {
   artifactRevision,
@@ -91,9 +95,13 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const allowed = new Map<string, AllowedFile>();
   const keys = new Map<string, string>();
-  const threadRecordCache = new Map<
+  const threadHintsCache = new Map<
     string,
-    { readonly fingerprint: string; readonly records: readonly ArtifactRecord[] }
+    { readonly fingerprint: string; readonly hints: ThreadArtifactHints }
+  >();
+  const inFlightLists = new Map<
+    string,
+    Deferred.Deferred<readonly WallArtifact[], ArtifactWallError>
   >();
   const extraRoots = (yield* Config.String("T3CODE_ARTIFACT_EXCLUDE_DIRS").pipe(
     Config.withDefault(""),
@@ -101,10 +109,7 @@ const make = Effect.gen(function* () {
     .split(NodePath.delimiter)
     .filter(Boolean)
     .map((p) => NodePath.resolve(p));
-  const list = Effect.fn("ArtifactWall.list")(function* (
-    threadId: string,
-    scope: "thread" | "project",
-  ) {
+  const runList = Effect.fnUntraced(function* (threadId: string, scope: "thread" | "project") {
     const threads = yield* sql<{ thread_id: string; cwd: string; created_at: string }>`
       SELECT t.thread_id, t.created_at, COALESCE(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS cwd
       FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
@@ -113,8 +118,9 @@ const make = Effect.gen(function* () {
          (${scope}='project' AND t.archived_at IS NULL AND t.project_id=(
            SELECT project_id FROM orchestration_v2_projection_threads WHERE thread_id=${threadId} AND deleted_at IS NULL)))`;
     const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-    const records: ArtifactRecord[] = [];
-    // Read only the requested real project; skip re-parsing threads whose message/turn-item counts and rowids did not change.
+    const homeDir = NodeOS.homedir();
+    const hintsList: ThreadArtifactHints[] = [];
+    // Read only the requested real project; skip re-parsing/regex scanning when thread counts and rowids did not change.
     for (const thread of threads) {
       const [msgSummary, itemSummary] = yield* Effect.all([
         sql<{ cnt: number; max_row: number | null }>`
@@ -128,13 +134,13 @@ const make = Effect.gen(function* () {
       const msgCount = Number(msgSummary[0]?.cnt ?? 0);
       const itemCount = Number(itemSummary[0]?.cnt ?? 0);
       if (msgCount === 0 && itemCount === 0) {
-        threadRecordCache.delete(thread.thread_id);
+        threadHintsCache.delete(thread.thread_id);
         continue;
       }
       const fingerprint = `${thread.cwd ?? ""}|${msgCount}:${msgSummary[0]?.max_row ?? 0}|${itemCount}:${itemSummary[0]?.max_row ?? 0}`;
-      const cached = threadRecordCache.get(thread.thread_id);
+      const cached = threadHintsCache.get(thread.thread_id);
       if (cached !== undefined && cached.fingerprint === fingerprint) {
-        for (const rec of cached.records) records.push(rec);
+        hintsList.push(cached.hints);
         continue;
       }
       const rows = yield* sql<{ payload_json: string; created_at: string }>`
@@ -159,28 +165,47 @@ const make = Effect.gen(function* () {
             payload: payload.value as Record<string, unknown>,
           });
       }
-      if (threadRecordCache.size >= 1500) {
-        const oldestKey = threadRecordCache.keys().next().value;
-        if (oldestKey !== undefined) threadRecordCache.delete(oldestKey);
+      const hints = extractThreadArtifactHints(
+        thread.thread_id,
+        thread.cwd ?? "",
+        threadRecords,
+        config.attachmentsDir,
+        homeDir,
+      );
+      if (threadHintsCache.size >= 1500) {
+        const oldestKey = threadHintsCache.keys().next().value;
+        if (oldestKey !== undefined) threadHintsCache.delete(oldestKey);
       }
-      threadRecordCache.set(thread.thread_id, { fingerprint, records: threadRecords });
-      for (const rec of threadRecords) records.push(rec);
+      threadHintsCache.set(thread.thread_id, { fingerprint, hints });
+      hintsList.push(hints);
     }
+    const statMemo = new Map<
+      string,
+      Promise<{ readonly canonical: string; readonly stat: NodeFS.BigIntStats } | null>
+    >();
+    const probePath = (targetPath: string) => {
+      let pending = statMemo.get(targetPath);
+      if (pending === undefined) {
+        pending = (async () => {
+          if (excludedArtifactPath(targetPath, extraRoots)) return null;
+          try {
+            const canonical = await NodeFSP.realpath(targetPath);
+            if (excludedArtifactPath(canonical, extraRoots)) return null;
+            const stat = await NodeFSP.stat(canonical, { bigint: true });
+            return stat.isFile() && stat.ino !== 0n ? { canonical, stat } : null;
+          } catch {
+            return null;
+          }
+        })();
+        statMemo.set(targetPath, pending);
+      }
+      return pending;
+    };
     const candidates = yield* Effect.tryPromise({
       try: () =>
-        resolveArtifactCandidates(records, config.attachmentsDir, {
-          homeDir: NodeOS.homedir(),
-          isFile: async (path) => {
-            if (excludedArtifactPath(path, extraRoots)) return false;
-            try {
-              const canonical = await NodeFSP.realpath(path);
-              if (excludedArtifactPath(canonical, extraRoots)) return false;
-              const stat = await NodeFSP.stat(canonical);
-              return stat.isFile() && stat.ino !== 0;
-            } catch {
-              return false;
-            }
-          },
+        resolveExtractedArtifactCandidates(hintsList, {
+          homeDir,
+          isFile: async (path) => (await probePath(path)) !== null,
         }),
       catch: (cause) => new ArtifactWallError({ cause }),
     });
@@ -190,29 +215,21 @@ const make = Effect.gen(function* () {
       (candidate) =>
         Effect.tryPromise({
           try: async () => {
-            if (excludedArtifactPath(candidate.path, extraRoots)) return null;
-            try {
-              const canonical = await NodeFSP.realpath(candidate.path);
-              if (excludedArtifactPath(canonical, extraRoots)) return null;
-              const stat = await NodeFSP.stat(canonical, { bigint: true });
-              if (
-                !stat.isFile() ||
-                stat.ino === 0n ||
-                !artifactReferenceIsFresh(
-                  candidate.source,
-                  Number(stat.mtimeMs),
-                  threadCreatedAt.get(candidate.threadId) ?? "",
-                )
+            const probed = await probePath(candidate.path);
+            if (
+              probed === null ||
+              !artifactReferenceIsFresh(
+                candidate.source,
+                Number(probed.stat.mtimeMs),
+                threadCreatedAt.get(candidate.threadId) ?? "",
               )
-                return null;
-              return { candidate: { ...candidate, path: canonical }, stat };
-            } catch {
+            )
               return null;
-            }
+            return { candidate: { ...candidate, path: probed.canonical }, stat: probed.stat };
           },
           catch: (cause) => new ArtifactWallError({ cause }),
         }),
-      { concurrency: 8 },
+      { concurrency: 16 },
     );
     const existing = files.filter((f) => f !== null);
     const stats = new Map(existing.map((f) => [f.candidate.path, f.stat]));
@@ -294,8 +311,35 @@ const make = Effect.gen(function* () {
           },
           catch: (cause) => new ArtifactWallError({ cause }),
         }),
-      { concurrency: 8 },
+      { concurrency: 16 },
     );
+  });
+  const list = Effect.fn("ArtifactWall.list")(function* (
+    threadId: string,
+    scope: "thread" | "project",
+  ) {
+    const key = `${scope}:${threadId}`;
+    const inFlight = inFlightLists.get(key);
+    if (inFlight !== undefined) {
+      return yield* Deferred.await(inFlight);
+    }
+    const deferred = yield* Deferred.make<readonly WallArtifact[], ArtifactWallError>();
+    inFlightLists.set(key, deferred);
+    const exit = yield* runList(threadId, scope).pipe(
+      Effect.mapError((cause) =>
+        isArtifactWallError(cause) ? cause : new ArtifactWallError({ cause }),
+      ),
+      Effect.exit,
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (inFlightLists.get(key) === deferred) {
+            inFlightLists.delete(key);
+          }
+        }),
+      ),
+    );
+    yield* Deferred.done(deferred, exit);
+    return yield* exit;
   });
   const open = Effect.fn("ArtifactWall.open")(function* (id: string) {
     const entry = allowed.get(id);
@@ -401,9 +445,7 @@ const make = Effect.gen(function* () {
     );
   });
   return ArtifactWall.of({
-    list: Effect.fn("ArtifactWall.list")((threadId, scope) =>
-      list(threadId, scope).pipe(Effect.mapError((cause) => new ArtifactWallError({ cause }))),
-    ),
+    list,
     open,
     recordCheck: Effect.fn("ArtifactWall.recordCheck")((input) =>
       recordCheck(input).pipe(

@@ -8,7 +8,9 @@ import {
   artifactKind,
   artifactReferenceIsFresh,
   artifactVideoMimeType,
+  extractThreadArtifactHints,
   resolveArtifactCandidates,
+  resolveExtractedArtifactCandidates,
   commandDirectories,
   artifactParentRoots,
   dedupeCandidates,
@@ -395,6 +397,24 @@ describe("thread-local relative artifact resolution", () => {
       { homeDir: home, isFile: async () => false },
     );
     expect(result).toEqual([]);
+  });
+  it("extractThreadArtifactHints + resolveExtractedArtifactCandidates matches resolveArtifactCandidates and probes each path once", async () => {
+    const threadRecords = [
+      record({ type: "command_execution", input: `cd '${home}/Documents/left' && ls` }),
+      record({ role: "assistant", text: `\`${movie}\` \`ambiguous.pdf\` \`ambiguous.pdf\`` }),
+    ];
+    const expected = await resolveArtifactCandidates(threadRecords, dir, options);
+    const probes: string[] = [];
+    const hints = extractThreadArtifactHints("fiction", "/fiction/work", threadRecords, dir, home);
+    const actual = await resolveExtractedArtifactCandidates([hints], {
+      homeDir: home,
+      isFile: async (p) => {
+        probes.push(p);
+        return options.isFile(p);
+      },
+    });
+    expect(actual).toEqual(expected);
+    expect(new Set(probes).size).toBe(probes.length);
   });
 });
 

@@ -303,4 +303,53 @@ describe("ArtifactWall service", () => {
       expect(yield* Effect.scoped(wall.open(artifact.id))).toBeNull();
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "coalesces concurrent list calls for the same scope and sees edits made afterward",
+    () =>
+      Effect.gen(function* () {
+        const { cwd, sql } = yield* fixture;
+        const imagePath = NodePath.join(cwd, "coalesce.png");
+        const png = (width: number) => {
+          const bytes = new Uint8Array(24);
+          bytes.set([0x89, 0x50, 0x4e, 0x47]);
+          bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+          new DataView(bytes.buffer).setUint32(16, width);
+          new DataView(bytes.buffer).setUint32(20, 48);
+          return bytes;
+        };
+        yield* Effect.promise(() => NodeFSP.writeFile(imagePath, png(40)));
+        yield* sql`INSERT INTO orchestration_v2_projection_messages VALUES ('one','assistant','2026-10-06',${JSON.stringify({ role: "assistant", text: "./coalesce.png" })})`;
+        let listSpans = 0;
+        let opens = 0;
+        const tracer = Tracer.make({
+          span(options) {
+            if (options.name === "ArtifactWall.list") listSpans += 1;
+            if (options.name === "openMediaFile") opens += 1;
+            return new Tracer.NativeSpan(options);
+          },
+        });
+        const wall = yield* ArtifactWall.ArtifactWall;
+        const results = yield* Effect.all(
+          [wall.list("one", "project"), wall.list("one", "project"), wall.list("one", "project")],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.withTracer(tracer));
+
+        expect(results[0]).toEqual(results[1]);
+        expect(results[1]).toEqual(results[2]);
+        expect(listSpans).toBe(3);
+        expect(opens).toBe(1);
+
+        // Editing after the coalesced batch completes must still observe the new file revision.
+        const stat = yield* Effect.promise(() => NodeFSP.stat(imagePath));
+        yield* Effect.promise(async () => {
+          await NodeFSP.writeFile(imagePath, png(88));
+          await NodeFSP.utimes(imagePath, stat.atime, stat.mtimeMs / 1000 + 2);
+        });
+        const afterEdit = (yield* wall.list("one", "project")).find(
+          (artifact) => artifact.path === imagePath,
+        );
+        expect(afterEdit).toMatchObject({ width: 88, height: 48 });
+      }).pipe(Effect.provide(layer)),
+  );
 });

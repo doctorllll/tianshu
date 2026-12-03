@@ -62,7 +62,7 @@ const namesLongestFirst = (members: ReadonlyArray<CollabRoomMember>) =>
 
 const EMAIL_CHAR = /[A-Za-z0-9._%+-]/;
 
-/** The members a user's message names with @, in the order they appear; each once. */
+/** The members a user's message names with @ (or @all), in the order they appear; each once. */
 export function mentionsIn(text: string, members: ReadonlyArray<CollabRoomMember>): string[] {
   const names = namesLongestFirst(members);
   const lower = text.toLowerCase();
@@ -74,7 +74,16 @@ export function mentionsIn(text: string, members: ReadonlyArray<CollabRoomMember
     if (before !== "" && EMAIL_CHAR.test(before)) continue;
     const rest = lower.slice(index + 1);
     const hit = names.find((name) => rest.startsWith(name.toLowerCase()));
-    if (hit !== undefined && !found.includes(hit)) found.push(hit);
+    if (hit !== undefined) {
+      if (!found.includes(hit)) found.push(hit);
+      continue;
+    }
+    if (/^all(?![a-z0-9_])/i.test(rest)) {
+      for (const member of members) {
+        if (!found.includes(member.name)) found.push(member.name);
+      }
+      index += 3;
+    }
   }
   return found;
 }
@@ -260,6 +269,7 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
             code: "hop_limit",
             member: null,
             detail: String(next.maxHops),
+            pending: queue,
           }),
           actions: [],
         };

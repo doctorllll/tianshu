@@ -5,10 +5,20 @@ import type {
   CollabRoomMessage,
   EnvironmentId,
   ServerProvider,
+  ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { SendIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import { useLocale } from "gt-react";
+import {
+  ArrowUpRightIcon,
+  CheckIcon,
+  CopyIcon,
+  PlayIcon,
+  SendIcon,
+  SquareIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -18,6 +28,7 @@ import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { isChineseLocale } from "~/i18n/customLocale";
 import { useUiText } from "~/i18n/useUiText";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
 import { useProjects, useThreadProjection, useThreadShell } from "~/state/entities";
@@ -25,7 +36,13 @@ import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/enviro
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { extractActiveMemberProgress } from "./collabRoomLive";
+import {
+  computeTurnDurationMs,
+  extractActiveMemberProgress,
+  formatTurnDuration,
+  resolveDraftRecipients,
+  resolveHopLimitPending,
+} from "./collabRoomLive";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -98,7 +115,13 @@ function MemberChip(props: {
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function NoteRow(props: { message: CollabRoomMessage }) {
+function NoteRow(props: {
+  message: CollabRoomMessage;
+  pending: ReadonlyArray<string>;
+  canContinue: boolean;
+  continuing: boolean;
+  onContinue: (targets: ReadonlyArray<string>) => void;
+}) {
   const uiText = useUiText();
   const note = props.message.note;
   if (note === null) return null;
@@ -112,6 +135,27 @@ function NoteRow(props: { message: CollabRoomMessage }) {
         : note.code === "turn_failed"
           ? uiText("The turn of {name} did not finish: {reason}", { name: who, reason })
           : uiText("{name} could not be asked: {reason}", { name: who, reason });
+  if (props.canContinue && note.code === "hop_limit" && props.pending.length > 0) {
+    const targetsLabel = props.pending.map((name) => `@${name}`).join(" ");
+    return (
+      <div
+        className="border-warning/40 bg-warning-surface flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs"
+        data-collab-room-note={note.code}
+      >
+        <span className="text-warning-foreground font-medium">{text}</span>
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={props.continuing}
+          data-collab-room-continue=""
+          onClick={() => props.onContinue(props.pending)}
+        >
+          <PlayIcon className="size-3" />
+          {uiText("Continue ({targets})", { targets: targetsLabel })}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div
       className="text-muted-foreground py-1 text-center text-xs"
@@ -126,23 +170,98 @@ function MessageRow(props: {
   message: CollabRoomMessage;
   environmentId: EnvironmentId;
   cwd: string | undefined;
+  durationMs: number | null;
+  memberThreadId?: ThreadId | undefined;
+  pending: ReadonlyArray<string>;
+  canContinue: boolean;
+  continuing: boolean;
+  onContinue: (targets: ReadonlyArray<string>) => void;
 }) {
   const uiText = useUiText();
+  const navigate = useNavigate();
+  const isZh = isChineseLocale(useLocale());
+  const [copied, setCopied] = useState(false);
   const { message } = props;
-  if (message.author === "note") return <NoteRow message={message} />;
+  if (message.author === "note") {
+    return (
+      <NoteRow
+        message={message}
+        pending={props.pending}
+        canContinue={props.canContinue}
+        continuing={props.continuing}
+        onContinue={props.onContinue}
+      />
+    );
+  }
   const fromUser = message.author === "user";
+  const durationLabel =
+    !fromUser && props.durationMs !== null ? formatTurnDuration(props.durationMs, isZh) : null;
+  const copyMessage = () => {
+    void navigator.clipboard?.writeText(message.text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
   return (
     <div
-      className={`flex flex-col gap-1 ${fromUser ? "items-end" : "items-start"}`}
+      className={`group/room-msg flex flex-col gap-1 ${fromUser ? "items-end" : "items-start"}`}
       data-collab-room-message={fromUser ? "user" : (message.member ?? "")}
     >
-      <div className="text-muted-foreground flex items-center gap-2 text-xs">
+      <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
         <span className="text-foreground font-medium">
           {fromUser ? uiText("You") : message.member}
         </span>
         <span>{timeOf(message.at)}</span>
+        {durationLabel !== null ? (
+          <span className="bg-muted rounded px-1.5 py-0.5 tabular-nums">{durationLabel}</span>
+        ) : null}
         {message.to.length > 0 ? (
           <span>{message.to.map((name) => `→ @${name}`).join(" ")}</span>
+        ) : null}
+        {!fromUser ? (
+          <span className="inline-flex items-center gap-1 opacity-0 transition-opacity group-hover/room-msg:opacity-100 focus-within:opacity-100">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={uiText("Copy message")}
+                    onClick={copyMessage}
+                    className="hover:text-foreground cursor-pointer rounded p-0.5"
+                  />
+                }
+              >
+                {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+              </TooltipTrigger>
+              <TooltipPopup side="top">
+                {copied ? uiText("Copied!") : uiText("Copy message")}
+              </TooltipPopup>
+            </Tooltip>
+            {props.memberThreadId !== undefined ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={uiText("Open thread")}
+                      onClick={() =>
+                        void navigate({
+                          to: "/$environmentId/$threadId",
+                          params: buildThreadRouteParams(
+                            scopeThreadRef(props.environmentId, props.memberThreadId!),
+                          ),
+                        })
+                      }
+                      className="hover:text-foreground cursor-pointer rounded p-0.5"
+                    />
+                  }
+                >
+                  <ArrowUpRightIcon className="size-3" />
+                </TooltipTrigger>
+                <TooltipPopup side="top">{uiText("Open thread")}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </span>
         ) : null}
       </div>
       <div
@@ -164,10 +283,12 @@ function ActiveSpeakerBubble(props: {
   environmentId: EnvironmentId;
   member: CollabRoomMember;
   messageId: string;
+  startedAtIso: string;
   cwd: string | undefined;
   onActivity: () => void;
 }) {
   const uiText = useUiText();
+  const isZh = isChineseLocale(useLocale());
   const navigate = useNavigate();
   const ref = scopeThreadRef(props.environmentId, props.member.threadId);
   const shell = useThreadShell(ref);
@@ -176,11 +297,23 @@ function ActiveSpeakerBubble(props: {
   const hasApproval = shell?.hasPendingApprovals === true;
   const hasQuestion = shell?.hasPendingUserInput === true;
   const needsAttention = hasApproval || hasQuestion;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 1s interval ticks the live turn timer while this speaker bubble is mounted
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps live streaming output pinned to the bottom when the reader is at the end
   useEffect(() => {
     props.onActivity();
   });
+
+  const startedMs = Date.parse(props.startedAtIso);
+  const elapsedLabel = Number.isFinite(startedMs)
+    ? formatTurnDuration(Math.max(0, nowMs - startedMs), isZh)
+    : null;
 
   const openMemberThread = () => {
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
@@ -198,6 +331,7 @@ function ActiveSpeakerBubble(props: {
           }`}
         />
         <span className="text-foreground font-medium">{props.member.name}</span>
+        {elapsedLabel !== null ? <span className="tabular-nums">{elapsedLabel}</span> : null}
         {needsAttention ? (
           <span className="text-warning-foreground font-medium">
             {uiText("Awaiting confirmation")}
@@ -205,6 +339,9 @@ function ActiveSpeakerBubble(props: {
         ) : (
           <span>{progress.activeToolTitle ?? uiText("Thinking")}</span>
         )}
+        {progress.completedToolCount > 0 ? (
+          <span>{uiText("{count} tool steps", { count: progress.completedToolCount })}</span>
+        ) : null}
         <button
           type="button"
           className={`underline-offset-2 hover:underline ${
@@ -253,6 +390,8 @@ function Timeline(props: {
   room: CollabRoom;
   environmentId: EnvironmentId;
   cwd: string | undefined;
+  continuing: boolean;
+  onContinue: (targets: ReadonlyArray<string>) => void;
 }) {
   const uiText = useUiText();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -262,6 +401,9 @@ function Timeline(props: {
     props.room.active === null
       ? undefined
       : props.room.members.find((member) => member.name === props.room.active?.member);
+  const threadIdByMember = new Map(
+    props.room.members.map((member) => [member.name, member.threadId] as const),
+  );
   const scrollToEndIfStuck = () => {
     const scroller = scrollerRef.current;
     if (scroller !== null && stuckToEnd.current) scroller.scrollTop = scroller.scrollHeight;
@@ -287,12 +429,20 @@ function Timeline(props: {
             {uiText("Say something. Start a line with @name to hand it to a member.")}
           </p>
         ) : null}
-        {props.room.messages.map((message) => (
+        {props.room.messages.map((message, index) => (
           <MessageRow
             key={message.seq}
             message={message}
             environmentId={props.environmentId}
             cwd={props.cwd}
+            durationMs={computeTurnDurationMs(props.room.messages, index)}
+            memberThreadId={
+              message.member !== null ? threadIdByMember.get(message.member) : undefined
+            }
+            pending={resolveHopLimitPending(props.room.messages, index)}
+            canContinue={index === count - 1 && props.room.status === "idle"}
+            continuing={props.continuing}
+            onContinue={props.onContinue}
           />
         ))}
         {props.room.active !== null && activeMember !== undefined ? (
@@ -300,6 +450,7 @@ function Timeline(props: {
             environmentId={props.environmentId}
             member={activeMember}
             messageId={props.room.active.messageId}
+            startedAtIso={props.room.messages.at(-1)?.at ?? props.room.updatedAt}
             cwd={props.cwd}
             onActivity={scrollToEndIfStuck}
           />
@@ -325,12 +476,24 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
 
   const match = mentionBefore(text, caret);
   const typed = match?.[2] ?? "";
-  const options =
+  const memberOptions =
     match === null
       ? []
-      : props.room.members.filter((member) =>
-          member.name.toLowerCase().startsWith(typed.toLowerCase()),
-        );
+      : props.room.members
+          .filter((member) => member.name.toLowerCase().startsWith(typed.toLowerCase()))
+          .map((member) => ({
+            key: member.name,
+            label: member.name,
+            description: member.strength,
+          }));
+  const options =
+    match !== null && "all".startsWith(typed.toLowerCase())
+      ? [
+          ...memberOptions,
+          { key: "all", label: "all", description: uiText("Ask every member in order") },
+        ]
+      : memberOptions;
+  const routing = resolveDraftRecipients(text, props.room.members, props.room.lastSpeaker);
 
   const writeValue = (value: string, position: number) => {
     const input = inputRef.current;
@@ -343,17 +506,17 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
     setPick(0);
   };
 
-  const choose = (member: CollabRoomMember) => {
+  const choose = (label: string) => {
     const value = inputRef.current?.value ?? text;
     const start = caret - typed.length - 1;
-    const next = `${value.slice(0, start)}@${member.name} ${value.slice(caret)}`;
-    writeValue(next, start + member.name.length + 2);
+    const next = `${value.slice(0, start)}@${label} ${value.slice(caret)}`;
+    writeValue(next, start + label.length + 2);
   };
 
-  const mention = (member: CollabRoomMember) => {
+  const mention = (label: string) => {
     const value = inputRef.current?.value ?? "";
     const gap = value === "" || /\s$/.test(value) ? "" : " ";
-    const next = `${value}${gap}@${member.name} `;
+    const next = `${value}${gap}@${label} `;
     writeValue(next, next.length);
   };
 
@@ -385,7 +548,7 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        choose(options[Math.min(pick, options.length - 1)]!);
+        choose(options[Math.min(pick, options.length - 1)]!.label);
         return;
       }
     }
@@ -394,6 +557,17 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
       void send();
     }
   };
+
+  const routingText =
+    routing.recipients.length === 0
+      ? null
+      : routing.isDefault
+        ? uiText("Default to {targets}", { targets: `@${routing.recipients[0]}` })
+        : routing.recipients.length === 1
+          ? uiText("Hand to {targets}", { targets: `@${routing.recipients[0]}` })
+          : uiText("Hand in order: {targets}", {
+              targets: routing.recipients.map((name) => `@${name}`).join(" → "),
+            });
 
   return (
     <div className="border-t px-5 py-3" data-collab-room-composer="">
@@ -404,9 +578,9 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
             className="bg-popover absolute bottom-full left-0 z-10 mb-1 min-w-48 overflow-hidden rounded-lg border shadow-md"
             data-collab-room-mention-menu=""
           >
-            {options.map((member, index) => (
+            {options.map((option, index) => (
               <button
-                key={member.name}
+                key={option.key}
                 type="button"
                 role="option"
                 aria-selected={index === pick}
@@ -414,11 +588,11 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
                   index === pick ? "bg-accent" : ""
                 }`}
                 onPointerDown={(event) => event.preventDefault()}
-                onClick={() => choose(member)}
+                onClick={() => choose(option.label)}
               >
-                <span className="font-medium">{member.name}</span>
-                {member.strength === "" ? null : (
-                  <span className="text-muted-foreground text-xs">{member.strength}</span>
+                <span className="font-medium">@{option.label}</span>
+                {option.description === "" ? null : (
+                  <span className="text-muted-foreground text-xs">{option.description}</span>
                 )}
               </button>
             ))}
@@ -431,11 +605,27 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
               variant="outline"
               size="xs"
               data-collab-room-mention={member.name}
-              onClick={() => mention(member)}
+              onClick={() => mention(member.name)}
             >
               @{member.name}
             </Button>
           ))}
+          <Button
+            variant="outline"
+            size="xs"
+            data-collab-room-mention="all"
+            onClick={() => mention("all")}
+          >
+            @all
+          </Button>
+          {routingText !== null ? (
+            <span
+              className="text-muted-foreground ml-auto truncate text-xs"
+              data-collab-room-routing-preview=""
+            >
+              {routingText}
+            </span>
+          ) : null}
         </div>
         <div className="flex items-end gap-2">
           <Textarea
@@ -475,13 +665,25 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const uiText = useUiText();
   const { room } = props;
   const navigateToMainApp = useNavigateToMainApp();
+  const post = useAtomCommand(collabRooms.post, { reportFailure: false });
   const stop = useAtomCommand(collabRooms.stop, { reportFailure: false });
   const remove = useAtomCommand(collabRooms.remove, { reportFailure: false });
   const [confirming, setConfirming] = useState(false);
+  const [continuing, setContinuing] = useState(false);
   const cwd = useProjects().find(
     (project) => project.environmentId === props.environmentId && project.id === room.projectId,
   )?.workspaceRoot;
   const running = room.status === "running";
+  const hopWarn = room.hops >= room.maxHops || (running && room.hops >= room.maxHops - 1);
+  const handleContinue = (targets: ReadonlyArray<string>) => {
+    if (continuing || targets.length === 0) return;
+    setContinuing(true);
+    const mentions = targets.map((name) => `@${name}`).join(" ");
+    void post({
+      environmentId: props.environmentId,
+      input: { roomId: room.id, text: `${mentions} ${uiText("Please continue.")}` },
+    }).finally(() => setContinuing(false));
+  };
   return (
     <>
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b ps-5 pe-3">
@@ -495,6 +697,16 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           {running
             ? uiText("{name} is working", { name: room.active?.member ?? "" })
             : uiText("Your move")}
+        </span>
+        <span
+          className={`shrink-0 rounded-md px-2 py-0.5 text-xs tabular-nums ${
+            hopWarn
+              ? "bg-warning-surface text-warning-foreground font-medium"
+              : "bg-muted text-muted-foreground"
+          }`}
+          data-collab-room-hops=""
+        >
+          {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
         </span>
         <div className="ml-auto flex items-center gap-1">
           {running ? (
@@ -530,7 +742,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           </Button>
         </div>
       </header>
-      <div className="flex shrink-0 flex-wrap gap-2 border-b px-5 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-5 py-2">
         {room.members.map((member) => (
           <MemberChip
             key={member.name}
@@ -539,8 +751,21 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
             member={member}
           />
         ))}
+        {room.queue.length > 0 ? (
+          <span className="text-muted-foreground ml-auto text-xs" data-collab-room-queue="">
+            {uiText("Up next: {names}", {
+              names: room.queue.map((name) => `@${name}`).join(" → "),
+            })}
+          </span>
+        ) : null}
       </div>
-      <Timeline room={room} environmentId={props.environmentId} cwd={cwd} />
+      <Timeline
+        room={room}
+        environmentId={props.environmentId}
+        cwd={cwd}
+        continuing={continuing}
+        onContinue={handleContinue}
+      />
       <RoomComposer room={room} environmentId={props.environmentId} />
     </>
   );

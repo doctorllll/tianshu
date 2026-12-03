@@ -1,4 +1,11 @@
-import type { OrchestrationV2ThreadProjection, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type {
+  CollabRoomMember,
+  CollabRoomMessage,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
+
+import { chineseDuration } from "~/i18n/conversationLabel";
 
 export interface ActiveMemberProgress {
   readonly streamingText: string | null;
@@ -112,4 +119,110 @@ export function extractActiveMemberProgress(
     activeToolTitle,
     completedToolCount,
   };
+}
+
+const EMAIL_CHAR = /[A-Za-z0-9._%+-]/;
+
+export interface DraftRoutingPreview {
+  readonly recipients: ReadonlyArray<string>;
+  readonly isAll: boolean;
+  readonly isDefault: boolean;
+}
+
+/**
+ * Mirrors `roomMachine.mentionsIn` + default fallback so the composer previews who will receive
+ * the user's draft (including `@all`).
+ */
+export function resolveDraftRecipients(
+  text: string,
+  members: ReadonlyArray<Pick<CollabRoomMember, "name">>,
+  lastSpeaker: string | null,
+): DraftRoutingPreview {
+  const names = members.map((member) => member.name).toSorted((a, b) => b.length - a.length);
+  const lower = text.toLowerCase();
+  const found: string[] = [];
+  let isAll = false;
+  for (let index = 0; index < lower.length; index += 1) {
+    if (lower[index] !== "@") continue;
+    const before = index === 0 ? "" : text.charAt(index - 1);
+    if (before !== "" && EMAIL_CHAR.test(before)) continue;
+    const rest = lower.slice(index + 1);
+    const hit = names.find((name) => rest.startsWith(name.toLowerCase()));
+    if (hit !== undefined) {
+      if (!found.includes(hit)) found.push(hit);
+      continue;
+    }
+    if (/^all(?![a-z0-9_])/i.test(rest)) {
+      isAll = true;
+      for (const member of members) {
+        if (!found.includes(member.name)) found.push(member.name);
+      }
+      index += 3;
+    }
+  }
+  if (found.length > 0) {
+    return { recipients: found, isAll, isDefault: false };
+  }
+  const fallback = lastSpeaker ?? members[0]?.name;
+  return {
+    recipients: fallback === undefined ? [] : [fallback],
+    isAll: false,
+    isDefault: true,
+  };
+}
+
+/**
+ * Resolves who was next in line when a `hop_limit` note paused the chain, supporting both new
+ * notes (`note.pending`) and historical notes by inspecting the preceding message's `to` list.
+ */
+export function resolveHopLimitPending(
+  messages: ReadonlyArray<Pick<CollabRoomMessage, "author" | "note" | "to">>,
+  noteIndex: number,
+): ReadonlyArray<string> {
+  const note = messages[noteIndex]?.note;
+  if (note?.code !== "hop_limit") return [];
+  if (note.pending !== undefined && note.pending.length > 0) {
+    return note.pending;
+  }
+  for (let index = noteIndex - 1; index >= 0; index -= 1) {
+    const candidate = messages[index]!;
+    if (candidate.author !== "note") {
+      return candidate.to;
+    }
+  }
+  return [];
+}
+
+const MAX_TURN_DURATION_MS = 6 * 60 * 60 * 1000;
+
+/** Computes the elapsed duration for a member's reply relative to the preceding timeline entry. */
+export function computeTurnDurationMs(
+  messages: ReadonlyArray<Pick<CollabRoomMessage, "author" | "at">>,
+  index: number,
+): number | null {
+  if (index <= 0 || messages[index]?.author !== "member") return null;
+  const end = Date.parse(messages[index]!.at);
+  const start = Date.parse(messages[index - 1]!.at);
+  if (!Number.isFinite(end) || !Number.isFinite(start)) return null;
+  const delta = end - start;
+  return delta >= 1_000 && delta <= MAX_TURN_DURATION_MS ? delta : null;
+}
+
+export function formatTurnDuration(durationMs: number, isZh: boolean): string {
+  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000));
+  let formatted: string;
+  if (totalSeconds < 60) {
+    formatted = `${totalSeconds}s`;
+  } else {
+    const totalMinutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    if (totalMinutes < 60) {
+      formatted = `${totalMinutes}m ${seconds}s`;
+    } else {
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      formatted = `${hours}h ${String(minutes).padStart(2, "0")}m`;
+    }
+  }
+  return isZh ? chineseDuration(formatted) : formatted;
 }

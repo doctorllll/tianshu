@@ -10,9 +10,15 @@ export interface ArtifactRecord {
   createdAt: string;
   payload: Record<string, unknown>;
 }
-interface ReferenceCandidate extends ArtifactCandidate {
+export interface ReferenceCandidate extends ArtifactCandidate {
   reference: string;
   cwd: string;
+}
+export interface ThreadArtifactHints {
+  readonly threadId: string;
+  readonly cwd: string;
+  readonly rawCandidates: ReadonlyArray<ReferenceCandidate>;
+  readonly commandDirs: ReadonlyArray<string>;
 }
 export interface ArtifactCandidate {
   threadId: string;
@@ -244,13 +250,56 @@ export function artifactParentRoots(directory: string, homeDir: string): string[
   }
   return roots;
 }
-/** Two passes keep inferred roots thread-local and independent of message traversal order. */
-export async function resolveArtifactCandidates(
+const DEFAULT_PROBE_CONCURRENCY = 16;
+
+async function runBounded<T>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const count = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        await worker(items[index]!);
+      }
+    }),
+  );
+}
+
+/** Pre-extracts per-thread artifact path candidates and `cd` directories so unchanged threads skip JSON/regex scanning. */
+export function extractThreadArtifactHints(
+  threadId: string,
+  cwd: string,
   records: readonly ArtifactRecord[],
   attachmentsDir: string,
-  options: { homeDir: string; isFile: (path: string) => Promise<boolean> },
+  homeDir: string,
+): ThreadArtifactHints {
+  const rawCandidates = collectArtifactCandidates(records, attachmentsDir);
+  const commandDirs: string[] = [];
+  const seenDirs = new Set<string>();
+  for (const row of records) {
+    if (row.payload.type !== "command_execution" && row.payload.type !== "dynamic_tool") continue;
+    for (const directory of commandDirectories(row.payload.input, row.cwd, homeDir)) {
+      if (!seenDirs.has(directory)) {
+        seenDirs.add(directory);
+        commandDirs.push(directory);
+      }
+    }
+  }
+  return { threadId, cwd, rawCandidates, commandDirs };
+}
+
+/** Two passes keep inferred roots thread-local and independent of message traversal order, while batching FS probes concurrently. */
+export async function resolveExtractedArtifactCandidates(
+  hints: readonly ThreadArtifactHints[],
+  options: { homeDir: string; isFile: (path: string) => Promise<boolean>; concurrency?: number },
 ): Promise<ArtifactCandidate[]> {
-  const raw = collectArtifactCandidates(records, attachmentsDir);
+  const concurrency = options.concurrency ?? DEFAULT_PROBE_CONCURRENCY;
   const roots = new Map<string, Set<string>>();
   const rootsFor = (threadId: string) => {
     let set = roots.get(threadId);
@@ -267,14 +316,17 @@ export async function resolveArtifactCandidates(
       set.add(root);
     }
   };
+  const raw: ReferenceCandidate[] = [];
   // Reserve cwd first, then command roots, then validated absolute artifact roots.
-  for (const row of records)
-    if (NodePath.isAbsolute(row.cwd) && rootsFor(row.threadId).size < 50)
-      rootsFor(row.threadId).add(NodePath.resolve(row.cwd));
-  for (const row of records)
-    if (row.payload.type === "command_execution" || row.payload.type === "dynamic_tool")
-      for (const directory of commandDirectories(row.payload.input, row.cwd, options.homeDir))
-        addRoots(row.threadId, directory);
+  for (const hint of hints) {
+    if (NodePath.isAbsolute(hint.cwd) && rootsFor(hint.threadId).size < 50) {
+      rootsFor(hint.threadId).add(NodePath.resolve(hint.cwd));
+    }
+    for (const directory of hint.commandDirs) {
+      addRoots(hint.threadId, directory);
+    }
+    for (const candidate of hint.rawCandidates) raw.push(candidate);
+  }
   const checked = new Map<string, Promise<boolean>>();
   const exists = (path: string) => {
     let check = checked.get(path);
@@ -293,38 +345,90 @@ export async function resolveArtifactCandidates(
     }
     return decoded.startsWith("~/") ? options.homeDir + decoded.slice(1) : decoded;
   };
+
+  // Pass 1: probe unique absolute paths concurrently, then apply parent roots in original order.
+  const absoluteChecks: Array<{
+    readonly threadId: string;
+    readonly path: string;
+  }> = [];
+  const pass1ProbeSet = new Set<string>();
   for (const candidate of raw) {
     const reference = expanded(candidate.reference);
     const path =
       candidate.source === "attachment"
         ? candidate.path
         : resolveArtifactReference(reference, candidate.cwd);
-    if (NodePath.isAbsolute(reference) && path && (await exists(path)))
-      addRoots(candidate.threadId, NodePath.dirname(path));
+    if (NodePath.isAbsolute(reference) && path) {
+      absoluteChecks.push({ threadId: candidate.threadId, path });
+      if (!checked.has(path)) pass1ProbeSet.add(path);
+    }
   }
-  const resolved: ArtifactCandidate[] = [];
-  for (const { reference: value, cwd, ...candidate } of raw) {
+  await runBounded([...pass1ProbeSet], concurrency, async (path) => {
+    await exists(path);
+  });
+  for (const item of absoluteChecks) {
+    if (await exists(item.path)) addRoots(item.threadId, NodePath.dirname(item.path));
+  }
+
+  // Pass 2: pre-warm all candidate base probes concurrently.
+  const pass2ProbeSet = new Set<string>();
+  const planned = raw.map(({ reference: value, cwd, ...candidate }) => {
     const reference = expanded(value);
-    const bases = NodePath.isAbsolute(reference)
-      ? [cwd]
-      : [...rootsFor(candidate.threadId)].slice(0, 50);
-    const matches = new Set<string>();
+    const isDirect = NodePath.isAbsolute(reference);
+    const bases = isDirect ? [cwd] : [...rootsFor(candidate.threadId)].slice(0, 50);
+    const pathsToCheck: Array<{ readonly base: string; readonly path: string }> = [];
     for (const base of bases) {
-      // Structured attachments retain their existing extension policy.
       const path =
-        candidate.source === "attachment" && NodePath.isAbsolute(reference)
+        candidate.source === "attachment" && isDirect
           ? candidate.path
           : resolveArtifactReference(reference, base);
-      if (path && (await exists(path))) {
+      if (path) {
+        pathsToCheck.push({ base, path });
+        if (!checked.has(path)) pass2ProbeSet.add(path);
+      }
+    }
+    return { candidate, cwd, isDirect, pathsToCheck };
+  });
+  await runBounded([...pass2ProbeSet], concurrency, async (path) => {
+    await exists(path);
+  });
+
+  // Pass 3: deterministic match resolution from already-settled probe cache.
+  const resolved: ArtifactCandidate[] = [];
+  for (const item of planned) {
+    const matches = new Set<string>();
+    for (const { base, path } of item.pathsToCheck) {
+      if (await exists(path)) {
         matches.add(path);
         // An explicit absolute path or a path relative to the actual workspace
         // is authoritative. Inferred roots must not pick between namesakes.
-        if (NodePath.isAbsolute(reference) || base === cwd) break;
+        if (item.isDirect || base === item.cwd) break;
       }
     }
-    if (matches.size === 1) resolved.push({ ...candidate, path: [...matches][0]! });
+    if (matches.size === 1) resolved.push({ ...item.candidate, path: [...matches][0]! });
   }
   return resolved;
+}
+
+/** Two passes keep inferred roots thread-local and independent of message traversal order. */
+export async function resolveArtifactCandidates(
+  records: readonly ArtifactRecord[],
+  attachmentsDir: string,
+  options: { homeDir: string; isFile: (path: string) => Promise<boolean>; concurrency?: number },
+): Promise<ArtifactCandidate[]> {
+  const byThread = new Map<string, { cwd: string; records: ArtifactRecord[] }>();
+  for (const row of records) {
+    let group = byThread.get(row.threadId);
+    if (!group) {
+      group = { cwd: row.cwd, records: [] };
+      byThread.set(row.threadId, group);
+    }
+    group.records.push(row);
+  }
+  const hints = [...byThread.entries()].map(([threadId, group]) =>
+    extractThreadArtifactHints(threadId, group.cwd, group.records, attachmentsDir, options.homeDir),
+  );
+  return resolveExtractedArtifactCandidates(hints, options);
 }
 
 /** Dedupe after canonicalisation/existence checks; keep the first timestamp and strongest provenance. */

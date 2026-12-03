@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { extractActiveMemberProgress, type ActiveMemberProgressSource } from "./collabRoomLive";
+import {
+  computeTurnDurationMs,
+  extractActiveMemberProgress,
+  formatTurnDuration,
+  resolveDraftRecipients,
+  resolveHopLimitPending,
+  type ActiveMemberProgressSource,
+} from "./collabRoomLive";
 
 function makeProjection(
   overrides: Partial<ActiveMemberProgressSource> = {},
@@ -91,5 +98,85 @@ describe("extractActiveMemberProgress", () => {
       activeToolTitle: "vp test run foo",
       completedToolCount: 1,
     });
+  });
+});
+
+describe("collabRoomLive routing and timeline helpers", () => {
+  const members = [{ name: "ZCode" }, { name: "Antigravity" }, { name: "fastctx" }];
+
+  it("previews explicit @names, @all expansion, and default fallback", () => {
+    expect(resolveDraftRecipients("请看下现状", members, "Antigravity")).toEqual({
+      recipients: ["Antigravity"],
+      isAll: false,
+      isDefault: true,
+    });
+    expect(resolveDraftRecipients("@all 先各自审一遍", members, null)).toEqual({
+      recipients: ["ZCode", "Antigravity", "fastctx"],
+      isAll: true,
+      isDefault: false,
+    });
+    expect(resolveDraftRecipients("@fastctx 然后 @all", members, null)).toEqual({
+      recipients: ["fastctx", "ZCode", "Antigravity"],
+      isAll: true,
+      isDefault: false,
+    });
+  });
+
+  it("resolves pending members from hop_limit note or preceding message", () => {
+    expect(
+      resolveHopLimitPending(
+        [
+          {
+            author: "member",
+            note: null,
+            to: ["fastctx"],
+          },
+          {
+            author: "note",
+            note: { code: "hop_limit", member: null, detail: "8" },
+            to: [],
+          },
+        ],
+        1,
+      ),
+    ).toEqual(["fastctx"]);
+
+    expect(
+      resolveHopLimitPending(
+        [
+          {
+            author: "member",
+            note: null,
+            to: ["fastctx"],
+          },
+          {
+            author: "note",
+            note: {
+              code: "hop_limit",
+              member: null,
+              detail: "8",
+              pending: ["fastctx", "ZCode"],
+            },
+            to: [],
+          },
+        ],
+        1,
+      ),
+    ).toEqual(["fastctx", "ZCode"]);
+  });
+
+  it("computes and formats turn durations", () => {
+    const msgs = [
+      { author: "user" as const, at: "2026-12-03T09:20:44.000Z" },
+      { author: "member" as const, at: "2026-12-03T09:29:55.000Z" },
+      { author: "member" as const, at: "2026-12-03T09:30:13.000Z" },
+    ];
+    expect(computeTurnDurationMs(msgs, 0)).toBeNull();
+    expect(computeTurnDurationMs(msgs, 1)).toBe(551_000);
+    expect(computeTurnDurationMs(msgs, 2)).toBe(18_000);
+
+    expect(formatTurnDuration(18_000, true)).toBe("18 秒");
+    expect(formatTurnDuration(551_000, true)).toBe("9 分 11 秒");
+    expect(formatTurnDuration(3_720_000, false)).toBe("1h 02m");
   });
 });

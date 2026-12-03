@@ -68,6 +68,15 @@ describe("mentionsIn", () => {
     const names = [member("规划"), member("写作")];
     expect(mentionsIn("@规划先出个提纲，@写作再动笔", names)).toEqual(["规划", "写作"]);
   });
+
+  it("expands @all across every member once, ignoring email addresses and prefix lookalikes", () => {
+    expect(mentionsIn("@Writer first, then @all", members)).toEqual([
+      "Writer",
+      "Planner",
+      "Checker",
+    ]);
+    expect(mentionsIn("mail user@all.com or ask @allen", members)).toEqual([]);
+  });
 });
 
 describe("handoffsIn", () => {
@@ -196,7 +205,7 @@ describe("step: a member's turn ends", () => {
     expect(result.room.queue).toEqual([]);
     expect(result.room.messages.at(-1)).toMatchObject({
       author: "note",
-      note: { code: "hop_limit", detail: "2" },
+      note: { code: "hop_limit", detail: "2", pending: ["Planner"] },
     });
     expect(result.actions).toEqual([]);
   });

@@ -54,6 +54,8 @@ export const CollabRoomNote = Schema.Struct({
   code: CollabRoomNoteCode,
   member: Schema.NullOr(TrimmedNonEmptyString),
   detail: Schema.NullOr(Schema.String),
+  /** Members who were waiting for the floor when a chain paused (e.g. hop_limit). */
+  pending: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type CollabRoomNote = typeof CollabRoomNote.Type;
 
