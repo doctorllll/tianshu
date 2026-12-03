@@ -1,3 +1,4 @@
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -18,7 +19,7 @@ import * as T3ProjectFileLoader from "./T3ProjectFileLoader.ts";
 const FAVICON_CACHE_CAPACITY = 512;
 const ICON_SOURCE_SCAN_BYTES = 128 * 1024;
 const FAVICON_POSITIVE_CACHE_TTL = Duration.minutes(10);
-const FAVICON_NEGATIVE_CACHE_TTL = Duration.minutes(1);
+const FAVICON_NEGATIVE_CACHE_TTL = Duration.minutes(5);
 
 function faviconCacheKey(cwd: string, faviconPath?: string): string {
   return `${faviconPath ?? ""}\0${cwd}`;
@@ -156,7 +157,7 @@ export const make = Effect.gen(function* () {
     return [path.join("public", clean), clean];
   };
 
-  const findExistingFile = Effect.fn("ProjectFaviconResolver.findExistingFile")(function* (
+  const findExistingFile = Effect.fnUntraced(function* (
     projectCwd: string,
     relativeCandidates: ReadonlyArray<string>,
     candidateScope: "workspace" | "filesystem",
@@ -200,7 +201,7 @@ export const make = Effect.gen(function* () {
     return null;
   });
 
-  const findIconFromSource = Effect.fn("ProjectFaviconResolver.findIconFromSource")(function* (
+  const findIconFromSource = Effect.fnUntraced(function* (
     projectCwd: string,
     sourceFile: string,
   ): Effect.fn.Return<string | null, ProjectFaviconResolutionError> {
@@ -264,7 +265,7 @@ export const make = Effect.gen(function* () {
 
   // Probe concurrently but join in list order so lower-ranked probes cannot delay a hit.
   // A failure surfaces only if no earlier probe found a file; scope exit interrupts remaining probes.
-  const firstInOrder = Effect.fn("ProjectFaviconResolver.firstInOrder")(function* <A>(
+  const firstInOrder = Effect.fnUntraced(function* <A>(
     items: ReadonlyArray<A>,
     probe: (item: A) => Effect.Effect<string | null, ProjectFaviconResolutionError>,
   ) {
@@ -299,7 +300,20 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    const projectFile = yield* projectFileLoader.load(projectCwd);
+    const topLevelEntries = yield* fileSystem.readDirectory(projectCwd).pipe(
+      Effect.map((entries): ReadonlySet<string> => new Set(entries)),
+      Effect.orElseSucceed((): ReadonlySet<string> | null => null),
+    );
+    const hasTopLevelEntry = (relativePath: string): boolean => {
+      if (topLevelEntries === null) return true;
+      const firstSegment = relativePath.split("/", 1)[0];
+      return firstSegment !== undefined && topLevelEntries.has(firstSegment);
+    };
+
+    const projectFile =
+      topLevelEntries === null || topLevelEntries.has(T3_PROJECT_FILE_NAME)
+        ? yield* projectFileLoader.load(projectCwd)
+        : Option.none();
     if (Option.isSome(projectFile) && projectFile.value.iconPath !== undefined) {
       const existing = yield* findExistingFile(
         projectCwd,
@@ -311,21 +325,31 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    const wellKnown = yield* firstInOrder(FAVICON_CANDIDATES, (candidate) =>
-      findExistingFile(projectCwd, [candidate], "workspace"),
-    );
-    if (wellKnown) {
-      return wellKnown;
+    const candidates = FAVICON_CANDIDATES.filter(hasTopLevelEntry);
+    if (candidates.length > 0) {
+      const wellKnown = yield* firstInOrder(candidates, (candidate) =>
+        findExistingFile(projectCwd, [candidate], "workspace"),
+      );
+      if (wellKnown) {
+        return wellKnown;
+      }
     }
 
-    const sourceDeclared = yield* firstInOrder(ICON_SOURCE_FILES, (sourceFile) =>
-      findIconFromSource(projectCwd, sourceFile),
-    );
-    if (sourceDeclared) {
-      return sourceDeclared;
+    const sourceFiles = ICON_SOURCE_FILES.filter(hasTopLevelEntry);
+    if (sourceFiles.length > 0) {
+      const sourceDeclared = yield* firstInOrder(sourceFiles, (sourceFile) =>
+        findIconFromSource(projectCwd, sourceFile),
+      );
+      if (sourceDeclared) {
+        return sourceDeclared;
+      }
     }
 
-    return yield* findExistingFile(projectCwd, FALLBACK_FAVICON_CANDIDATES, "workspace");
+    const fallbackCandidates = FALLBACK_FAVICON_CANDIDATES.filter(hasTopLevelEntry);
+    if (fallbackCandidates.length === 0) {
+      return null;
+    }
+    return yield* findExistingFile(projectCwd, fallbackCandidates, "workspace");
   });
 
   const faviconCache = yield* Cache.makeWith<string, string | null, ProjectFaviconResolutionError>(

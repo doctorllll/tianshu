@@ -12585,5 +12585,15 @@
   "3346e7dd07e54ccf": "Add",
   "6a6156940573ca3e": "New member joins the room with an isolated session.",
   "2057df48523fc574": "Turns per chain",
-  "2162a8f8ebe9d3ca": "Could not update the room."
+  "2162a8f8ebe9d3ca": "Could not update the room.",
+  "158d15f4ae3bd0f5": "Members",
+  "f88c4a286ae5fe34": "Copy transcript",
+  "5ec9b2c1093cf049": "Transcript copied",
+  "97114954af5797c5": "Playbooks",
+  "ab5abbe23c62701b": "Blind review (parallel)",
+  "e600ed762e5d9f23": "Sequential handoff",
+  "9b261ebf4c9aba2f": "Synthesize & conclude",
+  "c579dc05ff61bc51": "Please review this independently from your perspective, list concrete issues and suggestions, and wait for synthesis.",
+  "bbda0f35522c75a1": "{first} please verify the facts and outline the plan, then hand off to {second} to execute and check.",
+  "75fdbb71ea7b1970": "Synthesize the views above into key points, disagreements, and clear next steps."
 }

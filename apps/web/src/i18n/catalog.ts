@@ -9971,4 +9971,17 @@ export const zhCN: Readonly<Record<string, string>> = {
   "New member joins the room with an isolated session.": "新成员将带着独立会话加入当前协作室。",
   "Turns per chain": "单轮连环上限",
   "Could not update the room.": "无法更新协作室设置。",
+  Members: "成员",
+  "Copy transcript": "复制完整记录",
+  "Transcript copied": "已复制完整记录",
+  Playbooks: "协作剧本",
+  "Blind review (parallel)": "多模型并行盲审",
+  "Sequential handoff": "按序接力流水线",
+  "Synthesize & conclude": "汇总收敛定稿",
+  "Please review this independently from your perspective, list concrete issues and suggestions, and wait for synthesis.":
+    "请各自独立审阅并直接指出问题与建议，无需互等，完成后等待汇总。",
+  "{first} please verify the facts and outline the plan, then hand off to {second} to execute and check.":
+    "{first} 先核对事实并给出方案，完成后交给 {second} 落地与核验。",
+  "Synthesize the views above into key points, disagreements, and clear next steps.":
+    "请综合以上各方观点，梳理共识、分歧与结论，并给出清晰的下一步动作。",
 };

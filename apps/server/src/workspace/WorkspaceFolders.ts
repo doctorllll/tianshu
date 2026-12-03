@@ -79,6 +79,21 @@ const DETECTION_CONCURRENCY = 8;
 const FOLDER_NAME_MAX = 128;
 const boundedName = (name: string) => name.slice(0, FOLDER_NAME_MAX).trim();
 const CODE_WORKSPACE_EXTENSION = ".code-workspace";
+const IGNORED_SCAN_DIRECTORIES = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "target",
+  "release",
+  "coverage",
+  "__pycache__",
+  "venv",
+  ".venv",
+  ".next",
+  ".turbo",
+  ".cache",
+]);
 
 const decodeCodeWorkspace = Schema.decodeUnknownEffect(
   fromLenientJson(
@@ -125,25 +140,36 @@ const folderProbes = Effect.gen(function* () {
     return { ...folder, state: (yield* exists(folder.path)) ? "plain" : "missing" };
   });
 
-  // A linked worktree and a submodule keep `.git` as a file; both follow another repository.
-  const ownsHistory = (folder: string) =>
-    fileSystem.stat(path.join(folder, ".git")).pipe(
+  const isDirectory = (target: string) =>
+    fileSystem.stat(target).pipe(
       Effect.map((info) => info.type === "Directory"),
       Effect.orElseSucceed(() => false),
     );
+
+  // A linked worktree and a submodule keep `.git` as a file; both follow another repository.
+  const gitEntryKind = (folder: string) =>
+    fileSystem.stat(path.join(folder, ".git")).pipe(
+      Effect.map((info): "directory" | "file" =>
+        info.type === "Directory" ? "directory" : "file",
+      ),
+      Effect.orElseSucceed((): "none" => "none"),
+    );
+
+  const ownsHistory = (folder: string) =>
+    gitEntryKind(folder).pipe(Effect.map((kind) => kind === "directory"));
 
   const childFolders = (folder: string) =>
     fileSystem.readDirectory(folder).pipe(
       Effect.orElseSucceed((): ReadonlyArray<string> => []),
       Effect.map((names) =>
         names
-          .filter((name) => !name.startsWith(".") && name !== "node_modules")
+          .filter((name) => !name.startsWith(".") && !IGNORED_SCAN_DIRECTORIES.has(name))
           .toSorted()
           .map((name) => path.join(folder, name)),
       ),
     );
 
-  return { exists, realPath, classify, ownsHistory, childFolders };
+  return { exists, realPath, classify, isDirectory, gitEntryKind, ownsHistory, childFolders };
 });
 
 const readCodeWorkspaceFolders = Effect.fn("WorkspaceFolders.readCodeWorkspaceFolders")(function* (
@@ -182,7 +208,8 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { exists, realPath, classify, ownsHistory, childFolders } = yield* folderProbes;
+  const { exists, realPath, classify, isDirectory, gitEntryKind, ownsHistory, childFolders } =
+    yield* folderProbes;
   const root = path.resolve(
     expandHomePath(input.workspaceRoot.trim(), yield* HostProcess.HomeDirectory),
   );
@@ -200,12 +227,14 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   // history are offered. A plain child is looked into once: wrappers keep repositories under
   // folders such as `src` or `packages`.
   const children = yield* Effect.forEach(
-    names.filter((name) => !name.startsWith(".") && name !== "node_modules"),
+    names.filter((name) => !name.startsWith(".") && !IGNORED_SCAN_DIRECTORIES.has(name)),
     (name) => {
       const folderPath = path.join(root, name);
       return Effect.gen(function* () {
-        if (yield* ownsHistory(folderPath)) return [{ path: folderPath, name: boundedName(name) }];
-        if (yield* exists(path.join(folderPath, ".git"))) return [];
+        if (!(yield* isDirectory(folderPath))) return [];
+        const gitKind = yield* gitEntryKind(folderPath);
+        if (gitKind === "directory") return [{ path: folderPath, name: boundedName(name) }];
+        if (gitKind === "file") return [];
         const nested = yield* Effect.filter(yield* childFolders(folderPath), ownsHistory, {
           concurrency: DETECTION_CONCURRENCY,
         });
@@ -299,7 +328,10 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
     // A link to a repository elsewhere is not inside the project, whatever its name says, and a
     // worktree a workspace file lists follows another repository.
     (folder) =>
-      Effect.all([realPath(folder.path), ownsHistory(folder.path)]).pipe(
+      Effect.all([
+        realPath(folder.path),
+        folder.source === "child" ? Effect.succeed(true) : ownsHistory(folder.path),
+      ]).pipe(
         Effect.map(
           ([real, owns]) => owns && real !== realRoot && isWithinRoot(path, real, realRoot),
         ),

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   activeTurnsOf,
+  buildCollabPlaybookDraft,
+  buildRoomTranscriptMarkdown,
   computeTurnDurationMs,
   extractActiveMemberProgress,
   formatTurnDuration,
@@ -195,5 +197,75 @@ describe("collabRoomLive routing and timeline helpers", () => {
         ],
       }),
     ).toHaveLength(2);
+  });
+
+  it("formats room transcript markdown while skipping empty system notes", () => {
+    const md = buildRoomTranscriptMarkdown(
+      {
+        title: "Case Review",
+        members: [{ name: "ZCode" } as never, { name: "fastctx" } as never],
+        messages: [
+          {
+            seq: 1,
+            at: "2026-12-03T10:00:00.000Z",
+            author: "user",
+            member: null,
+            text: "Check gaps",
+            note: null,
+            to: ["ZCode"],
+          },
+          {
+            seq: 2,
+            at: "2026-12-03T10:01:00.000Z",
+            author: "note",
+            member: null,
+            text: "",
+            note: { code: "stopped", member: null, detail: null },
+            to: [],
+          },
+          {
+            seq: 3,
+            at: "2026-12-03T10:02:00.000Z",
+            author: "member",
+            member: "ZCode",
+            text: "Found 2 items.",
+            note: null,
+            to: [],
+          },
+        ],
+      },
+      { userLabel: "Owner", membersLabel: "Members" },
+    );
+    expect(md).toContain("# Case Review");
+    expect(md).toContain("Members: ZCode, fastctx");
+    expect(md).toContain("## Owner (2026-12-03T10:00:00.000Z)");
+    expect(md).toContain("## ZCode (2026-12-03T10:02:00.000Z)\n\nFound 2 items.");
+    expect(md).not.toContain("stopped");
+  });
+
+  it("builds playbook drafts for blind review, sequential pipeline, and synthesis", () => {
+    const members = [{ name: "Planner" }, { name: "Reviewer" }];
+    const templates = {
+      blindReview: "review independently",
+      pipeline: "{first} draft then {second} check",
+      synthesize: "summarize above",
+    };
+
+    expect(buildCollabPlaybookDraft("blind_review", members, null, templates)).toEqual({
+      text: "@all review independently",
+      parallel: true,
+    });
+    expect(buildCollabPlaybookDraft("pipeline", members, null, templates)).toEqual({
+      text: "@Planner draft then @Reviewer check",
+      parallel: false,
+    });
+    expect(buildCollabPlaybookDraft("synthesize", members, "Reviewer", templates)).toEqual({
+      text: "@Reviewer summarize above",
+      parallel: false,
+    });
+    expect(buildCollabPlaybookDraft("synthesize", members, null, templates)).toEqual({
+      text: "@Planner summarize above",
+      parallel: false,
+    });
   });
 });

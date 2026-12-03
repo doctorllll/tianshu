@@ -239,9 +239,7 @@ export const make = Effect.gen(function* () {
   // with the disk when a project is read, at most this often. Server work reads the disk itself.
   const folderSyncDue = new Map<ProjectId, number>();
   const folderSyncSemaphore = yield* Semaphore.make(2);
-  const syncFolders = Effect.fn("ProjectService.syncFolders")(function* (
-    row: ProjectStore.ProjectRow,
-  ) {
+  const syncFolders = Effect.fnUntraced(function* (row: ProjectStore.ProjectRow) {
     const now = yield* Clock.currentTimeMillis;
     if ((folderSyncDue.get(row.projectId) ?? 0) > now) return;
     folderSyncDue.set(row.projectId, now + FOLDER_SYNC_INTERVAL_MS);
@@ -274,7 +272,7 @@ export const make = Effect.gen(function* () {
               : { ...command, trackedFolders },
           );
         });
-      }),
+      }).pipe(Effect.withSpan("ProjectService.syncFolders")),
     );
   });
 

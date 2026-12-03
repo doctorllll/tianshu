@@ -1475,11 +1475,13 @@ export const layerWarmUp = Layer.effectDiscard(
           month: "2-digit",
           day: "2-digit",
         }).format(ms);
-      yield* service.readSummary({
-        sinceDay: UsageDay.make(day(nowMs - (WARM_UP_DAYS - 1) * 24 * 60 * 60 * 1000)),
-        untilDay: UsageDay.make(day(nowMs)),
-        timeZone,
-      });
-    }).pipe(Effect.ignoreCause, Effect.withSpan("UsageService.warmUp"), Effect.forkScoped);
+      yield* service
+        .readSummary({
+          sinceDay: UsageDay.make(day(nowMs - (WARM_UP_DAYS - 1) * 24 * 60 * 60 * 1000)),
+          untilDay: UsageDay.make(day(nowMs)),
+          timeZone,
+        })
+        .pipe(Effect.withSpan("UsageService.warmUp"));
+    }).pipe(Effect.ignoreCause, Effect.forkScoped);
   }),
 );

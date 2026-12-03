@@ -238,3 +238,67 @@ export function formatTurnDuration(durationMs: number, isZh: boolean): string {
   }
   return isZh ? chineseDuration(formatted) : formatted;
 }
+
+export function buildRoomTranscriptMarkdown(
+  room: Pick<CollabRoom, "title" | "members" | "messages">,
+  options?: {
+    readonly userLabel?: string;
+    readonly membersLabel?: string;
+  },
+): string {
+  const userLabel = options?.userLabel ?? "You";
+  const membersLabel = options?.membersLabel ?? "Members";
+  const lines = [
+    `# ${room.title}`,
+    "",
+    `${membersLabel}: ${room.members.map((member) => member.name).join(", ")}`,
+  ];
+  for (const message of room.messages) {
+    if (message.author === "note" || message.text.trim() === "") continue;
+    const speaker = message.author === "user" ? userLabel : (message.member ?? "Member");
+    lines.push("", `## ${speaker} (${message.at})`, "", message.text.trim());
+  }
+  return lines.join("\n");
+}
+
+export type CollabPlaybookId = "blind_review" | "pipeline" | "synthesize";
+
+export function buildCollabPlaybookDraft(
+  id: CollabPlaybookId,
+  members: ReadonlyArray<Pick<CollabRoomMember, "name">>,
+  lastSpeaker: string | null,
+  templates: {
+    readonly blindReview: string;
+    readonly pipeline: string;
+    readonly synthesize: string;
+  },
+): { readonly text: string; readonly parallel: boolean } {
+  switch (id) {
+    case "blind_review":
+      return {
+        text: `@all ${templates.blindReview}`,
+        parallel: true,
+      };
+    case "pipeline": {
+      const first = members[0]?.name;
+      const second = members[1]?.name ?? first;
+      if (first === undefined || second === undefined) {
+        return { text: "", parallel: false };
+      }
+      return {
+        text: templates.pipeline.replace("{first}", `@${first}`).replace("{second}", `@${second}`),
+        parallel: false,
+      };
+    }
+    case "synthesize": {
+      const target = lastSpeaker ?? members[0]?.name;
+      if (target === undefined) {
+        return { text: templates.synthesize, parallel: false };
+      }
+      return {
+        text: `@${target} ${templates.synthesize}`,
+        parallel: false,
+      };
+    }
+  }
+}

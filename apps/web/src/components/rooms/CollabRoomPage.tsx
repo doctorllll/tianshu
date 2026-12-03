@@ -16,12 +16,14 @@ import { useLocale } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
+  ClipboardListIcon,
   CopyIcon,
   PlayIcon,
   SendIcon,
   SquareIcon,
   Trash2Icon,
   UserPlusIcon,
+  WorkflowIcon,
   XIcon,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -42,6 +44,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -62,6 +65,9 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import {
   activeTurnsOf,
+  buildCollabPlaybookDraft,
+  buildRoomTranscriptMarkdown,
+  type CollabPlaybookId,
   computeTurnDurationMs,
   extractActiveMemberProgress,
   formatTurnDuration,
@@ -631,6 +637,23 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
                 targets: routing.recipients.map((name) => `@${name}`).join(" → "),
               });
 
+  const applyPlaybook = (id: CollabPlaybookId) => {
+    const draft = buildCollabPlaybookDraft(id, props.room.members, props.room.lastSpeaker, {
+      blindReview: uiText(
+        "Please review this independently from your perspective, list concrete issues and suggestions, and wait for synthesis.",
+      ),
+      pipeline: uiText(
+        "{first} please verify the facts and outline the plan, then hand off to {second} to execute and check.",
+      ),
+      synthesize: uiText(
+        "Synthesize the views above into key points, disagreements, and clear next steps.",
+      ),
+    });
+    if (draft.text === "") return;
+    setParallel(draft.parallel);
+    writeValue(draft.text, draft.text.length);
+  };
+
   return (
     <div className="border-t px-5 py-3" data-collab-room-composer="">
       <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-2">
@@ -680,6 +703,25 @@ function RoomComposer(props: { room: CollabRoom; environmentId: EnvironmentId })
           >
             @all
           </Button>
+          <Menu>
+            <MenuTrigger
+              render={<Button variant="outline" size="xs" data-collab-room-playbooks="" />}
+            >
+              <WorkflowIcon />
+              {uiText("Playbooks")}
+            </MenuTrigger>
+            <MenuPopup align="start">
+              <MenuItem onClick={() => applyPlaybook("blind_review")}>
+                {uiText("Blind review (parallel)")}
+              </MenuItem>
+              <MenuItem onClick={() => applyPlaybook("pipeline")}>
+                {uiText("Sequential handoff")}
+              </MenuItem>
+              <MenuItem onClick={() => applyPlaybook("synthesize")}>
+                {uiText("Synthesize & conclude")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
           {routing.recipients.length > 1 ? (
             <Button
               variant={effectiveParallel ? "secondary" : "outline"}
@@ -878,6 +920,17 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const [confirming, setConfirming] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
+  const [transcriptCopied, setTranscriptCopied] = useState(false);
+  const copyTranscript = () => {
+    const markdown = buildRoomTranscriptMarkdown(room, {
+      userLabel: uiText("You"),
+      membersLabel: uiText("Members"),
+    });
+    void navigator.clipboard?.writeText(markdown).then(() => {
+      setTranscriptCopied(true);
+      window.setTimeout(() => setTranscriptCopied(false), 1500);
+    });
+  };
   const cwd = useProjects().find(
     (project) => project.environmentId === props.environmentId && project.id === room.projectId,
   )?.workspaceRoot;
@@ -952,6 +1005,25 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           </Select>
         </div>
         <div className="ml-auto flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={room.messages.length === 0}
+                  aria-label={uiText("Copy transcript")}
+                  data-collab-room-copy-transcript=""
+                  onClick={copyTranscript}
+                />
+              }
+            >
+              {transcriptCopied ? <CheckIcon /> : <ClipboardListIcon />}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              {transcriptCopied ? uiText("Transcript copied") : uiText("Copy transcript")}
+            </TooltipPopup>
+          </Tooltip>
           {running ? (
             <Button
               variant="outline"

@@ -458,4 +458,25 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       }).pipe(Effect.provide(layerFor({ workspaceRoot: ctx, trackedFolders })));
     }),
   );
+
+  it.effect(
+    "discover skips heavy build/vendor directories while keeping nested repositories under normal folders",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-discover-prune-" });
+        for (const ignored of ["dist", "build", "release", "node_modules"]) {
+          yield* fs.makeDirectory(path.join(root, ignored, "nested-repo", ".git"), {
+            recursive: true,
+          });
+        }
+        const realSubRepo = path.join(root, "packages", "sub-repo");
+        yield* fs.makeDirectory(path.join(realSubRepo, ".git"), { recursive: true });
+        yield* fs.writeFileString(path.join(root, "README.md"), "root");
+
+        const discovered = yield* WorkspaceFolders.discoverFolders(root);
+        assert.deepEqual(discovered, [{ path: realSubRepo, name: "sub-repo", discovered: true }]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
