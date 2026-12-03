@@ -191,6 +191,25 @@ function isAcpMutationKind(toolKind: string): boolean {
   return toolKind === "edit" || toolKind === "delete" || toolKind === "move";
 }
 
+/**
+ * The plan an agent submits when it asks to leave its plan mode: ZCode (like Claude-style agents)
+ * turns ExitPlanMode into a `switch_mode` permission whose tool call carries the plan as text,
+ * else as `plan` in its raw input.
+ */
+export function acpPlanExitMarkdown(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
+  const text = (request.toolCall.content ?? [])
+    .flatMap((item) =>
+      item.type === "content" && item.content.type === "text" ? [item.content.text] : [],
+    )
+    .join("\n\n")
+    .trim();
+  if (text.length > 0) return text;
+  const plan = unknownRecord(request.toolCall.rawInput)?.plan;
+  return typeof plan === "string" && plan.trim().length > 0 ? plan.trim() : undefined;
+}
+
 export function acpPermissionDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,

@@ -99,6 +99,7 @@ import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
   acpPermissionDisposition,
+  acpPlanExitMarkdown,
   type AcpPermissionDisposition,
   makeAcpClientPolicyGrants,
   unknownRecord,
@@ -7458,8 +7459,30 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   // tool already seen under the same id so policy can tell a
                   // read from a write.
                   const knownKind = context?.tools.get(params.toolCall.toolCallId)?.kind;
+                  const policy = context?.input.runtimePolicy ?? latestRuntimePolicy;
+                  // Leaving plan mode (ZCode's ExitPlanMode is a `switch_mode` permission) starts
+                  // the work, so in plan mode no runtime mode approves it for the user: the plan
+                  // is proposed as the Claude adapter does, the refusal tells the agent to stop and
+                  // wait, and the work starts from Implement plan.
+                  if (
+                    policy.interactionMode === "plan" &&
+                    (params.toolCall.kind ?? knownKind) === "switch_mode"
+                  ) {
+                    const markdown = acpPlanExitMarkdown(params);
+                    if (markdown !== undefined) {
+                      yield* captureProposedPlan({ planMarkdown: markdown });
+                    }
+                    const optionId = selectPermissionOptionId(answerableParams, "decline");
+                    return {
+                      _tag: "Immediate" as const,
+                      response:
+                        optionId === undefined
+                          ? ({ outcome: { outcome: "cancelled" } } as const)
+                          : ({ outcome: { outcome: "selected", optionId } } as const),
+                    };
+                  }
                   const disposition = dispositionFor(
-                    context?.input.runtimePolicy ?? latestRuntimePolicy,
+                    policy,
                     params.toolCall.kind == null && knownKind !== undefined
                       ? { ...params, toolCall: { ...params.toolCall, kind: knownKind } }
                       : params,

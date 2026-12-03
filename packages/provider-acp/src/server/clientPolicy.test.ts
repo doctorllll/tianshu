@@ -11,6 +11,7 @@ import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
   acpPermissionDisposition,
+  acpPlanExitMarkdown,
   makeAcpClientPolicyGrants,
   type AcpRuntimePolicy,
 } from "./clientPolicy.ts";
@@ -354,5 +355,39 @@ describe("makeAcpClientPolicyGrants", () => {
     grants.recordApproval({ toolKind: "execute", scope: "turn", turnKey: "turn-2" });
     assert.isFalse(grants.allowsExecute("turn-1"));
     assert.isTrue(grants.allowsExecute("turn-2"));
+  });
+});
+
+describe("acpPlanExitMarkdown", () => {
+  const exitRequest = (
+    toolCall: Partial<EffectAcpSchema.RequestPermissionRequest["toolCall"]>,
+  ): EffectAcpSchema.RequestPermissionRequest => ({
+    options: [],
+    sessionId: "plan-session",
+    toolCall: { toolCallId: "exit-plan", ...toolCall },
+  });
+
+  it("takes the plan from the tool call's text, as ZCode sends it", () => {
+    assert.strictEqual(
+      acpPlanExitMarkdown(
+        exitRequest({
+          content: [
+            { type: "content", content: { type: "text", text: "# Plan\n- [ ] one\n" } },
+            { type: "terminal", terminalId: "t1" },
+          ],
+          rawInput: { plan: "ignored" },
+        }),
+      ),
+      "# Plan\n- [ ] one",
+    );
+  });
+
+  it("falls back to a plan in the raw input, and finds none in an empty request", () => {
+    assert.strictEqual(
+      acpPlanExitMarkdown(exitRequest({ rawInput: { plan: "  # From input  " } })),
+      "# From input",
+    );
+    assert.strictEqual(acpPlanExitMarkdown(exitRequest({ rawInput: { plan: " " } })), undefined);
+    assert.strictEqual(acpPlanExitMarkdown(exitRequest({})), undefined);
   });
 });

@@ -6819,6 +6819,140 @@ describe("AcpAdapterV2", () => {
 
   it.effect.each([
     {
+      label:
+        "proposes the plan and stays in plan mode when an agent asks to leave it, even in full access",
+      interactionMode: "plan",
+      optionId: "reject",
+      proposedPlans: ["# Plan\n- [ ] Make the change"],
+    },
+    {
+      label: "lets full access approve a mode switch outside plan mode",
+      interactionMode: "default",
+      optionId: "approve",
+      proposedPlans: [],
+    },
+  ] as const)("$label", ({ interactionMode, optionId, proposedPlans }) =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      // ZCode announces ExitPlanMode as a `switch_mode` tool call, then asks without the kind.
+      const makeRuntime = makeMockRuntime({
+        childProcessSpawner,
+        mockAgentPath,
+        environment: { T3_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG: "switch_mode" },
+        wrapRuntime: (runtime) => ({
+          ...runtime,
+          handleRequestPermission: (handler) =>
+            Effect.sync(() => {
+              requestPermission = handler;
+            }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+        }),
+      });
+      const instanceId = ProviderInstanceId.make("acp-test-plan-exit");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          interruptPromptOnCancel: true,
+          makeRuntime,
+        },
+        selfInvocation,
+        clientTerminals: {},
+      });
+      const threadId = ThreadId.make("thread-acp-plan-exit");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode,
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-plan-exit"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const turnFiber = yield* runtime
+        .startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      if (requestPermission === undefined) {
+        return yield* Effect.die("ACP runtime must register a permission handler");
+      }
+      const trackedEvent = Option.getOrThrow(
+        yield* runtime.events.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.nativeItemRef?.nativeId === "tracked-tool-call",
+          ),
+          Stream.runHead,
+        ),
+      );
+      if (
+        trackedEvent.type !== "turn_item.updated" ||
+        trackedEvent.turnItem.providerTurnId === null
+      ) {
+        return yield* Effect.die("Expected the tracked mode-switch tool call");
+      }
+      const providerTurnId = trackedEvent.turnItem.providerTurnId;
+
+      const response = yield* requestPermission(
+        {
+          sessionId: "mock-session-1",
+          toolCall: {
+            toolCallId: "tracked-tool-call",
+            title: "Ready to code?",
+            content: [
+              { type: "content", content: { type: "text", text: "# Plan\n- [ ] Make the change" } },
+            ],
+          },
+          options: [
+            { optionId: "approve", name: "Yes, start", kind: "allow_once" },
+            { optionId: "reject", name: "No, keep planning", kind: "reject_once" },
+          ],
+        },
+        { requestId: "plan-exit-request", method: "session/request_permission" },
+      );
+      assert.deepEqual(response.outcome, { outcome: "selected", optionId });
+
+      yield* runtime.interruptTurn({ providerThread, providerTurnId });
+      const events = Array.from(
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        ),
+      );
+      yield* Fiber.join(turnFiber);
+      assert.deepEqual(
+        events.flatMap((event) =>
+          event.type === "plan.updated" && event.plan.kind === "proposed_plan"
+            ? [event.plan.markdown]
+            : [],
+        ),
+        [...proposedPlans],
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    {
       label: "answers Always allow with the agent's allow-always option",
       options: [
         { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
