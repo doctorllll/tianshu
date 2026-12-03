@@ -79,7 +79,7 @@ export const layer = Layer.unwrap(
 
         return Layer.mergeAll(
           Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
-          BrowserTraceCollector.layer(sink),
+          BrowserTraceCollector.layer(sink, { minDurationMs: config.traceMinDurationMs ?? 0 }),
         );
       }),
     ).pipe(Layer.provide(OtlpExporter.layerFlusher), Layer.provideMerge(layerSerialization));

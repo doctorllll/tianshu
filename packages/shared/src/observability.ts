@@ -183,8 +183,19 @@ export interface TraceSink {
 export interface LocalFileTracerOptions extends TraceSinkOptions {
   readonly delegate?: Tracer.Tracer;
   readonly sink?: TraceSink;
-  /** Minimum span duration (ms) to persist when successful and without events. Defaults to 0 (all spans). */
+  /** Minimum span duration (ms) to persist when successful/interrupted and without events. Defaults to 0 (all spans). */
   readonly minDurationMs?: number;
+}
+
+/** Filters noisy fast non-error trace records when a minimum duration threshold is configured. */
+export function shouldPersistTraceRecord(record: TraceRecord, minDurationMs: number): boolean {
+  if (minDurationMs <= 0) return true;
+  if (record.events.length > 0 || record.durationMs >= minDurationMs) return true;
+  if (record.type === "effect-span") {
+    return record.exit._tag === "Failure";
+  }
+  const code = record.status?.code;
+  return code === "2" || code === "ERROR" || code === "STATUS_CODE_ERROR";
 }
 
 type OtlpSpan = OtlpTracer.ScopeSpan["spans"][number];
@@ -641,7 +652,7 @@ class LocalFileSpan implements Tracer.Span {
       const durationMs = Number(endTime - this.status.startTime) / 1_000_000;
       const shouldPersist =
         this.minDurationMs <= 0 ||
-        !ExitRuntime.isSuccess(exit) ||
+        (!ExitRuntime.isSuccess(exit) && !Cause.hasInterruptsOnly(exit.cause)) ||
         this.events.length > 0 ||
         durationMs >= this.minDurationMs;
       if (shouldPersist) {

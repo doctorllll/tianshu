@@ -54,6 +54,11 @@ export interface CollabRoomRunner {
     readonly title: string;
     readonly member: CollabRoomMemberInput;
   }) => Effect.Effect<ThreadId, RunnerFailure>;
+  /** Verifies an existing thread in the project can join a room as a member's session. */
+  readonly attachThread?: (input: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<ThreadId, RunnerFailure>;
   /** Removes a session made for a room that could not be set up. */
   readonly deleteThread: (threadId: ThreadId) => Effect.Effect<void>;
   /** Puts a turn to the member: a message in its session, queued if it is busy. */
@@ -242,10 +247,58 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
         max: COLLAB_ROOM_MAX_MEMBERS,
       });
       if (problem !== null) return yield* new CollabRoomError({ message: problem });
+      const seenExistingThreads = new Set<ThreadId>();
+      for (const member of input.members) {
+        if (member.existingThreadId === undefined) continue;
+        if (seenExistingThreads.has(member.existingThreadId)) {
+          return yield* new CollabRoomError({
+            message: "Two members cannot share the same session.",
+          });
+        }
+        seenExistingThreads.add(member.existingThreadId);
+        if (yield* hasThread(member.existingThreadId)) {
+          return yield* new CollabRoomError({
+            message: "That session already belongs to a collaboration room.",
+          });
+        }
+      }
       const run = yield* requireRunner;
       const roomId = `room-${NodeCrypto.randomUUID()}`;
       const made: Array<CollabRoomMember> = [];
+      const createdThreadIds: Array<ThreadId> = [];
+      const rollbackCreatedThreads = () =>
+        Effect.forEach(createdThreadIds, (threadId) => run.deleteThread(threadId), {
+          discard: true,
+        });
       for (const [index, member] of input.members.entries()) {
+        if (member.existingThreadId !== undefined) {
+          if (run.attachThread === undefined) {
+            yield* rollbackCreatedThreads();
+            return yield* new CollabRoomError({
+              message: `Could not attach session for ${member.name}: attaching an existing session is unavailable.`,
+            });
+          }
+          const attached = yield* run
+            .attachThread({
+              projectId: input.projectId,
+              threadId: member.existingThreadId,
+            })
+            .pipe(Effect.result);
+          if (attached._tag === "Failure") {
+            yield* rollbackCreatedThreads();
+            return yield* new CollabRoomError({
+              message: `Could not attach session for ${member.name}: ${attached.failure.message}`,
+            });
+          }
+          made.push({
+            name: member.name,
+            strength: member.strength,
+            threadId: attached.success,
+            introduced: false,
+            seen: 0,
+          });
+          continue;
+        }
         const created = yield* run
           .createThread({
             roomId,
@@ -256,13 +309,12 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
           })
           .pipe(Effect.result);
         if (created._tag === "Failure") {
-          yield* Effect.forEach(made, (done) => run.deleteThread(done.threadId), {
-            discard: true,
-          });
+          yield* rollbackCreatedThreads();
           return yield* new CollabRoomError({
             message: `Could not open a session for ${member.name}: ${created.failure.message}`,
           });
         }
+        createdThreadIds.push(created.success);
         made.push({
           name: member.name,
           strength: member.strength,

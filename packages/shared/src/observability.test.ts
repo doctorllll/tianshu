@@ -24,7 +24,9 @@ import {
   errorTag,
   makeLocalFileTracer,
   makeTraceSink,
+  shouldPersistTraceRecord,
   type EffectTraceRecord,
+  type OtlpTraceRecord,
   type TraceRecord,
   OtlpHeadersFromString,
   truncateTraceAttributes,
@@ -240,18 +242,31 @@ describe("observability", () => {
         Effect.withSpan("slow-ok"),
         Effect.provideService(Tracer.Tracer, filteredTracer),
       );
-      // 3. Fast failed span -> persisted.
+      // 3. Fast pure-interrupted span without events -> dropped.
+      yield* Effect.interrupt.pipe(
+        Effect.withSpan("fast-interrupted"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+        Effect.exit,
+      );
+      // 4. Slow pure-interrupted span (>= 50ms) -> persisted.
+      yield* TestClock.adjust("60 millis").pipe(
+        Effect.andThen(Effect.interrupt),
+        Effect.withSpan("slow-interrupted"),
+        Effect.provideService(Tracer.Tracer, filteredTracer),
+        Effect.exit,
+      );
+      // 5. Fast failed span -> persisted.
       yield* Effect.fail("boom").pipe(
         Effect.withSpan("fast-fail"),
         Effect.provideService(Tracer.Tracer, filteredTracer),
         Effect.ignore,
       );
-      // 4. Fast successful span with an event -> persisted.
+      // 6. Fast successful span with an event -> persisted.
       yield* Effect.logInfo("span-log").pipe(
         Effect.withSpan("fast-with-event"),
         Effect.provideService(Tracer.Tracer, filteredTracer),
       );
-      // 5. Default (minDurationMs omitted) -> persists fast spans too.
+      // 7. Default (minDurationMs omitted) -> persists fast spans too.
       const defaultTracer = yield* makeTracer();
       yield* Effect.void.pipe(
         Effect.withSpan("default-fast-ok"),
@@ -259,12 +274,52 @@ describe("observability", () => {
       );
 
       assert.deepStrictEqual(
-        records.map((r) => r.name),
-        ["slow-ok", "fast-fail", "fast-with-event", "default-fast-ok"],
+        records.map((record) => record.name),
+        ["slow-ok", "slow-interrupted", "fast-fail", "fast-with-event", "default-fast-ok"],
       );
       assert.include(delegateRecords, "fast-ok");
+      assert.include(delegateRecords, "fast-interrupted");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it("filters fast non-error OTLP records with shouldPersistTraceRecord", () => {
+    const baseOtlp: OtlpTraceRecord = {
+      type: "otlp-span",
+      name: "browser-span",
+      kind: "internal",
+      traceId: "trace-1",
+      spanId: "span-1",
+      sampled: true,
+      startTimeUnixNano: "0",
+      endTimeUnixNano: "1000000",
+      durationMs: 1,
+      attributes: {},
+      resourceAttributes: {},
+      scope: { attributes: {} },
+      events: [],
+      links: [],
+      status: { code: "0" },
+    };
+
+    assert.isTrue(shouldPersistTraceRecord(baseOtlp, 0));
+    assert.isFalse(shouldPersistTraceRecord(baseOtlp, 50));
+    assert.isFalse(shouldPersistTraceRecord({ ...baseOtlp, status: { code: "1" } }, 50));
+    assert.isTrue(shouldPersistTraceRecord({ ...baseOtlp, durationMs: 50 }, 50));
+    assert.isTrue(
+      shouldPersistTraceRecord(
+        {
+          ...baseOtlp,
+          events: [{ name: "log", timeUnixNano: "1", attributes: {} }],
+        },
+        50,
+      ),
+    );
+    assert.isTrue(shouldPersistTraceRecord({ ...baseOtlp, status: { code: "2" } }, 50));
+    assert.isTrue(shouldPersistTraceRecord({ ...baseOtlp, status: { code: "ERROR" } }, 50));
+    assert.isTrue(
+      shouldPersistTraceRecord({ ...baseOtlp, status: { code: "STATUS_CODE_ERROR" } }, 50),
+    );
+  });
 
   it("normalizes circular arrays, maps, and sets without recursing forever", () => {
     const array: Array<unknown> = ["alpha"];

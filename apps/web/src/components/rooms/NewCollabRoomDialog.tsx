@@ -3,10 +3,10 @@ import {
   COLLAB_ROOM_MAX_MEMBERS,
   COLLAB_ROOM_MIN_MEMBERS,
   type EnvironmentId,
-  type OrchestrationLoopTarget,
+  type ModelSelection,
   type ProjectId,
-  type ProviderInstanceId,
   type ServerProvider,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
@@ -14,8 +14,6 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
-import { defaultEffort, subSessionEffortControl } from "~/components/chat/SubSessionButton";
-import { defaultSubSessionModel, rankSubSessionAgents } from "~/components/chat/subSessionPrompt";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -42,35 +40,34 @@ import { useProjects } from "~/state/entities";
 import { collabRooms } from "~/state/collabRooms";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import {
+  buildPresetDraftMembers,
+  COLLAB_ROOM_PRESETS,
+  defaultTargetForSeat,
+  type DraftMember,
+  targetFromModelSelection,
+} from "./collabRoomPresets";
+
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const HOP_CHOICES = ["4", "8", "12", "20"] as const;
 
-interface DraftMember {
-  readonly key: number;
-  readonly name: string;
-  readonly strength: string;
-  readonly target: OrchestrationLoopTarget | null;
-}
-
-/** What a member uses when the user has not touched its pickers: the first agent's own default. */
-function defaultTarget(providers: ReadonlyArray<ServerProvider>): OrchestrationLoopTarget | null {
-  const agent = rankSubSessionAgents(providers, 0)[0]?.provider;
-  const model = defaultSubSessionModel(agent);
-  if (agent === undefined || model === null) return null;
-  const control = subSessionEffortControl(agent, model);
-  const level = defaultEffort(control);
-  return {
-    providerInstanceId: agent.instanceId as ProviderInstanceId,
-    model,
-    options: control !== undefined && level !== null ? [{ id: control.id, value: level }] : [],
-  };
+interface SeedThreadInput {
+  readonly threadId: ThreadId;
+  readonly modelSelection?: ModelSelection;
+  readonly title?: string;
 }
 
 /** An agent's name as something one can @: no spaces or @, at most 24 characters. */
 const handleOf = (provider: ServerProvider | undefined, fallback: string) =>
   (provider?.displayName ?? fallback).replace(/[\s@]+/g, "").slice(0, 24);
 
-function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) {
+function RoomForm(props: {
+  environmentId: EnvironmentId;
+  onClose: () => void;
+  initialProjectId?: ProjectId | undefined;
+  initialTitle?: string | undefined;
+  seedThread?: SeedThreadInput | undefined;
+}) {
   const uiText = useUiText();
   const navigate = useNavigate();
   const providers = useEnvironmentProviders().get(props.environmentId) ?? NO_PROVIDERS;
@@ -78,13 +75,43 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
     (project) => project.environmentId === props.environmentId && project.archivedAt == null,
   );
   const create = useAtomCommand(collabRooms.create, { reportFailure: false });
-  const [title, setTitle] = useState("");
-  const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? "");
+  const [title, setTitle] = useState(props.initialTitle ?? props.seedThread?.title ?? "");
+  const [projectId, setProjectId] = useState<string>(
+    props.initialProjectId ?? projects[0]?.id ?? "",
+  );
   const [maxHops, setMaxHops] = useState<string>(String(COLLAB_ROOM_DEFAULT_MAX_HOPS));
-  const [members, setMembers] = useState<ReadonlyArray<DraftMember>>([
-    { key: 1, name: "", strength: "", target: null },
-    { key: 2, name: "", strength: "", target: null },
-  ]);
+  const [members, setMembers] = useState<ReadonlyArray<DraftMember>>(() => {
+    if (props.seedThread) {
+      const seedTarget =
+        targetFromModelSelection(props.seedThread.modelSelection) ??
+        defaultTargetForSeat(providers, 0);
+      const seedAgent = providers.find(
+        (item) => item.instanceId === seedTarget?.providerInstanceId,
+      );
+      const exclude = new Set(seedTarget ? [seedTarget.providerInstanceId] : []);
+      return [
+        {
+          key: 1,
+          name: handleOf(seedAgent, "Current"),
+          strength: "",
+          target: seedTarget,
+          existingThreadId: props.seedThread.threadId,
+        },
+        {
+          key: 2,
+          name: "",
+          strength: "",
+          target: defaultTargetForSeat(providers, 1, exclude),
+        },
+      ];
+    }
+    const first = defaultTargetForSeat(providers, 0);
+    const exclude = new Set(first ? [first.providerInstanceId] : []);
+    return [
+      { key: 1, name: "", strength: "", target: first },
+      { key: 2, name: "", strength: "", target: defaultTargetForSeat(providers, 1, exclude) },
+    ];
+  });
   const [nextKey, setNextKey] = useState(3);
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -94,10 +121,16 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
       current.map((member) => (member.key === key ? { ...member, ...patch } : member)),
     );
 
+  const usedInstanceIds = () =>
+    new Set(
+      members.flatMap((member) =>
+        member.target !== null ? [member.target.providerInstanceId] : [],
+      ),
+    );
+
   const submit = async () => {
-    const fallback = defaultTarget(providers);
-    const ready = members.map((member) => {
-      const target = member.target ?? fallback;
+    const ready = members.map((member, index) => {
+      const target = member.target ?? defaultTargetForSeat(providers, index);
       const agent = providers.find((item) => item.instanceId === target?.providerInstanceId);
       return { member, target, name: member.name.trim() || handleOf(agent, member.key.toString()) };
     });
@@ -117,6 +150,9 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
           name,
           strength: member.strength.trim(),
           modelSelection: toModelSelection(target!),
+          ...(member.existingThreadId !== undefined
+            ? { existingThreadId: member.existingThreadId }
+            : {}),
           runtimeMode: target!.runtimeMode ?? "full-access",
         })),
       },
@@ -159,6 +195,7 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
               <Label>{uiText("Project")}</Label>
               <Select
                 value={projectId}
+                disabled={props.seedThread !== undefined}
                 onValueChange={(value) => {
                   if (value !== null) setProjectId(value);
                 }}
@@ -178,66 +215,110 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
               </Select>
             </div>
           </div>
-          {members.map((member, index) => (
-            <div
-              key={member.key}
-              className="flex flex-col gap-2 rounded-lg border p-3"
-              data-collab-room-member={index}
-            >
-              <div className="grid grid-cols-[8rem_1fr_auto] items-end gap-2">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label>{uiText("Name")}</Label>
-                  <Input
-                    value={member.name}
-                    placeholder={handleOf(
-                      providers.find(
-                        (item) =>
-                          item.instanceId ===
-                          (member.target ?? defaultTarget(providers))?.providerInstanceId,
-                      ),
-                      String(index + 1),
-                    )}
-                    aria-label={`${uiText("Name")} ${index + 1}`}
-                    onChange={(event) =>
-                      patchMember(member.key, { name: event.currentTarget.value })
-                    }
-                  />
+          {props.seedThread === undefined ? (
+            <div className="flex flex-wrap items-center gap-1.5" data-collab-room-presets="">
+              <span className="text-muted-foreground text-xs">{uiText("Presets")}</span>
+              {COLLAB_ROOM_PRESETS.map((preset) => (
+                <Button
+                  key={preset.id}
+                  variant="outline"
+                  size="xs"
+                  data-collab-room-preset={preset.id}
+                  onClick={() => {
+                    const built = buildPresetDraftMembers({
+                      preset,
+                      providers,
+                      startKey: nextKey,
+                      translate: (key) => uiText(key),
+                    });
+                    setMembers(built);
+                    setNextKey(nextKey + built.length);
+                    setMaxHops(String(preset.maxHops));
+                  }}
+                >
+                  {uiText(preset.labelKey)}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {members.map((member, index) => {
+            const memberTarget = member.target ?? defaultTargetForSeat(providers, index);
+            const memberAgent = providers.find(
+              (item) => item.instanceId === memberTarget?.providerInstanceId,
+            );
+            return (
+              <div
+                key={member.key}
+                className="flex flex-col gap-2 rounded-lg border p-3"
+                data-collab-room-member={index}
+              >
+                <div className="grid grid-cols-[8rem_1fr_auto] items-end gap-2">
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label>{uiText("Name")}</Label>
+                    <Input
+                      value={member.name}
+                      placeholder={handleOf(memberAgent, String(index + 1))}
+                      aria-label={`${uiText("Name")} ${index + 1}`}
+                      onChange={(event) =>
+                        patchMember(member.key, { name: event.currentTarget.value })
+                      }
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label>{uiText("Good at")}</Label>
+                    <Input
+                      value={member.strength}
+                      placeholder={uiText("e.g. thorough, good at planning")}
+                      aria-label={`${uiText("Good at")} ${index + 1}`}
+                      onChange={(event) =>
+                        patchMember(member.key, { strength: event.currentTarget.value })
+                      }
+                    />
+                  </div>
+                  {members.length > COLLAB_ROOM_MIN_MEMBERS &&
+                  member.existingThreadId === undefined ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`${uiText("Remove member")} ${index + 1}`}
+                      onClick={() =>
+                        setMembers((current) => current.filter((item) => item.key !== member.key))
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  ) : (
+                    <div />
+                  )}
                 </div>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label>{uiText("Good at")}</Label>
-                  <Input
-                    value={member.strength}
-                    placeholder={uiText("e.g. thorough, good at planning")}
-                    aria-label={`${uiText("Good at")} ${index + 1}`}
-                    onChange={(event) =>
-                      patchMember(member.key, { strength: event.currentTarget.value })
-                    }
-                  />
-                </div>
-                {members.length > COLLAB_ROOM_MIN_MEMBERS ? (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`${uiText("Remove member")} ${index + 1}`}
-                    onClick={() =>
-                      setMembers((current) => current.filter((item) => item.key !== member.key))
-                    }
+                {member.existingThreadId !== undefined ? (
+                  <div
+                    className="text-muted-foreground flex items-center gap-2 text-xs"
+                    data-collab-room-existing-session=""
                   >
-                    <XIcon />
-                  </Button>
+                    <span className="bg-muted text-foreground rounded px-1.5 py-0.5 font-medium">
+                      {uiText("Current session")}
+                    </span>
+                    {memberTarget !== null ? (
+                      <span className="truncate">
+                        {memberAgent?.displayName ?? memberTarget.providerInstanceId} ·{" "}
+                        {memberAgent?.models.find((item) => item.slug === memberTarget.model)
+                          ?.name ?? memberTarget.model}
+                      </span>
+                    ) : null}
+                  </div>
                 ) : (
-                  <div />
+                  <AgentModelEffortPicker
+                    label={`${uiText("Member")} ${index + 1}`}
+                    providers={providers}
+                    value={memberTarget}
+                    defaultMode="full-access"
+                    onChange={(target) => patchMember(member.key, { target })}
+                  />
                 )}
               </div>
-              <AgentModelEffortPicker
-                label={`${uiText("Member")} ${index + 1}`}
-                providers={providers}
-                value={member.target ?? defaultTarget(providers)}
-                defaultMode="full-access"
-                onChange={(target) => patchMember(member.key, { target })}
-              />
-            </div>
-          ))}
+            );
+          })}
           <div className="flex items-center gap-3">
             {members.length < COLLAB_ROOM_MAX_MEMBERS ? (
               <Button
@@ -245,9 +326,10 @@ function RoomForm(props: { environmentId: EnvironmentId; onClose: () => void }) 
                 size="sm"
                 data-collab-room-add-member=""
                 onClick={() => {
+                  const target = defaultTargetForSeat(providers, members.length, usedInstanceIds());
                   setMembers((current) => [
                     ...current,
-                    { key: nextKey, name: "", strength: "", target: null },
+                    { key: nextKey, name: "", strength: "", target },
                   ]);
                   setNextKey(nextKey + 1);
                 }}
@@ -308,12 +390,21 @@ export function NewCollabRoomDialog(props: {
   open: boolean;
   environmentId: EnvironmentId;
   onOpenChange: (open: boolean) => void;
+  initialProjectId?: ProjectId | undefined;
+  initialTitle?: string | undefined;
+  seedThread?: SeedThreadInput | undefined;
 }) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup>
         {props.open ? (
-          <RoomForm environmentId={props.environmentId} onClose={() => props.onOpenChange(false)} />
+          <RoomForm
+            environmentId={props.environmentId}
+            initialProjectId={props.initialProjectId}
+            initialTitle={props.initialTitle}
+            seedThread={props.seedThread}
+            onClose={() => props.onOpenChange(false)}
+          />
         ) : null}
       </DialogPopup>
     </Dialog>

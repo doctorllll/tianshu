@@ -2892,6 +2892,19 @@ const make = Effect.gen(function* () {
       });
       return threadId;
     }, Effect.mapError(roomFailure)),
+    attachThread: Effect.fn("OrchestratorMcpService.collabRoomAttachThread")(function* ({
+      projectId,
+      threadId,
+    }) {
+      const shell = yield* threadManagement.getThreadShell(threadId);
+      if (shell === null || shell.deletedAt !== null) {
+        return yield* failure("invalid_request", `Thread ${threadId} was not found.`);
+      }
+      if (shell.projectId !== projectId) {
+        return yield* failure("invalid_request", "The session belongs to a different project.");
+      }
+      return threadId;
+    }, Effect.mapError(roomFailure)),
     deleteThread: (threadId) =>
       threadManagement
         .dispatch({

@@ -1,6 +1,5 @@
 import { uiText } from "~/i18n";
 
-
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -14,7 +13,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, UsersIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   memo,
   useEffect,
@@ -29,13 +29,17 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+import { useUiText } from "~/i18n/useUiText";
 import { readLocalApi } from "~/localApi";
+import { useCollabRooms } from "~/state/collabRooms";
+import { useThreadShell } from "~/state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { NewCollabRoomDialog } from "../rooms/NewCollabRoomDialog";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -88,6 +92,8 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const chatUiText = useUiText();
+  const navigate = useNavigate();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -98,6 +104,13 @@ export const ChatHeader = memo(function ChatHeader({
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
   );
+  const rooms = useCollabRooms(isServerThread ? activeThreadEnvironmentId : null);
+  const activeThreadRoom = isServerThread
+    ? rooms.find((room) => room.members.some((member) => member.threadId === activeThreadId))
+    : undefined;
+  const activeThreadShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  const [collabDialogThreadId, setCollabDialogThreadId] = useState<ThreadId | null>(null);
+  const collabDialogOpen = collabDialogThreadId === activeThreadId;
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -419,6 +432,62 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {activeThreadRoom !== undefined ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-chat-header-collab-room={activeThreadRoom.id}
+                onClick={() =>
+                  void navigate({
+                    to: "/rooms/$roomId",
+                    params: { roomId: activeThreadRoom.id },
+                  })
+                }
+                className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-6 max-w-44 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs transition-colors"
+              />
+            }
+          >
+            <UsersIcon className="size-3 shrink-0" />
+            <span className="truncate">{activeThreadRoom.title}</span>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">{chatUiText("Back to collaboration room")}</TooltipPopup>
+        </Tooltip>
+      ) : isServerThread && activeProject && !activeProject.isScratch && canOperateThread ? (
+        <>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={chatUiText("Open in collaboration room")}
+                  data-chat-header-start-collab-room=""
+                  onClick={() => setCollabDialogThreadId(activeThreadId)}
+                  className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors"
+                />
+              }
+            >
+              <UsersIcon className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{chatUiText("Open in collaboration room")}</TooltipPopup>
+          </Tooltip>
+          <NewCollabRoomDialog
+            open={collabDialogOpen}
+            environmentId={activeThreadEnvironmentId}
+            initialProjectId={activeProject.id}
+            initialTitle={activeThreadTitle}
+            seedThread={{
+              threadId: activeThreadId,
+              ...(activeThreadShell?.modelSelection
+                ? { modelSelection: activeThreadShell.modelSelection }
+                : {}),
+              title: activeThreadTitle,
+            }}
+            onOpenChange={(open) => setCollabDialogThreadId(open ? activeThreadId : null)}
+          />
+        </>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       <QuotaTopbar />
     </div>

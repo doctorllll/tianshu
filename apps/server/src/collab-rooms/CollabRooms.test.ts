@@ -16,11 +16,12 @@ const input = {
 };
 
 /** The rooms service with a runner that records what it was asked and can be made to fail. */
-const setup = (options: { failCreateAt?: number; failSendTo?: string } = {}) =>
+const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach?: string } = {}) =>
   Effect.gen(function* () {
     const rooms = yield* CollabRooms.make;
     const calls = {
       created: [] as string[],
+      attached: [] as string[],
       deleted: [] as string[],
       sent: [] as Array<{ member: string; text: string }>,
       stopped: [] as string[],
@@ -32,6 +33,13 @@ const setup = (options: { failCreateAt?: number; failSendTo?: string } = {}) =>
           : Effect.sync(() => {
               calls.created.push(member.name);
               return `thread-${index}` as never;
+            }),
+      attachThread: ({ threadId }) =>
+        options.failAttach === threadId
+          ? Effect.fail({ message: "session is gone" })
+          : Effect.sync(() => {
+              calls.attached.push(threadId);
+              return threadId;
             }),
       deleteThread: (threadId) => Effect.sync(() => void calls.deleted.push(threadId)),
       sendTurn: ({ member, text }) =>
@@ -191,5 +199,116 @@ it.effect("removes a room, stopping it first, and refuses one that is gone", () 
     assert.deepStrictEqual(yield* rooms.all, []);
     const gone = yield* rooms.post({ roomId: room.id, text: "hello?" }).pipe(Effect.flip);
     assert.include(gone.message, "no longer exists");
+  }),
+);
+
+it.effect("attaches an existing thread without deleting it if a later member fails", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    yield* rooms.create({
+      projectId: "project-1" as never,
+      title: "Promoted chat",
+      maxHops: 4,
+      members: [
+        {
+          name: "Current",
+          strength: "keeps context",
+          modelSelection: selection,
+          existingThreadId: "thread-existing" as never,
+        },
+        { name: "Reviewer", strength: "checks blind spots", modelSelection: selection },
+      ],
+    });
+    const room = yield* onlyRoom(rooms);
+    assert.deepStrictEqual(calls.attached, ["thread-existing"]);
+    assert.deepStrictEqual(calls.created, ["Reviewer"]);
+    assert.deepStrictEqual(
+      room.members.map((member) => [member.name, member.threadId]),
+      [
+        ["Current", "thread-existing"],
+        ["Reviewer", "thread-1"],
+      ],
+    );
+
+    // Rollback deletes only newly created sessions, never the attached thread.
+    const rollback = yield* setup({ failCreateAt: 1 });
+    const failed = yield* rollback.rooms
+      .create({
+        projectId: "project-1" as never,
+        title: "Partial failure",
+        maxHops: 4,
+        members: [
+          {
+            name: "Current",
+            strength: "",
+            modelSelection: selection,
+            existingThreadId: "thread-keep" as never,
+          },
+          { name: "Reviewer", strength: "", modelSelection: selection },
+        ],
+      })
+      .pipe(Effect.flip);
+    assert.include(failed.message, "Reviewer");
+    assert.deepStrictEqual(rollback.calls.deleted, []);
+  }),
+);
+
+it.effect("rejects duplicate existing threads or threads already in another room", () =>
+  Effect.gen(function* () {
+    const { rooms } = yield* setup();
+    const duplicate = yield* rooms
+      .create({
+        projectId: "project-1" as never,
+        title: "Dup",
+        maxHops: 4,
+        members: [
+          {
+            name: "First",
+            strength: "",
+            modelSelection: selection,
+            existingThreadId: "thread-shared" as never,
+          },
+          {
+            name: "Second",
+            strength: "",
+            modelSelection: selection,
+            existingThreadId: "thread-shared" as never,
+          },
+        ],
+      })
+      .pipe(Effect.flip);
+    assert.include(duplicate.message, "same session");
+
+    yield* rooms.create({
+      projectId: "project-1" as never,
+      title: "Room 1",
+      maxHops: 4,
+      members: [
+        {
+          name: "First",
+          strength: "",
+          modelSelection: selection,
+          existingThreadId: "thread-taken" as never,
+        },
+        { name: "Second", strength: "", modelSelection: selection },
+      ],
+    });
+    const taken = yield* rooms
+      .create({
+        projectId: "project-1" as never,
+        title: "Room 2",
+        maxHops: 4,
+        members: [
+          {
+            name: "First",
+            strength: "",
+            modelSelection: selection,
+            existingThreadId: "thread-taken" as never,
+          },
+          { name: "Second", strength: "", modelSelection: selection },
+        ],
+      })
+      .pipe(Effect.flip);
+    assert.include(taken.message, "already belongs");
   }),
 );

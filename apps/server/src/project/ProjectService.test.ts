@@ -1146,3 +1146,58 @@ it.effect("rejects an update that waited on the lock while its project was delet
     );
   }).pipe(Effect.provide(layerProjectServiceDependencies)),
 );
+
+it.effect("skips background folder sync when hydrating archived projects", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-archive-sync-" }),
+    );
+    const eventSink = yield* EventSink.EventSinkV2;
+    const synced = yield* Deferred.make<void>();
+    const gatedSink = EventSink.EventSinkV2.of({
+      ...eventSink,
+      commitProjectCommand: (input) =>
+        input.commandId.startsWith("project-folders:")
+          ? eventSink
+              .commitProjectCommand(input)
+              .pipe(Effect.ensuring(Deferred.succeed(synced, undefined)))
+          : eventSink.commitProjectCommand(input),
+    });
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(EventSink.EventSinkV2, gatedSink),
+    );
+    const projectId = ProjectId.make("project:archive-sync");
+    yield* service.create({
+      commandId: CommandId.make("command:archive-sync:create"),
+      projectId,
+      title: "Archive sync",
+      workspaceRoot: root,
+    });
+    yield* service.update({
+      commandId: CommandId.make("command:archive-sync:archive"),
+      projectId,
+      archived: true,
+    });
+
+    // Hydrating while archived must not scan the disk or auto-discover a new nested repo.
+    yield* fileSystem.makeDirectory(`${root}/api/.git`, { recursive: true });
+    yield* TestClock.adjust("31 seconds");
+    yield* service.getById(projectId);
+    yield* Effect.yieldNow;
+    assert.deepEqual(Option.getOrThrow(yield* service.getById(projectId)).trackedFolders, []);
+
+    // Unarchiving resumes background folder discovery on hydration.
+    yield* service.update({
+      commandId: CommandId.make("command:archive-sync:unarchive"),
+      projectId,
+      archived: false,
+    });
+    yield* TestClock.adjust("31 seconds");
+    yield* service.getById(projectId);
+    yield* Deferred.await(synced);
+    assert.deepEqual(Option.getOrThrow(yield* service.getById(projectId)).trackedFolders, [
+      { path: `${root}/api`, name: "api", discovered: true },
+    ]);
+  }).pipe(Effect.provide(layerProjectServiceDependencies)),
+);

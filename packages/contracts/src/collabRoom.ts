@@ -109,6 +109,8 @@ export const CollabRoomMemberInput = Schema.Struct({
   name: TrimmedNonEmptyString,
   strength: Schema.String,
   modelSelection: ModelSelection,
+  /** Reuses an existing thread in the same project as this member's session instead of opening a new one. */
+  existingThreadId: Schema.optional(ThreadId),
   /** What the member may do without asking; absent, full access, as the user works unattended. */
   runtimeMode: Schema.optional(RuntimeMode),
 });
