@@ -49,20 +49,27 @@ export const ArtifactWall = memo(function ArtifactWall({
   revisionEnabled = false,
   active = true,
   onCount,
+  defaultScope = "thread",
+  scopeSwitchable = true,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
-  onAttach: (files: File[]) => void;
+  /** Without it the wall offers no "Attach to composer" (a composer that takes no files). */
+  onAttach?: ((files: File[]) => void) | undefined;
   onRevise?: (prompt: string) => boolean;
   revisionEnabled?: boolean;
   /** An inactive wall keeps loading (for the tab count) but renders nothing, so no thumbnails load. */
   active?: boolean;
   onCount?: (count: number) => void;
+  /** The scope the wall opens on; a collaboration room opens on its whole project. */
+  defaultScope?: "thread" | "project";
+  /** Whether "This conversation / This project" is offered; a room has no single conversation. */
+  scopeSwitchable?: boolean;
 }) {
   const appearance = useTheme();
   const apple =
     (appearance.themeHalves?.[appearance.resolvedTheme] ?? appearance.theme) === "apple";
-  const [scope, setScope] = useState<"thread" | "project">("thread");
+  const [scope, setScope] = useState<"thread" | "project">(defaultScope);
   const [filter, setFilter] = useState<"all" | WallArtifact["kind"]>("all");
   const state = useWallArtifacts(environmentId, threadId, scope);
   const [durations, setDurations] = useState<Record<string, number>>({});
@@ -283,6 +290,7 @@ export const ArtifactWall = memo(function ArtifactWall({
     if (result._tag === "Failure") setActionError(uiText("Couldn’t show the file in Finder"));
   };
   const attach = async (a: WallArtifact) => {
+    if (onAttach === undefined) return;
     setBusy(true);
     setActionError(null);
     await (async () => {
@@ -371,6 +379,7 @@ export const ArtifactWall = memo(function ArtifactWall({
             <MenuTrigger
               render={<Button size="sm" variant="secondary" />}
               aria-label={uiText("Artifact scope")}
+              className={scopeSwitchable ? undefined : "hidden"}
             >
               {scope === "thread" ? uiText("This conversation") : uiText("This project")}
               <ChevronDownIcon className="size-3" />
@@ -436,7 +445,7 @@ export const ArtifactWall = memo(function ArtifactWall({
       ) : (
         <>
           {" "}
-          <div className="mb-2 flex min-w-0 items-center gap-1">
+          <div className={`mb-2 min-w-0 items-center gap-1 ${scopeSwitchable ? "flex" : "hidden"}`}>
             <ToggleGroup
               aria-label={uiText("Artifact scope")}
               variant="segmented"
@@ -536,20 +545,24 @@ export const ArtifactWall = memo(function ArtifactWall({
                 })}
               </div>
             ) : null}
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={uiText("Attach {name} to the composer", { name: featured.name })}
-                onClick={() => void attach(featured)}
-                data-artifact-attach
-                className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-foreground px-2 text-xs font-medium text-background outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
-              >
-                <PlusIcon aria-hidden className="hidden size-3.5 shrink-0 @2xs:block" />
-                <span className="truncate">
-                  {busy ? uiText("Attaching…") : uiText("Attach to composer")}
-                </span>
-              </button>
+            <div
+              className={`mt-2.5 grid gap-1.5 ${onAttach === undefined ? "grid-cols-1" : "grid-cols-2"}`}
+            >
+              {onAttach === undefined ? null : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={uiText("Attach {name} to the composer", { name: featured.name })}
+                  onClick={() => void attach(featured)}
+                  data-artifact-attach
+                  className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-foreground px-2 text-xs font-medium text-background outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <PlusIcon aria-hidden className="hidden size-3.5 shrink-0 @2xs:block" />
+                  <span className="truncate">
+                    {busy ? uiText("Attaching…") : uiText("Attach to composer")}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={uiText("Show {name} in Finder", { name: featured.name })}
@@ -761,9 +774,11 @@ export const ArtifactWall = memo(function ArtifactWall({
                           {a.kind === "page" ? (
                             <MenuItem onClick={() => openPage(a)}>{uiText("Switch on")}</MenuItem>
                           ) : null}
-                          <MenuItem onClick={() => void attach(a)}>
-                            {uiText("Attach to composer")}
-                          </MenuItem>
+                          {onAttach === undefined ? null : (
+                            <MenuItem onClick={() => void attach(a)}>
+                              {uiText("Attach to composer")}
+                            </MenuItem>
+                          )}
                           <MenuItem onClick={() => void reveal(a)}>
                             {uiText("Show in Finder")}
                           </MenuItem>
@@ -1094,9 +1109,11 @@ export const ArtifactWall = memo(function ArtifactWall({
                   <Button size="sm" variant="outline" onClick={() => void reveal(selected)}>
                     {uiText("Show in Finder")}
                   </Button>
-                  <Button size="sm" disabled={busy} onClick={() => void attach(selected)}>
-                    {busy ? uiText("Attaching…") : uiText("Attach to composer")}
-                  </Button>
+                  {onAttach === undefined ? null : (
+                    <Button size="sm" disabled={busy} onClick={() => void attach(selected)}>
+                      {busy ? uiText("Attaching…") : uiText("Attach to composer")}
+                    </Button>
+                  )}
                 </div>
               </>
             ) : null}

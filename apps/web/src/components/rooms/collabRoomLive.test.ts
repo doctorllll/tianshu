@@ -10,7 +10,10 @@ import {
   extractActiveMemberProgress,
   extractMemberChangedFiles,
   formatTurnDuration,
+  latestMemberActivity,
   loadCustomPlaybooks,
+  memberReplyCount,
+  mergeRoomChangedFiles,
   removeCustomPlaybook,
   resolveDraftRecipients,
   resolveHopLimitPending,
@@ -309,6 +312,8 @@ describe("collabRoomLive routing and timeline helpers", () => {
         additions: 5,
         deletions: 5,
         count: 2,
+        runId: null,
+        updatedAtMs: 0,
       },
       {
         path: "/repo/app/src/b.ts",
@@ -316,9 +321,100 @@ describe("collabRoomLive routing and timeline helpers", () => {
         additions: 10,
         deletions: 0,
         count: 1,
+        runId: null,
+        updatedAtMs: 0,
       },
     ]);
     expect(extractMemberChangedFiles(undefined)).toEqual([]);
+  });
+
+  it("keeps the run and time of each file's latest change", () => {
+    const items = [
+      {
+        type: "file_change",
+        fileName: "/repo/a.ts",
+        runId: "run-1",
+        updatedAt: "2026-12-04T01:00:00.000Z",
+      },
+      {
+        type: "file_change",
+        fileName: "/repo/a.ts",
+        runId: "run-2",
+        updatedAt: "2026-12-04T02:00:00.000Z",
+      },
+    ] as unknown as Parameters<typeof extractMemberChangedFiles>[0];
+    const [file] = extractMemberChangedFiles(items, "/repo");
+    expect(file?.runId).toBe("run-2");
+    expect(file?.updatedAtMs).toBe(Date.parse("2026-12-04T02:00:00.000Z"));
+    expect(file?.count).toBe(2);
+  });
+
+  it("merges members' changed files by path, newest first, naming who changed each", () => {
+    const file = (displayPath: string, runId: string, updatedAtMs: number, count = 1) => ({
+      path: `/repo/${displayPath}`,
+      displayPath,
+      additions: 1,
+      deletions: 0,
+      count,
+      runId: runId as never,
+      updatedAtMs,
+    });
+    const merged = mergeRoomChangedFiles([
+      {
+        name: "Planner",
+        files: [file("docs/outline.md", "p1", 100), file("shared.ts", "p1", 300)],
+      },
+      {
+        name: "Writer",
+        files: [file("shared.ts", "w1", 400, 2), file("drafts/one.md", "w1", 200)],
+      },
+    ]);
+    expect(merged.map((entry) => entry.displayPath)).toEqual([
+      "shared.ts",
+      "drafts/one.md",
+      "docs/outline.md",
+    ]);
+    expect(merged[0]?.members.map((member) => member.name)).toEqual(["Writer", "Planner"]);
+    expect(merged[0]?.count).toBe(3);
+    expect(merged[0]?.members[0]?.runId).toBe("w1");
+    expect(mergeRoomChangedFiles([])).toEqual([]);
+  });
+
+  it("names what a member is doing from its latest running work item", () => {
+    const items = [
+      { type: "command_execution", status: "completed", title: null, input: "vp test" },
+      { type: "assistant_message", status: "running" },
+      { type: "dynamic_tool", status: "running", title: "Read file notes.md", toolName: "Read" },
+    ];
+    expect(latestMemberActivity(items)).toBe("Read file notes.md");
+    expect(latestMemberActivity([items[0]!])).toBeNull();
+    expect(latestMemberActivity(undefined)).toBeNull();
+  });
+
+  it("counts a member's replies, not notes about it", () => {
+    const message = (author: "user" | "member" | "note", member: string | null) => ({
+      seq: 1,
+      at: "",
+      author,
+      member,
+      text: "",
+      note: null,
+      to: [],
+    });
+    expect(
+      memberReplyCount(
+        {
+          messages: [
+            message("member", "Planner"),
+            message("note", "Planner"),
+            message("member", "Writer"),
+            message("member", "Planner"),
+            message("user", null),
+          ],
+        },
+        "Planner",
+      ),
+    ).toBe(2);
   });
 
   it("formats quote-and-reply drafts cleanly across short, multi-line, and empty replies", () => {

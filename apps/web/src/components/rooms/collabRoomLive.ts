@@ -5,7 +5,9 @@ import type {
   CollabRoomTurn,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+  RunId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 import { chineseDuration } from "~/i18n/conversationLabel";
 
@@ -309,23 +311,38 @@ export interface MemberChangedFile {
   readonly additions: number;
   readonly deletions: number;
   readonly count: number;
+  /** The run of the latest change to this file, to open its diff. */
+  readonly runId: RunId | null;
+  /** When that latest change was last updated, in epoch milliseconds (0 when unknown). */
+  readonly updatedAtMs: number;
 }
 
-const MAX_MEMBER_CHANGED_FILES = 12;
+const MAX_MEMBER_CHANGED_FILES = 200;
 
 type FileChangeTurnItem = Extract<OrchestrationV2TurnItem, { readonly type: "file_change" }>;
 /**
- * What the changed-files strip reads from a turn item: the quiet thread structure
+ * What the changed-files views read from a turn item: the quiet thread structure
  * (which drops streamed text) fits as well as the full projection.
  */
 export type ChangedFileSourceItem =
-  | Pick<FileChangeTurnItem, "type" | "fileName" | "additions" | "deletions">
+  | (Pick<FileChangeTurnItem, "type" | "fileName" | "additions" | "deletions"> &
+      Partial<Pick<FileChangeTurnItem, "runId" | "updatedAt">>)
   | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "file_change"> };
+
+const epochMillisOf = (value: unknown): number => {
+  if (DateTime.isDateTime(value)) return DateTime.toEpochMillis(value);
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+};
 
 /** Files a member's session changed, newest first, one entry per path (a member session only ever works in its room). */
 export function extractMemberChangedFiles(
   turnItems: ReadonlyArray<ChangedFileSourceItem> | undefined,
   cwd?: string,
+  limit: number = MAX_MEMBER_CHANGED_FILES,
 ): ReadonlyArray<MemberChangedFile> {
   if (turnItems === undefined || turnItems.length === 0) return [];
   const normalizedCwd = cwd ? cwd.replace(/\/+$/, "") : "";
@@ -360,10 +377,99 @@ export function extractMemberChangedFiles(
       additions,
       deletions,
       count: 1,
+      runId: item.runId ?? null,
+      updatedAtMs: epochMillisOf(item.updatedAt),
     });
   }
 
-  return order.slice(0, MAX_MEMBER_CHANGED_FILES).map((key) => byDisplay.get(key)!);
+  return order.slice(0, limit).map((key) => byDisplay.get(key)!);
+}
+
+export interface RoomChangedFileMember {
+  readonly name: string;
+  readonly path: string;
+  readonly runId: RunId | null;
+  readonly count: number;
+  readonly updatedAtMs: number;
+}
+
+/** A file some members of the room changed, with who changed it (latest first). */
+export interface RoomChangedFile {
+  readonly displayPath: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly count: number;
+  readonly updatedAtMs: number;
+  readonly members: ReadonlyArray<RoomChangedFileMember>;
+}
+
+/** Merges every member's changed files into one list by path, most recently changed first. */
+export function mergeRoomChangedFiles(
+  perMember: ReadonlyArray<{
+    readonly name: string;
+    readonly files: ReadonlyArray<MemberChangedFile>;
+  }>,
+): ReadonlyArray<RoomChangedFile> {
+  const byPath = new Map<string, RoomChangedFile>();
+  for (const { name, files } of perMember) {
+    for (const file of files) {
+      const member: RoomChangedFileMember = {
+        name,
+        path: file.path,
+        runId: file.runId,
+        count: file.count,
+        updatedAtMs: file.updatedAtMs,
+      };
+      const existing = byPath.get(file.displayPath);
+      byPath.set(
+        file.displayPath,
+        existing === undefined
+          ? {
+              displayPath: file.displayPath,
+              additions: file.additions,
+              deletions: file.deletions,
+              count: file.count,
+              updatedAtMs: file.updatedAtMs,
+              members: [member],
+            }
+          : {
+              ...existing,
+              additions: existing.additions + file.additions,
+              deletions: existing.deletions + file.deletions,
+              count: existing.count + file.count,
+              updatedAtMs: Math.max(existing.updatedAtMs, file.updatedAtMs),
+              members: [...existing.members, member].toSorted(
+                (left, right) => right.updatedAtMs - left.updatedAtMs,
+              ),
+            },
+      );
+    }
+  }
+  return [...byPath.values()].toSorted(
+    (left, right) =>
+      right.updatedAtMs - left.updatedAtMs || left.displayPath.localeCompare(right.displayPath),
+  );
+}
+
+/** What a member's session is doing now: the label of its latest running or waiting work item. */
+export function latestMemberActivity(
+  turnItems: ReadonlyArray<{ readonly type: string; readonly status: string }> | undefined,
+): string | null {
+  if (turnItems === undefined) return null;
+  for (let index = turnItems.length - 1; index >= 0; index -= 1) {
+    const item = turnItems[index]!;
+    if (!WORK_ITEM_TYPES.has(item.type as OrchestrationV2TurnItem["type"])) continue;
+    if (item.status !== "running" && item.status !== "waiting") continue;
+    return workItemLabel(item as OrchestrationV2TurnItem);
+  }
+  return null;
+}
+
+/** How many times a member has spoken in the room (its posted replies). */
+export function memberReplyCount(room: Pick<CollabRoom, "messages">, memberName: string): number {
+  return room.messages.filter(
+    (message) => message.author === "member" && message.member === memberName,
+  ).length;
 }
 
 const MAX_QUOTE_EXCERPT_LENGTH = 160;

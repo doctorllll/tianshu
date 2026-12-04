@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   COLLAB_ROOM_MAX_MEMBERS,
@@ -12,13 +13,14 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { useLocale } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ClipboardListIcon,
   CopyIcon,
-  FileDiffIcon,
+  PanelRightIcon,
   PlayIcon,
   ReplyIcon,
   SendIcon,
@@ -32,6 +34,7 @@ import {
   type KeyboardEvent,
   type RefObject,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useRef,
   useState,
@@ -64,16 +67,24 @@ import {
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { isChineseLocale } from "~/i18n/customLocale";
+import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { isTerminalFocused } from "~/lib/terminalFocus";
+import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { useUiText } from "~/i18n/useUiText";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
 import {
   useProjects,
-  useQuietThreadProjection,
+  useQuietThreadProjections,
   useThreadProjection,
   useThreadShell,
 } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -87,7 +98,6 @@ import {
   type CustomCollabPlaybook,
   computeTurnDurationMs,
   extractActiveMemberProgress,
-  extractMemberChangedFiles,
   formatTurnDuration,
   loadCustomPlaybooks,
   removeCustomPlaybook,
@@ -96,6 +106,7 @@ import {
   saveCustomPlaybooks,
 } from "./collabRoomLive";
 import { defaultTargetForSeat } from "./collabRoomPresets";
+import { memberRequestsOf, RoomSidePanel } from "./RoomSidePanel";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const HOP_LIMIT_CHOICES = ["4", "8", "12", "20", "30"] as const;
@@ -189,6 +200,20 @@ function MemberChip(props: {
   );
 }
 
+const PANEL_OPEN_STORAGE_KEY = "tianshu.collabRoom.panelOpen.v1";
+
+function roomShortcutContext() {
+  return {
+    terminalFocus: isTerminalFocused(),
+    terminalOpen: false,
+    previewFocus: false,
+    previewOpen: false,
+    modelPickerOpen: false,
+    isWeb: !isElectron,
+    isDesktop: isElectron,
+  };
+}
+
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -240,56 +265,6 @@ function NoteRow(props: {
     >
       {text}
     </div>
-  );
-}
-
-function MemberChangedFilesChips(props: {
-  environmentId: EnvironmentId;
-  member: CollabRoomMember;
-  cwd: string | undefined;
-}) {
-  const navigate = useNavigate();
-  const ref = scopeThreadRef(props.environmentId, props.member.threadId);
-  // The quiet structure leaves out streamed text, so a speaking member does not redraw this strip per token.
-  const thread = useQuietThreadProjection(ref);
-  const files = extractMemberChangedFiles(thread?.projection?.turnItems, props.cwd);
-  if (files.length === 0) return null;
-  const openMemberThread = () => {
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-  };
-  return (
-    <>
-      {files.map((file) => {
-        const parts = file.displayPath.split("/");
-        const basename = parts.at(-1) || file.displayPath;
-        const delta =
-          file.additions > 0 || file.deletions > 0
-            ? ` (+${file.additions}/-${file.deletions})`
-            : "";
-        return (
-          <Tooltip key={`${props.member.name}:${file.displayPath}`}>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  className="bg-muted text-muted-foreground hover:bg-accent hover:text-foreground inline-flex max-w-56 items-center gap-1 rounded px-1.5 py-0.5 text-xs"
-                  data-collab-room-changed-file={file.displayPath}
-                  onClick={openMemberThread}
-                />
-              }
-            >
-              <span className="text-foreground shrink-0 font-medium">{props.member.name}</span>
-              <span>·</span>
-              <span className="truncate">{basename}</span>
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">
-              {file.displayPath}
-              {delta}
-            </TooltipPopup>
-          </Tooltip>
-        );
-      })}
-    </>
   );
 }
 
@@ -1203,6 +1178,56 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const [addingMember, setAddingMember] = useState(false);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
   const composerRef = useRef<RoomComposerHandle | null>(null);
+  const memberRefs = room.members.map((member) =>
+    scopeThreadRef(props.environmentId, member.threadId),
+  );
+  const structures = useQuietThreadProjections(memberRefs);
+  const requests = memberRequestsOf(structures);
+  const needsYou = requests.some(
+    (pending) => pending.approvals.length > 0 || pending.userInputs.length > 0,
+  );
+  // Wide windows keep the panel beside the room and remember it; narrow ones float it on demand.
+  const narrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const [panelPreferred, setPanelPreferred] = useLocalStorage(
+    PANEL_OPEN_STORAGE_KEY,
+    true,
+    Schema.Boolean,
+  );
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const panelOpen = narrow ? overlayOpen : panelPreferred;
+  const togglePanel = () => {
+    if (narrow) setOverlayOpen((open) => !open);
+    else setPanelPreferred((open) => !open);
+  };
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const panelShortcutLabel = shortcutLabelForCommand(keybindings, "rightPanel.toggle");
+  const onPanelShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || isCommandPaletteOpen()) return;
+    const command = resolveShortcutCommand(event, keybindings, {
+      context: roomShortcutContext(),
+    });
+    if (command !== "rightPanel.toggle") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) togglePanel();
+  });
+  const onPanelMenuAction = useEffectEvent((action: string) => {
+    if (action === "rightPanel.toggle") togglePanel();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document shortcut and desktop menu action that toggle the room panel
+  useEffect(() => {
+    document.addEventListener("keydown", onPanelShortcut);
+    const stopMenu = window.desktopBridge?.onMenuAction((action) => onPanelMenuAction(action));
+    return () => {
+      document.removeEventListener("keydown", onPanelShortcut);
+      stopMenu?.();
+    };
+  }, []);
+  const removeMember = (name: string) =>
+    void update({
+      environmentId: props.environmentId,
+      input: { roomId: room.id, removeMemberNames: [name] },
+    });
   const copyTranscript = () => {
     const markdown = buildRoomTranscriptMarkdown(room, {
       userLabel: uiText("You"),
@@ -1232,183 +1257,210 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
     }).finally(() => setContinuing(false));
   };
   return (
-    <>
-      <header className="flex min-h-12 shrink-0 items-center gap-3 border-b ps-5 pe-3">
-        <h1 className="truncate text-sm font-medium" data-collab-room-title="">
-          {room.title}
-        </h1>
-        <span
-          className="text-muted-foreground shrink-0 text-xs"
-          data-collab-room-status={room.status}
-        >
-          {running
-            ? activeTurns.length > 1
-              ? uiText("{count} members are working", { count: activeTurns.length })
-              : uiText("{name} is working", { name: activeTurns[0]?.member ?? "" })
-            : uiText("Your move")}
-        </span>
-        <div
-          className={`shrink-0 rounded-md tabular-nums ${
-            hopWarn
-              ? "bg-warning-surface text-warning-foreground font-medium"
-              : "bg-muted text-muted-foreground"
-          }`}
-        >
-          <Select
-            value={String(room.maxHops)}
-            onValueChange={(value) => {
-              if (value === null) return;
-              const nextMaxHops = Number(value);
-              if (!Number.isFinite(nextMaxHops) || nextMaxHops === room.maxHops) return;
-              void update({
-                environmentId: props.environmentId,
-                input: { roomId: room.id, maxHops: nextMaxHops },
-              });
-            }}
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex min-h-12 shrink-0 items-center gap-3 border-b ps-5 pe-3">
+          <h1 className="truncate text-sm font-medium" data-collab-room-title="">
+            {room.title}
+          </h1>
+          <span
+            className="text-muted-foreground shrink-0 text-xs"
+            data-collab-room-status={room.status}
           >
-            <SelectTrigger
-              size="xs"
-              variant="ghost"
-              aria-label={uiText("Turns per chain")}
-              data-collab-room-max-hops=""
-              className="w-auto min-w-0"
-            >
-              <SelectValue data-collab-room-hops="">
-                {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              {hopChoices.map((choice) => (
-                <SelectItem key={choice} value={choice}>
-                  {choice}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={room.messages.length === 0}
-                  aria-label={uiText("Copy transcript")}
-                  data-collab-room-copy-transcript=""
-                  onClick={copyTranscript}
-                />
-              }
-            >
-              {transcriptCopied ? <CheckIcon /> : <ClipboardListIcon />}
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">
-              {transcriptCopied ? uiText("Transcript copied") : uiText("Copy transcript")}
-            </TooltipPopup>
-          </Tooltip>
-          {running ? (
-            <Button
-              variant="outline"
-              size="sm"
-              data-collab-room-stop=""
-              onClick={() =>
-                void stop({ environmentId: props.environmentId, input: { roomId: room.id } })
-              }
-            >
-              <SquareIcon />
-              {uiText("Stop")}
-            </Button>
-          ) : null}
-          <Button
-            variant={confirming ? "destructive" : "ghost"}
-            size="sm"
-            aria-label={uiText("Remove this room")}
-            data-collab-room-remove=""
-            onClick={() => {
-              if (!confirming) return setConfirming(true);
-              void remove({ environmentId: props.environmentId, input: { roomId: room.id } }).then(
-                (result) => {
-                  if (result._tag === "Success") void navigateToMainApp();
-                },
-              );
-            }}
-            onBlur={() => setConfirming(false)}
-          >
-            <Trash2Icon />
-            {confirming ? uiText("Remove? The sessions of the members stay.") : null}
-          </Button>
-        </div>
-      </header>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-5 py-2">
-        {room.members.map((member) => (
-          <MemberChip
-            key={member.name}
-            environmentId={props.environmentId}
-            room={room}
-            member={member}
-            canRemove={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
-            onRemove={() =>
-              void update({
-                environmentId: props.environmentId,
-                input: { roomId: room.id, removeMemberNames: [member.name] },
-              })
-            }
-          />
-        ))}
-        {room.members.length < COLLAB_ROOM_MAX_MEMBERS ? (
-          <Button
-            variant="outline"
-            size="xs"
-            aria-label={uiText("Add a member")}
-            data-collab-room-add-member-live=""
-            onClick={() => setAddingMember(true)}
-          >
-            <UserPlusIcon />
-          </Button>
-        ) : null}
-        {room.queue.length > 0 ? (
-          <span className="text-muted-foreground ml-auto text-xs" data-collab-room-queue="">
-            {uiText("Up next: {names}", {
-              names: room.queue.map((name) => `@${name}`).join(" → "),
-            })}
+            {running
+              ? activeTurns.length > 1
+                ? uiText("{count} members are working", { count: activeTurns.length })
+                : uiText("{name} is working", { name: activeTurns[0]?.member ?? "" })
+              : uiText("Your move")}
           </span>
-        ) : null}
+          <div
+            className={`shrink-0 rounded-md tabular-nums ${
+              hopWarn
+                ? "bg-warning-surface text-warning-foreground font-medium"
+                : "bg-muted text-muted-foreground"
+            }`}
+          >
+            <Select
+              value={String(room.maxHops)}
+              onValueChange={(value) => {
+                if (value === null) return;
+                const nextMaxHops = Number(value);
+                if (!Number.isFinite(nextMaxHops) || nextMaxHops === room.maxHops) return;
+                void update({
+                  environmentId: props.environmentId,
+                  input: { roomId: room.id, maxHops: nextMaxHops },
+                });
+              }}
+            >
+              <SelectTrigger
+                size="xs"
+                variant="ghost"
+                aria-label={uiText("Turns per chain")}
+                data-collab-room-max-hops=""
+                className="w-auto min-w-0"
+              >
+                <SelectValue data-collab-room-hops="">
+                  {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false}>
+                {hopChoices.map((choice) => (
+                  <SelectItem key={choice} value={choice}>
+                    {choice}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant={panelOpen ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-label={uiText("Toggle collaboration panel")}
+                    aria-pressed={panelOpen}
+                    data-collab-room-panel-toggle=""
+                    className="relative"
+                    onClick={togglePanel}
+                  />
+                }
+              >
+                <PanelRightIcon />
+                {needsYou && !panelOpen ? (
+                  <span
+                    className="bg-warning absolute top-1 right-1 size-1.5 rounded-full"
+                    data-collab-room-panel-attention=""
+                  />
+                ) : null}
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {panelShortcutLabel
+                  ? `${uiText("Collaboration panel")} (${panelShortcutLabel})`
+                  : uiText("Collaboration panel")}
+              </TooltipPopup>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={room.messages.length === 0}
+                    aria-label={uiText("Copy transcript")}
+                    data-collab-room-copy-transcript=""
+                    onClick={copyTranscript}
+                  />
+                }
+              >
+                {transcriptCopied ? <CheckIcon /> : <ClipboardListIcon />}
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {transcriptCopied ? uiText("Transcript copied") : uiText("Copy transcript")}
+              </TooltipPopup>
+            </Tooltip>
+            {running ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-collab-room-stop=""
+                onClick={() =>
+                  void stop({ environmentId: props.environmentId, input: { roomId: room.id } })
+                }
+              >
+                <SquareIcon />
+                {uiText("Stop")}
+              </Button>
+            ) : null}
+            <Button
+              variant={confirming ? "destructive" : "ghost"}
+              size="sm"
+              aria-label={uiText("Remove this room")}
+              data-collab-room-remove=""
+              onClick={() => {
+                if (!confirming) return setConfirming(true);
+                void remove({
+                  environmentId: props.environmentId,
+                  input: { roomId: room.id },
+                }).then((result) => {
+                  if (result._tag === "Success") void navigateToMainApp();
+                });
+              }}
+              onBlur={() => setConfirming(false)}
+            >
+              <Trash2Icon />
+              {confirming ? uiText("Remove? The sessions of the members stay.") : null}
+            </Button>
+          </div>
+        </header>
+        {panelOpen && !narrow ? null : (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-5 py-2">
+            {room.members.map((member) => (
+              <MemberChip
+                key={member.name}
+                environmentId={props.environmentId}
+                room={room}
+                member={member}
+                canRemove={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
+                onRemove={() => removeMember(member.name)}
+              />
+            ))}
+            {room.members.length < COLLAB_ROOM_MAX_MEMBERS ? (
+              <Button
+                variant="outline"
+                size="xs"
+                aria-label={uiText("Add a member")}
+                data-collab-room-add-member-live=""
+                onClick={() => setAddingMember(true)}
+              >
+                <UserPlusIcon />
+              </Button>
+            ) : null}
+            {room.queue.length > 0 ? (
+              <span className="text-muted-foreground ml-auto text-xs" data-collab-room-queue="">
+                {uiText("Up next: {names}", {
+                  names: room.queue.map((name) => `@${name}`).join(" → "),
+                })}
+              </span>
+            ) : null}
+          </div>
+        )}
+        <Timeline
+          room={room}
+          environmentId={props.environmentId}
+          cwd={cwd}
+          continuing={continuing}
+          onContinue={handleContinue}
+          onQuoteReply={(memberName, messageText) =>
+            composerRef.current?.insertDraft(buildQuoteReplyDraft(memberName, messageText), false)
+          }
+        />
+        <RoomComposer room={room} environmentId={props.environmentId} composerRef={composerRef} />
+        <AddMemberDialog
+          open={addingMember}
+          environmentId={props.environmentId}
+          room={room}
+          onOpenChange={setAddingMember}
+        />
       </div>
-      <div
-        className="hidden shrink-0 flex-wrap items-center gap-1.5 border-b px-5 py-1.5 has-[[data-collab-room-changed-file]]:flex"
-        data-collab-room-changed-files=""
-      >
-        <span className="text-muted-foreground mr-1 inline-flex items-center gap-1 text-xs">
-          <FileDiffIcon className="size-3.5" />
-          {uiText("Changed files")}
-        </span>
-        {room.members.map((member) => (
-          <MemberChangedFilesChips
-            key={member.threadId}
-            environmentId={props.environmentId}
-            member={member}
-            cwd={cwd}
-          />
-        ))}
-      </div>
-      <Timeline
-        room={room}
-        environmentId={props.environmentId}
-        cwd={cwd}
-        continuing={continuing}
-        onContinue={handleContinue}
-        onQuoteReply={(memberName, messageText) =>
-          composerRef.current?.insertDraft(buildQuoteReplyDraft(memberName, messageText), false)
-        }
-      />
-      <RoomComposer room={room} environmentId={props.environmentId} composerRef={composerRef} />
-      <AddMemberDialog
-        open={addingMember}
-        environmentId={props.environmentId}
-        room={room}
-        onOpenChange={setAddingMember}
-      />
-    </>
+      {panelOpen ? (
+        <RoomSidePanel
+          environmentId={props.environmentId}
+          room={room}
+          structures={structures}
+          requests={requests}
+          cwd={cwd}
+          overlay={narrow}
+          canRemoveMembers={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
+          canAddMember={room.members.length < COLLAB_ROOM_MAX_MEMBERS}
+          onAddMember={() => setAddingMember(true)}
+          onClose={togglePanel}
+          onMention={(name) => composerRef.current?.insertDraft(`@${name} `)}
+          onRemoveMember={removeMember}
+        />
+      ) : null}
+    </div>
   );
 }
 

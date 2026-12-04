@@ -1,18 +1,21 @@
 import { uiText } from "../../i18n";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import type { InspectorTab } from "../../inspectorTabs";
 
-export function InspectorTabBar({
+/** Equal-width segmented tabs with one sliding surface; the thread inspector and the room panel use it. */
+export function InspectorTabBar<Tab extends string = InspectorTab>({
   tabs,
   labels,
   value,
   onChange,
+  ariaLabel,
 }: {
-  tabs: readonly InspectorTab[];
-  labels: Record<InspectorTab, string>;
-  value: InspectorTab;
-  onChange: (tab: InspectorTab) => void;
+  tabs: readonly Tab[];
+  labels: Record<Tab, ReactNode>;
+  value: Tab;
+  onChange: (tab: Tab) => void;
+  ariaLabel?: string;
 }) {
   const index = Math.max(0, tabs.indexOf(value));
   const sliderVars = {
@@ -28,14 +31,15 @@ export function InspectorTabBar({
     >
       <span aria-hidden data-inspector-tab-slider="" />
       <ToggleGroup
-        aria-label={uiText("Inspector")}
+        aria-label={ariaLabel ?? uiText("Inspector")}
         className={"relative w-full *:flex-1"}
         variant={"segmented"}
         value={[value]}
         onKeyDown={(event) => {
-          if (event.altKey && event.key.toLowerCase() === "r" && tabs.includes("subtasks")) {
+          const subtasks = tabs.find((candidate) => candidate === "subtasks");
+          if (event.altKey && event.key.toLowerCase() === "r" && subtasks !== undefined) {
             event.preventDefault();
-            onChange("subtasks");
+            onChange(subtasks);
           }
         }}
         onValueChange={(next) => {

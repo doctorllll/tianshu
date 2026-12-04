@@ -1,0 +1,645 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  derivePendingThreadRequests,
+  fullAccessOverrideExplanation,
+  type PendingThreadRequests,
+  type ThreadPendingApproval,
+} from "@t3tools/client-runtime/state/thread-requests";
+import {
+  AuthOrchestrationOperateScope,
+  type CollabRoom,
+  type CollabRoomMember,
+  type EnvironmentId,
+  type RunId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
+import {
+  AtSignIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  FileDiffIcon,
+  MessageCircleQuestionIcon,
+  Trash2Icon,
+  UserPlusIcon,
+  XIcon,
+} from "lucide-react";
+import * as Schema from "effect/Schema";
+import { type CSSProperties, useState } from "react";
+
+import { ArtifactWall } from "~/components/chat/ArtifactWall";
+import { ComposerPendingApprovalActions } from "~/components/chat/ComposerPendingApprovalActions";
+import { InspectorTabBar } from "~/components/chat/InspectorTabBar";
+import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
+import { ThreadPlanPanel } from "~/components/chat/ThreadPlanPanel";
+import { RightPanelResizeHandle } from "~/components/preview/RightPanelResizeHandle";
+import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useDiffPanelStore } from "~/diffPanelStore";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
+import { useUiText } from "~/i18n/useUiText";
+import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { useThreadShell } from "~/state/entities";
+import { useEnvironmentProviders } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { threadEnvironment } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { buildThreadRouteParams } from "~/threadRoutes";
+
+import {
+  activeTurnsOf,
+  extractMemberChangedFiles,
+  latestMemberActivity,
+  memberReplyCount,
+  mergeRoomChangedFiles,
+  type RoomChangedFile,
+} from "./collabRoomLive";
+
+const ROOM_PANEL_TABS = ["members", "changes", "plans", "artifacts"] as const;
+export type RoomPanelTab = (typeof ROOM_PANEL_TABS)[number];
+const RoomPanelTabSchema = Schema.Literals(ROOM_PANEL_TABS);
+const TAB_STORAGE_KEY = "tianshu.collabRoom.panelTab.v1";
+const WIDTH_STORAGE_KEY = "tianshu.collabRoom.panelWidth.v1";
+const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const NO_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
+
+/** The pending approvals and questions of each member, in member order (from their thread structures). */
+export function memberRequestsOf(
+  structures: ReadonlyArray<EnvironmentThreadStructure | null>,
+): ReadonlyArray<PendingThreadRequests> {
+  return structures.map((structure) =>
+    structure === null ? NO_REQUESTS : derivePendingThreadRequests(structure.projection),
+  );
+}
+
+/** Opens one member's diff of a file, in that member's own session. */
+function useOpenMemberDiff(environmentId: EnvironmentId) {
+  const navigate = useNavigate();
+  return (member: CollabRoomMember, runId: RunId | null, path: string) => {
+    const ref = scopeThreadRef(environmentId, member.threadId);
+    if (runId !== null) useDiffPanelStore.getState().selectTurn(ref, runId, path);
+    useRightPanelStore.getState().open(ref, "diff");
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  };
+}
+
+function MemberApproval(props: {
+  environmentId: EnvironmentId;
+  member: CollabRoomMember;
+  approval: ThreadPendingApproval;
+}) {
+  const uiText = useUiText();
+  const messages = useMessages();
+  const canRespond = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
+  const [responding, setResponding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { approval } = props;
+  return (
+    <div
+      className="border-warning/50 bg-warning-surface mt-2 rounded-md border p-2 text-xs"
+      data-collab-room-panel-approval={props.member.name}
+    >
+      <p className="text-warning-foreground mb-1 font-medium">{uiText("Needs your approval")}</p>
+      <pre className="max-h-32 overflow-auto font-mono text-2xs break-words whitespace-pre-wrap">
+        {approval.detail || approval.requestKind}
+      </pre>
+      {approval.reason ? <p className="text-muted-foreground mt-1">{approval.reason}</p> : null}
+      {approval.fullAccessOverride ? (
+        <p className="text-muted-foreground mt-1">
+          {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
+        </p>
+      ) : null}
+      {approval.responseCapability !== "live" ? (
+        <p className="text-warning mt-1">
+          {uiText("The agent process is gone; stop or restart the member to respond.")}
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <ComposerPendingApprovalActions
+          presentation="inline"
+          requestId={approval.requestId}
+          isResponding={responding}
+          canRespond={approval.responseCapability === "live"}
+          disabled={!canRespond}
+          options={approval.options}
+          onRespondToApproval={async (requestId, decision) => {
+            if (!canRespond || responding) return;
+            setResponding(true);
+            setError(null);
+            const result = await respond({
+              environmentId: props.environmentId,
+              input: { threadId: props.member.threadId, requestId, decision },
+            });
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const failure = squashAtomCommandFailure(result);
+              setError(
+                failure instanceof Error
+                  ? failure.message
+                  : uiText("Failed to submit approval decision."),
+              );
+            }
+            setResponding(false);
+            return result;
+          }}
+        />
+      </div>
+      {error !== null ? (
+        <p role="alert" className="text-destructive mt-1">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function MemberCard(props: {
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  member: CollabRoomMember;
+  structure: EnvironmentThreadStructure | null;
+  requests: PendingThreadRequests;
+  cwd: string | undefined;
+  canRemove: boolean;
+  onMention: (name: string) => void;
+  onRemove: (name: string) => void;
+}) {
+  const uiText = useUiText();
+  const navigate = useNavigate();
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const providers = useEnvironmentProviders().get(props.environmentId) ?? NO_PROVIDERS;
+  const ref = scopeThreadRef(props.environmentId, props.member.threadId);
+  const shell = useThreadShell(ref);
+  const provider = providers.find((item) => item.instanceId === shell?.modelSelection.instanceId);
+  const model =
+    provider?.models.find((item) => item.slug === shell?.modelSelection.model)?.name ??
+    shell?.modelSelection.model;
+  const working = activeTurnsOf(props.room).some((turn) => turn.member === props.member.name);
+  const waiting = props.room.queue.includes(props.member.name);
+  const { approvals, userInputs } = props.requests;
+  const needsYou = approvals.length > 0 || userInputs.length > 0;
+  const turnItems = props.structure?.projection.turnItems;
+  const activity = working ? latestMemberActivity(turnItems) : null;
+  const replies = memberReplyCount(props.room, props.member.name);
+  const files = extractMemberChangedFiles(turnItems, props.cwd).length;
+  const openSession = () => {
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  };
+  const state = needsYou ? "attention" : working ? "working" : waiting ? "waiting" : "idle";
+  return (
+    <section
+      className={cn(
+        "rounded-lg border p-3",
+        needsYou ? "border-warning/60" : working ? "border-primary/50" : "border-border",
+      )}
+      data-collab-room-panel-member={props.member.name}
+      data-state={state}
+    >
+      <div className="flex items-start gap-2">
+        {provider === undefined ? null : (
+          <ProviderInstanceIcon
+            driverKind={provider.driver}
+            displayName={provider.displayName ?? provider.instanceId}
+            size="compact"
+          />
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-medium">{props.member.name}</span>
+            <span
+              className={cn(
+                "shrink-0 rounded px-1.5 py-0.5 text-2xs",
+                state === "attention"
+                  ? "bg-warning-surface text-warning-foreground font-medium"
+                  : state === "working"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-muted text-muted-foreground",
+              )}
+            >
+              {state === "attention"
+                ? approvals.length > 0
+                  ? uiText("Needs your approval")
+                  : uiText("Has a question for you")
+                : state === "working"
+                  ? uiText("working")
+                  : state === "waiting"
+                    ? uiText("next")
+                    : uiText("Idle")}
+            </span>
+          </div>
+          <p className="text-muted-foreground truncate text-xs">{model ?? ""}</p>
+        </div>
+      </div>
+      {props.member.strength !== "" ? (
+        <p className="text-muted-foreground mt-1.5 text-xs">{props.member.strength}</p>
+      ) : null}
+      {activity !== null ? (
+        <p
+          className="text-foreground mt-1.5 flex items-center gap-1 truncate text-xs"
+          data-collab-room-panel-activity=""
+        >
+          <span className="bg-primary size-1.5 shrink-0 animate-pulse rounded-full" />
+          <span className="truncate">{activity}</span>
+        </p>
+      ) : null}
+      <p className="text-muted-foreground mt-1.5 text-2xs tabular-nums">
+        {uiText("{count} replies", { count: replies })}
+        {" · "}
+        {uiText("{count} files", { count: files })}
+      </p>
+      {approvals.map((approval) => (
+        <MemberApproval
+          key={approval.requestId}
+          environmentId={props.environmentId}
+          member={props.member}
+          approval={approval}
+        />
+      ))}
+      {userInputs.length > 0 ? (
+        <div
+          className="border-warning/50 bg-warning-surface mt-2 rounded-md border p-2 text-xs"
+          data-collab-room-panel-question={props.member.name}
+        >
+          <p className="text-warning-foreground mb-1 flex items-center gap-1 font-medium">
+            <MessageCircleQuestionIcon className="size-3.5" />
+            {uiText("Has a question for you")}
+          </p>
+          {userInputs.flatMap((input) =>
+            input.questions.slice(0, 2).map((question) => (
+              <p key={`${input.requestId}:${question.id}`} className="line-clamp-3">
+                {question.question}
+              </p>
+            )),
+          )}
+          <Button className="mt-1.5" size="xs" variant="outline" onClick={openSession}>
+            {uiText("Answer in its session")}
+          </Button>
+        </div>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label={uiText("Mention {name} in the composer", { name: props.member.name })}
+          data-collab-room-panel-mention={props.member.name}
+          onClick={() => props.onMention(props.member.name)}
+        >
+          <AtSignIcon />
+          {props.member.name}
+        </Button>
+        <Button size="xs" variant="ghost" onClick={openSession}>
+          <ExternalLinkIcon />
+          {uiText("Open session")}
+        </Button>
+        {props.canRemove && !working ? (
+          <Button
+            className="ml-auto"
+            size="xs"
+            variant={confirmingRemove ? "destructive" : "ghost"}
+            aria-label={uiText("Remove {name}", { name: props.member.name })}
+            onClick={() => {
+              if (!confirmingRemove) return setConfirmingRemove(true);
+              props.onRemove(props.member.name);
+            }}
+            onBlur={() => setConfirmingRemove(false)}
+          >
+            <Trash2Icon />
+            {confirmingRemove ? uiText("Remove {name}?", { name: props.member.name }) : null}
+          </Button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function ChangedFileRow(props: {
+  file: RoomChangedFile;
+  membersByName: ReadonlyMap<string, CollabRoomMember>;
+  onOpen: (member: CollabRoomMember, runId: RunId | null, path: string) => void;
+}) {
+  const uiText = useUiText();
+  const { file } = props;
+  const slash = file.displayPath.lastIndexOf("/");
+  const base = slash === -1 ? file.displayPath : file.displayPath.slice(slash + 1);
+  const dir = slash === -1 ? "" : file.displayPath.slice(0, slash);
+  const latest = file.members[0];
+  const latestMember = latest === undefined ? undefined : props.membersByName.get(latest.name);
+  return (
+    <li
+      className="group rounded-md px-2 py-1.5 hover:bg-accent"
+      data-collab-room-panel-file={file.displayPath}
+    >
+      <button
+        type="button"
+        className="flex w-full min-w-0 items-center gap-1.5 text-left"
+        disabled={latest === undefined || latestMember === undefined}
+        onClick={() => {
+          if (latest !== undefined && latestMember !== undefined) {
+            props.onOpen(latestMember, latest.runId, latest.path);
+          }
+        }}
+      >
+        <FileDiffIcon className="text-muted-foreground size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-xs">
+          <span className="font-medium">{base}</span>
+          {dir !== "" ? <span className="text-muted-foreground"> · {dir}</span> : null}
+        </span>
+        {file.additions > 0 || file.deletions > 0 ? (
+          <span className="shrink-0 text-2xs tabular-nums">
+            <span className="text-success">+{file.additions}</span>{" "}
+            <span className="text-destructive">-{file.deletions}</span>
+          </span>
+        ) : null}
+      </button>
+      <div className="mt-1 flex flex-wrap items-center gap-1 ps-5">
+        {file.members.map((entry) => {
+          const member = props.membersByName.get(entry.name);
+          return (
+            <Tooltip key={entry.name}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-2xs"
+                    disabled={member === undefined}
+                    data-collab-room-panel-file-member={entry.name}
+                    onClick={() => {
+                      if (member !== undefined) props.onOpen(member, entry.runId, entry.path);
+                    }}
+                  />
+                }
+              >
+                {entry.name}
+                {entry.count > 1 ? ` ×${entry.count}` : ""}
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {uiText("Open the diff from {name}", { name: entry.name })}
+              </TooltipPopup>
+            </Tooltip>
+          );
+        })}
+      </div>
+    </li>
+  );
+}
+
+function ChangesTab(props: {
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  structures: ReadonlyArray<EnvironmentThreadStructure | null>;
+  cwd: string | undefined;
+}) {
+  const uiText = useUiText();
+  const openDiff = useOpenMemberDiff(props.environmentId);
+  const files = mergeRoomChangedFiles(
+    props.room.members.map((member, index) => ({
+      name: member.name,
+      files: extractMemberChangedFiles(props.structures[index]?.projection.turnItems, props.cwd),
+    })),
+  );
+  const membersByName = new Map(props.room.members.map((member) => [member.name, member]));
+  if (files.length === 0) {
+    return (
+      <p className="text-muted-foreground px-4 py-6 text-center text-xs">
+        {uiText("No member has changed a file yet.")}
+      </p>
+    );
+  }
+  const changes = files.reduce((sum, file) => sum + file.count, 0);
+  return (
+    <div className="px-2 pb-3" data-collab-room-panel-changes="">
+      <p className="text-muted-foreground px-2 pb-1 text-2xs">
+        {uiText("{files} files, changed {changes} times", { files: files.length, changes })}
+      </p>
+      <ul className="flex flex-col">
+        {files.map((file) => (
+          <ChangedFileRow
+            key={file.displayPath}
+            file={file}
+            membersByName={membersByName}
+            onOpen={openDiff}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PlansTab(props: {
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  cwd: string | undefined;
+}) {
+  const speaking = new Set(activeTurnsOf(props.room).map((turn) => turn.member));
+  return (
+    <div className="flex flex-col gap-2 px-3 pb-3" data-collab-room-panel-plans="">
+      {props.room.members.map((member, index) => (
+        <div key={member.threadId} className="rounded-lg border">
+          <Collapsible defaultOpen={speaking.size === 0 ? index === 0 : speaking.has(member.name)}>
+            <CollapsibleTrigger className="group flex w-full items-center gap-1.5 px-3 py-2 text-left text-sm font-medium">
+              <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+              <span className="truncate">{member.name}</span>
+              {speaking.has(member.name) ? (
+                <span className="bg-primary ml-auto size-1.5 shrink-0 animate-pulse rounded-full" />
+              ) : null}
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <div className="border-t px-3 py-2">
+                <ThreadPlanPanel
+                  environmentId={props.environmentId}
+                  threadId={member.threadId}
+                  cwd={props.cwd}
+                />
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The room's side panel: members (status, what each is doing, approvals answered in place),
+ * the files they changed (each opening its diff), their plans, and the project's artifacts.
+ */
+export function RoomSidePanel(props: {
+  environmentId: EnvironmentId;
+  room: CollabRoom;
+  structures: ReadonlyArray<EnvironmentThreadStructure | null>;
+  requests: ReadonlyArray<PendingThreadRequests>;
+  cwd: string | undefined;
+  overlay: boolean;
+  canRemoveMembers: boolean;
+  canAddMember: boolean;
+  onAddMember: () => void;
+  onClose: () => void;
+  onMention: (name: string) => void;
+  onRemoveMember: (name: string) => void;
+}) {
+  const uiText = useUiText();
+  const [tab, setTab] = useLocalStorage<RoomPanelTab, RoomPanelTab>(
+    TAB_STORAGE_KEY,
+    "members",
+    RoomPanelTabSchema,
+  );
+  const { width, setWidth, handlers } = useResizableWidth({
+    storageKey: WIDTH_STORAGE_KEY,
+    defaultWidth: 360,
+    minWidth: 280,
+    maxWidth: 640,
+    edge: "left",
+  });
+  const attention = props.requests.filter(
+    (requests) => requests.approvals.length > 0 || requests.userInputs.length > 0,
+  ).length;
+  const changedFiles = mergeRoomChangedFiles(
+    props.room.members.map((member, index) => ({
+      name: member.name,
+      files: extractMemberChangedFiles(props.structures[index]?.projection.turnItems, props.cwd),
+    })),
+  ).length;
+  const label = (text: string, badge: number, warn = false) => (
+    <span className="inline-flex items-center gap-1">
+      {text}
+      {badge > 0 ? (
+        <span
+          className={cn(
+            "rounded-full px-1 text-2xs tabular-nums",
+            warn
+              ? "bg-warning-surface text-warning-foreground font-medium"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {badge}
+        </span>
+      ) : null}
+    </span>
+  );
+  const firstMember = props.room.members[0];
+  return (
+    <aside
+      aria-label={uiText("Collaboration panel")}
+      className={cn(
+        "bg-background relative flex min-h-0 shrink-0 flex-col border-l",
+        props.overlay ? "absolute inset-y-0 right-0 z-30 shadow-xl" : "",
+      )}
+      style={
+        {
+          [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
+          width: `min(var(${RESIZABLE_WIDTH_PROPERTY}), 100%)`,
+        } as CSSProperties
+      }
+      data-collab-room-panel=""
+    >
+      <RightPanelResizeHandle
+        handlers={handlers}
+        label={uiText("Resize collaboration panel")}
+        tabIndex={0}
+        aria-valuenow={width}
+        aria-valuemin={280}
+        aria-valuemax={640}
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          setWidth(width + (event.key === "ArrowLeft" ? 16 : -16));
+        }}
+      />
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b ps-4 pe-2">
+        <span className="text-sm font-medium">{uiText("Collaboration panel")}</span>
+        <Button
+          className="ml-auto"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={uiText("Close panel")}
+          data-collab-room-panel-close=""
+          onClick={props.onClose}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      <InspectorTabBar<RoomPanelTab>
+        ariaLabel={uiText("Collaboration panel")}
+        tabs={ROOM_PANEL_TABS}
+        labels={{
+          members: label(uiText("Members"), attention, true),
+          changes: label(uiText("Edits"), changedFiles),
+          plans: uiText("Plans"),
+          artifacts: uiText("Artifacts"),
+        }}
+        value={tab}
+        onChange={setTab}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto pt-2" data-collab-room-panel-tab={tab}>
+        {tab === "members" ? (
+          <div className="flex flex-col gap-2 px-3 pb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
+                {props.room.queue.length > 0
+                  ? uiText("Up next: {names}", {
+                      names: props.room.queue.map((name) => `@${name}`).join(" → "),
+                    })
+                  : null}
+              </span>
+              {props.canAddMember ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  data-collab-room-panel-add-member=""
+                  onClick={props.onAddMember}
+                >
+                  <UserPlusIcon />
+                  {uiText("Add a member")}
+                </Button>
+              ) : null}
+            </div>
+            {props.room.members.map((member, index) => (
+              <MemberCard
+                key={member.threadId}
+                environmentId={props.environmentId}
+                room={props.room}
+                member={member}
+                structure={props.structures[index] ?? null}
+                requests={props.requests[index] ?? NO_REQUESTS}
+                cwd={props.cwd}
+                canRemove={props.canRemoveMembers}
+                onMention={props.onMention}
+                onRemove={props.onRemoveMember}
+              />
+            ))}
+          </div>
+        ) : null}
+        {tab === "changes" ? (
+          <ChangesTab
+            environmentId={props.environmentId}
+            room={props.room}
+            structures={props.structures}
+            cwd={props.cwd}
+          />
+        ) : null}
+        {tab === "plans" ? (
+          <PlansTab environmentId={props.environmentId} room={props.room} cwd={props.cwd} />
+        ) : null}
+        {tab === "artifacts" && firstMember !== undefined ? (
+          <ArtifactWall
+            key={firstMember.threadId}
+            environmentId={props.environmentId}
+            threadId={firstMember.threadId}
+            defaultScope="project"
+            scopeSwitchable={false}
+          />
+        ) : null}
+      </div>
+    </aside>
+  );
+}

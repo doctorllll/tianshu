@@ -197,6 +197,32 @@ export function useQuietThreadProjection(
   );
 }
 
+// Several threads' structures read together, keyed by their scoped keys joined by
+// newlines; the array keeps its identity while no member's structure changed.
+const quietThreadProjectionsAtomFamily = Atom.family((key: string) => {
+  const refs =
+    key === "" ? [] : key.split("\n").flatMap((part) => parseScopedThreadKey(part) ?? []);
+  let previous: ReadonlyArray<EnvironmentThreadStructure | null> = [];
+  return Atom.make((get) => {
+    const next = refs.map((ref) => get(environmentThreadDetails.quietThreadAtom(ref)));
+    if (
+      next.length === previous.length &&
+      next.every((value, index) => value === previous[index])
+    ) {
+      return previous;
+    }
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`web-quiet-thread-projections:${key}`));
+});
+
+/** Each thread's structure, in the order of `refs`; see useQuietThreadProjection. */
+export function useQuietThreadProjections(
+  refs: ReadonlyArray<ScopedThreadRef>,
+): ReadonlyArray<EnvironmentThreadStructure | null> {
+  return useAtomValue(quietThreadProjectionsAtomFamily(refs.map(scopedThreadKey).join("\n")));
+}
+
 /** The detail's live visit mark, which the thread structure leaves out. */
 export function useThreadLastVisitedAt(ref: ScopedThreadRef | null): DateTime.Utc | null {
   return useAtomValue(
