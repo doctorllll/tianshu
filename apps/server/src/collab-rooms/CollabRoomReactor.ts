@@ -111,6 +111,44 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /**
+   * A run cut short by a restart or a lost process may still be continued: the continuation is
+   * queued before the run's end reaches the room, and only runs once the server is up again.
+   * After it has been decided, the latest run of the chain says how the turn went.
+   */
+  const afterContinuation = Effect.fn("CollabRoomReactor.afterContinuation")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    yield* engine.awaitRestartContinuation(run);
+    const records = yield* projections.getThreadRecords(threadId, ["runs"]);
+    const runs = records.runs ?? [];
+    return latestRestartContinuation(
+      runs,
+      runs.find((candidate) => candidate.id === run.id) ?? run,
+    );
+  });
+
+  /** Settles the turn once a continuation queued for its run has been decided, unless it goes on. */
+  const settleAfterContinuation = Effect.fn("CollabRoomReactor.settleAfterContinuation")(
+    function* (
+      roomId: string,
+      threadId: ThreadId,
+      run: OrchestrationV2Run,
+      turnMessageId: CollabRoomTurn["messageId"],
+    ) {
+      const latest = yield* afterContinuation(threadId, run);
+      // A continuation still going settles the turn through its own end.
+      if (TERMINAL_RUN.has(latest.status)) yield* settle(roomId, threadId, latest, turnMessageId);
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a collaboration room could not wait for a continued turn", { cause }),
+        ),
+      ),
+  );
+
   const handle: CollabRoomReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
       if (event.type !== "run.updated" || !TERMINAL_RUN.has(event.payload.status)) return;
@@ -119,18 +157,26 @@ const make = Effect.gen(function* () {
       const matchesTurnMessage = event.payload.userMessageId === active.turn.messageId;
       if (!matchesTurnMessage && event.payload.restartContinuationOfRunId === undefined) return;
 
-      if (matchesTurnMessage && event.payload.status !== "cancelled") {
-        yield* settle(active.roomId, event.threadId, event.payload, active.turn.messageId);
+      let runs: ReadonlyArray<OrchestrationV2Run> | undefined;
+      if (!matchesTurnMessage) {
+        runs = (yield* projections.getThreadRecords(event.threadId, ["runs"])).runs ?? [];
+        if (!belongsToTurn(runs, event.payload, active.turn.messageId)) return;
+      }
+      // Waiting here would hold up every other room, so the wait goes on by itself.
+      if (yield* engine.restartContinuationPending(event.payload)) {
+        yield* Effect.forkDetach(
+          settleAfterContinuation(
+            active.roomId,
+            event.threadId,
+            event.payload,
+            active.turn.messageId,
+          ),
+        );
         return;
       }
-
-      const records = yield* projections.getThreadRecords(event.threadId, ["runs"]);
-      const runs = records.runs ?? [];
-      if (!matchesTurnMessage && !belongsToTurn(runs, event.payload, active.turn.messageId)) {
-        return;
-      }
-      if (event.payload.status === "cancelled" && hasRestartContinuation(runs, event.payload.id)) {
-        return;
+      if (event.payload.status === "cancelled") {
+        runs ??= (yield* projections.getThreadRecords(event.threadId, ["runs"])).runs ?? [];
+        if (hasRestartContinuation(runs, event.payload.id)) return;
       }
       yield* settle(active.roomId, event.threadId, event.payload, active.turn.messageId);
     },
@@ -145,20 +191,30 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  /** After a restart: a turn that ended while Tianshu was down has no event to wait for. */
+  /**
+   * After a restart: a turn that ended while Tianshu was down has no event to wait for. A turn the
+   * restart itself cut short is only over once its continuation has been decided.
+   */
   const reconcile = Effect.fn("CollabRoomReactor.reconcile")(function* (room: CollabRoom) {
-    for (const turn of activeTurnsOf(room)) {
-      const speaker = room.members.find((member) => member.name === turn.member);
-      if (speaker === undefined) continue;
-      const records = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
-      const runs = records.runs ?? [];
-      const root = runs.find((candidate) => candidate.userMessageId === turn.messageId);
-      if (root === undefined) continue;
-      const latest = latestRestartContinuation(runs, root);
-      if (TERMINAL_RUN.has(latest.status)) {
+    yield* Effect.forEach(
+      activeTurnsOf(room),
+      Effect.fnUntraced(function* (turn) {
+        const speaker = room.members.find((member) => member.name === turn.member);
+        if (speaker === undefined) return;
+        const records = yield* projections.getThreadRecords(speaker.threadId, ["runs"]);
+        const runs = records.runs ?? [];
+        const root = runs.find((candidate) => candidate.userMessageId === turn.messageId);
+        if (root === undefined) return;
+        const latest = latestRestartContinuation(runs, root);
+        if (!TERMINAL_RUN.has(latest.status)) return;
+        if (yield* engine.restartContinuationPending(latest)) {
+          yield* settleAfterContinuation(room.id, speaker.threadId, latest, turn.messageId);
+          return;
+        }
         yield* settle(room.id, speaker.threadId, latest, turn.messageId);
-      }
-    }
+      }),
+      { concurrency: "unbounded", discard: true },
+    );
   });
 
   const start: CollabRoomReactor["Service"]["start"] = Effect.fn("CollabRoomReactor.start")(
@@ -184,7 +240,7 @@ const make = Effect.gen(function* () {
                     }),
                   ),
                 ),
-              { discard: true },
+              { concurrency: "unbounded", discard: true },
             ),
           ),
         ),

@@ -17,6 +17,10 @@ const fixture = (
   options?: {
     readonly runs?: ReadonlyArray<Record<string, unknown>>;
     readonly messages?: ReadonlyArray<Record<string, unknown>>;
+    /** Stands in for the server: the runs it holds now, and a continuation it still has queued. */
+    readonly currentRuns?: () => ReadonlyArray<Record<string, unknown>>;
+    readonly continuationPending?: (runId: string) => boolean;
+    readonly awaitContinuation?: Effect.Effect<void>;
   },
 ) => {
   const handled: unknown[] = [];
@@ -28,10 +32,15 @@ const fixture = (
   ];
   const projections = {
     getThreadRecords: () =>
-      Effect.succeed({
-        runs: options?.runs ?? [],
+      Effect.sync(() => ({
+        runs: options?.currentRuns?.() ?? options?.runs ?? [],
         messages: options?.messages ?? defaultMessages,
-      }),
+      })),
+  };
+  const engine = {
+    restartContinuationPending: (run: { readonly id: string }) =>
+      Effect.succeed(options?.continuationPending?.(run.id) ?? false),
+    awaitRestartContinuation: () => options?.awaitContinuation ?? Effect.void,
   };
   const rooms = {
     turnOf: (threadId: string) =>
@@ -47,7 +56,7 @@ const fixture = (
   const layer = CollabRoomReactor.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(Orchestrator.OrchestratorV2, {} as never),
+        Layer.succeed(Orchestrator.OrchestratorV2, engine as never),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections as never),
         Layer.succeed(CollabRooms.CollabRooms, rooms as never),
       ),
@@ -231,6 +240,8 @@ it.effect("reconciles every finished branch among parallel activeTurns", () =>
         Layer.mergeAll(
           Layer.succeed(Orchestrator.OrchestratorV2, {
             streamDomainEvents: Stream.empty,
+            restartContinuationPending: () => Effect.succeed(false),
+            awaitRestartContinuation: () => Effect.void,
           } as never),
           Layer.succeed(ProjectionStore.ProjectionStoreV2, projections as never),
           Layer.succeed(CollabRooms.CollabRooms, rooms as never),
@@ -252,4 +263,158 @@ it.effect("reconciles every finished branch among parallel activeTurns", () =>
       reply: "Plan ok",
     });
   }),
+);
+
+/** Lets a fiber the reactor left running get to its end. */
+const settleDown = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
+  discard: true,
+});
+
+it.effect(
+  "waits for a continuation still queued for a cut-short run, and keeps waiting if one starts",
+  () =>
+    Effect.gen(function* () {
+      const decided = yield* Deferred.make<void>();
+      let runs: ReadonlyArray<Record<string, unknown>> = [
+        { id: "run-1", status: "cancelled", userMessageId: "m-turn" },
+      ];
+      const { handled, layer } = fixture("unused", {
+        currentRuns: () => runs,
+        continuationPending: (runId) => runId === "run-1",
+        awaitContinuation: Deferred.await(decided),
+      });
+      yield* Effect.gen(function* () {
+        const reactor = yield* CollabRoomReactor.CollabRoomReactor;
+        yield* reactor.handle(ended({ id: "run-1", status: "cancelled" }));
+        yield* settleDown;
+        // The cancelled run does not end the turn while its continuation is still queued.
+        assert.deepStrictEqual(handled, []);
+        runs = [
+          ...runs,
+          {
+            id: "run-2",
+            status: "running",
+            userMessageId: "m-restart",
+            restartContinuationOfRunId: "run-1",
+          },
+        ];
+        yield* Deferred.succeed(decided, undefined);
+        yield* settleDown;
+        // The continuation is going on: its own end settles the turn.
+        assert.deepStrictEqual(handled, []);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("settles a cut-short run as it ended once no continuation came of it", () =>
+  Effect.gen(function* () {
+    const decided = yield* Deferred.make<void>();
+    const { handled, layer } = fixture("unused", {
+      runs: [{ id: "run-1", status: "cancelled", userMessageId: "m-turn" }],
+      continuationPending: (runId) => runId === "run-1",
+      awaitContinuation: Deferred.await(decided),
+    });
+    yield* Effect.gen(function* () {
+      const reactor = yield* CollabRoomReactor.CollabRoomReactor;
+      yield* reactor.handle(ended({ id: "run-1", status: "cancelled" }));
+      yield* settleDown;
+      assert.deepStrictEqual(handled, []);
+      yield* Deferred.succeed(decided, undefined);
+      yield* settleDown;
+    }).pipe(Effect.provide(layer));
+    assert.strictEqual(handled.length, 1);
+    assert.deepInclude((handled[0] as { event: Record<string, unknown> }).event, {
+      type: "turn_settled",
+      messageId: "m-turn",
+      ok: false,
+      detail: "cancelled",
+    });
+  }),
+);
+
+it.effect(
+  "after a restart, a turn the restart cut short waits for its continuation instead of failing",
+  () =>
+    Effect.gen(function* () {
+      const handled: unknown[] = [];
+      const settledDone = yield* Deferred.make<void>();
+      let runs: ReadonlyArray<Record<string, unknown>> = [
+        { id: "run-1", status: "cancelled", userMessageId: "m-p" },
+      ];
+      const room = {
+        id: "room-1",
+        projectId: "project-1",
+        title: "Restarted room",
+        members: [
+          { name: "Planner", strength: "", threadId: "thread-planner", introduced: true, seen: 1 },
+        ],
+        messages: [],
+        status: "running",
+        active: { member: "Planner", messageId: "m-p" },
+        activeTurns: [{ member: "Planner", messageId: "m-p" }],
+        queue: [],
+        hops: 0,
+        maxHops: 4,
+        lastSpeaker: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+      const projections = {
+        getThreadRecords: () =>
+          Effect.sync(() => ({
+            runs,
+            messages: [
+              { id: "m-p2-reply", role: "assistant", runId: "run-2", text: "Picked it up again" },
+            ],
+          })),
+      };
+      const rooms = {
+        turnOf: () => Effect.void,
+        handle: (roomId: string, event: unknown) =>
+          Effect.sync(() => void handled.push({ roomId, event })).pipe(
+            Effect.andThen(Deferred.succeed(settledDone, undefined)),
+          ),
+        all: Effect.succeed([room]),
+      };
+      const layer = CollabRoomReactor.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(Orchestrator.OrchestratorV2, {
+              streamDomainEvents: Stream.empty,
+              restartContinuationPending: (run: { readonly id: string }) =>
+                Effect.succeed(run.id === "run-1"),
+              // The server continues the run, and the continuation finishes, while the room waits.
+              awaitRestartContinuation: () =>
+                Effect.sync(() => {
+                  runs = [
+                    ...runs,
+                    {
+                      id: "run-2",
+                      status: "completed",
+                      userMessageId: "m-restart",
+                      restartContinuationOfRunId: "run-1",
+                    },
+                  ];
+                }),
+            } as never),
+            Layer.succeed(ProjectionStore.ProjectionStoreV2, projections as never),
+            Layer.succeed(CollabRooms.CollabRooms, rooms as never),
+          ),
+        ),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const reactor = yield* CollabRoomReactor.CollabRoomReactor;
+          yield* reactor.start();
+          yield* Deferred.await(settledDone);
+        }).pipe(Effect.provide(layer)),
+      );
+      assert.strictEqual(handled.length, 1);
+      assert.deepInclude((handled[0] as { event: Record<string, unknown> }).event, {
+        type: "turn_settled",
+        messageId: "m-p",
+        ok: true,
+        reply: "Picked it up again",
+      });
+    }),
 );
