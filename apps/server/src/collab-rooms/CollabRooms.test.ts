@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 
 import * as CollabRooms from "./CollabRooms.ts";
@@ -374,4 +375,85 @@ it.effect("updates maxHops, adds/removes idle members, and refuses removing acti
       ["Planner", "Reviewer"],
     );
   }),
+);
+
+/** Lets the naming the room starts by itself get to its end. */
+const settleDown = Effect.forEach(Array.from({ length: 100 }), () => Effect.yieldNow, {
+  discard: true,
+});
+
+/** A runner that opens sessions the way the server names them, and titles rooms on request. */
+const namingSetup = (titleFor: (text: string) => Effect.Effect<string | undefined>) =>
+  Effect.gen(function* () {
+    const rooms = yield* CollabRooms.make;
+    const asked: string[] = [];
+    const renamed: Array<[string, string]> = [];
+    yield* rooms.setRunner({
+      createThread: ({ roomId, index }) =>
+        Effect.succeed(`thread:room:${roomId}:${index}` as never),
+      attachThread: ({ threadId }) => Effect.succeed(threadId),
+      deleteThread: () => Effect.void,
+      sendTurn: () => Effect.void,
+      stopTurn: () => Effect.void,
+      titleFor: ({ text }) => {
+        asked.push(text);
+        return titleFor(text);
+      },
+      renameThread: (threadId, title) => Effect.sync(() => void renamed.push([threadId, title])),
+    });
+    return { rooms, asked, renamed };
+  });
+
+it.effect("names an unnamed room from its first message, and the sessions made for it", () =>
+  Effect.gen(function* () {
+    const { rooms, asked, renamed } = yield* namingSetup(() => Effect.succeed("Novels for March"));
+    const { roomId } = yield* rooms.create({ ...input, title: "Project one", autoTitle: true });
+    assert.strictEqual((yield* onlyRoom(rooms)).titleAuto, true);
+    yield* rooms.post({ roomId, text: "@Planner pick three novels for March" });
+    yield* settleDown;
+    // Who the message is for is left out of what it is about.
+    assert.deepStrictEqual(asked, ["pick three novels for March"]);
+    const room = yield* onlyRoom(rooms);
+    assert.strictEqual(room.title, "Novels for March");
+    assert.strictEqual(room.titleAuto, false);
+    assert.deepStrictEqual(renamed, [
+      [`thread:room:${roomId}:0`, "Novels for March · Planner"],
+      [`thread:room:${roomId}:1`, "Novels for March · Writer"],
+    ]);
+    // Only the first message names it.
+    yield* rooms.post({ roomId, text: "@Writer and a fourth one" });
+    yield* settleDown;
+    assert.deepStrictEqual(asked, ["pick three novels for March"]);
+  }),
+);
+
+it.effect(
+  "keeps a name the user gave, before the room was opened or while it was being named",
+  () =>
+    Effect.gen(function* () {
+      const named = yield* namingSetup(() => Effect.succeed("Generated"));
+      const { roomId } = yield* named.rooms.create(input);
+      yield* named.rooms.post({ roomId, text: "@Planner hello" });
+      yield* settleDown;
+      assert.deepStrictEqual(named.asked, []);
+      assert.strictEqual((yield* onlyRoom(named.rooms)).title, "Book club");
+
+      const gate = yield* Deferred.make<void>();
+      const racing = yield* namingSetup(() =>
+        Deferred.await(gate).pipe(Effect.as("Generated" as string | undefined)),
+      );
+      const second = yield* racing.rooms.create({
+        ...input,
+        title: "Project one",
+        autoTitle: true,
+      });
+      yield* racing.rooms.post({ roomId: second.roomId, text: "@Planner hello" });
+      yield* settleDown;
+      yield* racing.rooms.update({ roomId: second.roomId, title: "My own name" });
+      yield* Deferred.succeed(gate, undefined);
+      yield* settleDown;
+      const room = yield* onlyRoom(racing.rooms);
+      assert.strictEqual(room.title, "My own name");
+      assert.deepStrictEqual(racing.renamed, []);
+    }),
 );

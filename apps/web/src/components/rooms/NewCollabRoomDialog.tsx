@@ -145,6 +145,8 @@ function RoomForm(props: {
       input: {
         projectId: chosen.id as ProjectId,
         title: title.trim() || chosen.title,
+        // Left unnamed, the room is named from its first message, as a new thread is.
+        ...(title.trim() === "" ? { autoTitle: true } : {}),
         maxHops: Number(maxHops),
         members: ready.map(({ member, target, name }) => ({
           name,

@@ -101,6 +101,8 @@ export const CollabRoom = Schema.Struct({
   maxHops: PositiveInt,
   /** The member who spoke last: the one a message without an @ goes to. */
   lastSpeaker: Schema.NullOr(TrimmedNonEmptyString),
+  /** The user left the room unnamed: its first message names it, as a new thread is named. */
+  titleAuto: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -122,7 +124,10 @@ export type CollabRoomMemberInput = typeof CollabRoomMemberInput.Type;
 
 export const CreateCollabRoomInput = Schema.Struct({
   projectId: ProjectId,
+  /** Shown until the first message names the room, when `autoTitle` is set. */
   title: TrimmedNonEmptyString,
+  /** The user gave no name: title the room from its first message. */
+  autoTitle: Schema.optional(Schema.Boolean),
   maxHops: PositiveInt,
   members: Schema.Array(CollabRoomMemberInput),
 });

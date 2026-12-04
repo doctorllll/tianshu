@@ -117,6 +117,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
@@ -1355,6 +1356,9 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
   );
   const collabRooms = Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms));
+  const textGeneration = Option.getOrUndefined(
+    yield* Effect.serviceOption(TextGeneration.TextGeneration),
+  );
 
   /** The sub-session's first message: its task, then the parent's plan to align with. */
   const delegatedTaskText = (parentThreadId: ThreadId, task: string) =>
@@ -2943,6 +2947,51 @@ const make = Effect.gen(function* () {
         reason: "The user stopped the room.",
       });
     }, Effect.mapError(roomFailure)),
+    // The same title model, instructions and prompt a new thread's first message gets.
+    titleFor: Effect.fn("OrchestratorMcpService.collabRoomTitle")(
+      function* ({ projectId, text }) {
+        if (textGeneration === undefined) return undefined;
+        const project = yield* requireProject(projectId);
+        const settings = resolveProjectSettings(
+          yield* serverSettings.getSettings,
+          projectId,
+          project,
+        ).settings;
+        const result = yield* textGeneration.generateThreadTitle({
+          cwd: project.workspaceRoot,
+          message: text,
+          projectTitle: project.title,
+          attachments: [],
+          instructions: settings.threadTitleInstructions,
+          modelSelection: settings.textGenerationModelSelection,
+          projectId,
+        });
+        const title = result.title.trim();
+        return title === "" || title === "New thread" ? undefined : title;
+      },
+      (effect) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Collaboration room title generation failed", { cause }).pipe(
+              Effect.as(undefined),
+            ),
+          ),
+        ),
+    ),
+    renameThread: (threadId, title) =>
+      DateTime.now.pipe(
+        Effect.flatMap((at) =>
+          threadManagement.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make(
+              `server:room:rename:${threadId}:${DateTime.toEpochMillis(at)}`,
+            ),
+            threadId,
+            title,
+          }),
+        ),
+        Effect.ignore,
+      ),
   };
   if (collabRooms !== undefined) {
     yield* collabRooms.setRunner(collabRoomRunner);

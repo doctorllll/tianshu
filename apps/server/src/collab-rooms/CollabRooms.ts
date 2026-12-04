@@ -77,6 +77,13 @@ export interface CollabRoomRunner {
     readonly text: string;
   }) => Effect.Effect<void, RunnerFailure>;
   readonly stopTurn: (threadId: ThreadId) => Effect.Effect<void, RunnerFailure>;
+  /** A title for a room from its first message, as a new thread gets one; none when it fails. */
+  readonly titleFor?: (input: {
+    readonly projectId: ProjectId;
+    readonly text: string;
+  }) => Effect.Effect<string | undefined>;
+  /** Renames a member's session after the room it was made for. */
+  readonly renameThread?: (threadId: ThreadId, title: string) => Effect.Effect<void>;
 }
 
 const RoomsJson = Schema.fromJsonString(Schema.Array(CollabRoom));
@@ -369,6 +376,7 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
         hops: 0,
         maxHops: input.maxHops,
         lastSpeaker: null,
+        ...(input.autoTitle === true ? { titleAuto: true } : {}),
         createdAt: at,
         updatedAt: at,
       });
@@ -376,16 +384,63 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
     },
   );
 
+  /** Names a room the user left unnamed from its first message, and the sessions made for it. */
+  const nameRoom = Effect.fn("CollabRooms.nameRoom")(
+    function* (roomId: string, text: string) {
+      const run = yield* awaitRunner;
+      const room = yield* find(roomId);
+      if (run?.titleFor === undefined || room === undefined) return;
+      // Who a message is for says nothing about what it is about.
+      const words = text
+        .replace(/(^|\s)@\S+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (words === "") return;
+      const title = yield* run.titleFor({ projectId: room.projectId, text: words });
+      if (title === undefined) return;
+      const named = yield* perRoom.withLock(
+        roomId,
+        Effect.gen(function* () {
+          const current = yield* find(roomId);
+          // Named by the user meanwhile, or gone.
+          if (current === undefined || current.titleAuto !== true) return undefined;
+          const next = { ...current, title, titleAuto: false, updatedAt: yield* now };
+          yield* replace(next);
+          return next;
+        }),
+      );
+      if (named === undefined || run.renameThread === undefined) return;
+      const renameThread = run.renameThread;
+      // A session brought into the room keeps the name it had.
+      yield* Effect.forEach(
+        named.members.filter((member) => member.threadId.startsWith(`thread:room:${roomId}:`)),
+        (member) => renameThread(member.threadId, `${title} · ${member.name}`),
+        { discard: true },
+      );
+    },
+    (effect, roomId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a collaboration room could not be named", { roomId, cause }),
+        ),
+      ),
+  );
+
   const post: CollabRooms["Service"]["post"] = Effect.fn("CollabRooms.post")(function* (input) {
-    if ((yield* find(input.roomId)) === undefined) {
+    const room = yield* find(input.roomId);
+    if (room === undefined) {
       return yield* new CollabRoomError({ message: "This room no longer exists." });
     }
+    const firstWords =
+      room.titleAuto === true && !room.messages.some((message) => message.author === "user");
     yield* handle(input.roomId, {
       type: "user_posted",
       text: input.text,
       at: yield* now,
       ...(input.parallel !== undefined ? { parallel: input.parallel } : {}),
     });
+    // Naming waits on a model; the message does not.
+    if (firstWords) yield* Effect.forkDetach(nameRoom(input.roomId, input.text));
   });
 
   const update: CollabRooms["Service"]["update"] = Effect.fn("CollabRooms.update")(
@@ -443,6 +498,8 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
           yield* replace({
             ...current,
             title: nextTitle,
+            // A name the user gives is kept.
+            ...(input.title?.trim() && current.titleAuto === true ? { titleAuto: false } : {}),
             members: nextMembers,
             maxHops: input.maxHops ?? current.maxHops,
             queue: nextQueue,
