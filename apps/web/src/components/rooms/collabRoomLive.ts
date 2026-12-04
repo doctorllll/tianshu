@@ -451,6 +451,14 @@ export function mergeRoomChangedFiles(
   );
 }
 
+/**
+ * The path to reveal in a member's diff view, which names files from the session's folder:
+ * a file outside that folder still shows as an absolute path, so it only opens the turn.
+ */
+export function memberDiffRevealPath(displayPath: string): string | undefined {
+  return /^(?:\/|[A-Za-z]:[\\/])/.test(displayPath) ? undefined : displayPath;
+}
+
 /** What a member's session is doing now: the label of its latest running or waiting work item. */
 export function latestMemberActivity(
   turnItems: ReadonlyArray<{ readonly type: string; readonly status: string }> | undefined,

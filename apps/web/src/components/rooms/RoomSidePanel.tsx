@@ -59,6 +59,7 @@ import {
   activeTurnsOf,
   extractMemberChangedFiles,
   latestMemberActivity,
+  memberDiffRevealPath,
   memberReplyCount,
   mergeRoomChangedFiles,
   type RoomChangedFile,
@@ -86,7 +87,9 @@ function useOpenMemberDiff(environmentId: EnvironmentId) {
   const navigate = useNavigate();
   return (member: CollabRoomMember, runId: RunId | null, path: string) => {
     const ref = scopeThreadRef(environmentId, member.threadId);
-    if (runId !== null) useDiffPanelStore.getState().selectTurn(ref, runId, path);
+    if (runId !== null) {
+      useDiffPanelStore.getState().selectTurn(ref, runId, memberDiffRevealPath(path));
+    }
     useRightPanelStore.getState().open(ref, "diff");
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
@@ -344,7 +347,7 @@ function ChangedFileRow(props: {
         disabled={latest === undefined || latestMember === undefined}
         onClick={() => {
           if (latest !== undefined && latestMember !== undefined) {
-            props.onOpen(latestMember, latest.runId, latest.path);
+            props.onOpen(latestMember, latest.runId, file.displayPath);
           }
         }}
       >
@@ -373,7 +376,7 @@ function ChangedFileRow(props: {
                     disabled={member === undefined}
                     data-collab-room-panel-file-member={entry.name}
                     onClick={() => {
-                      if (member !== undefined) props.onOpen(member, entry.runId, entry.path);
+                      if (member !== undefined) props.onOpen(member, entry.runId, file.displayPath);
                     }}
                   />
                 }

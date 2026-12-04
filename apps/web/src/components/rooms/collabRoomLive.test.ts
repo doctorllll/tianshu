@@ -12,6 +12,7 @@ import {
   formatTurnDuration,
   latestMemberActivity,
   loadCustomPlaybooks,
+  memberDiffRevealPath,
   memberReplyCount,
   mergeRoomChangedFiles,
   removeCustomPlaybook,
@@ -461,5 +462,22 @@ describe("collabRoomLive routing and timeline helpers", () => {
     ]);
     const afterRemove = removeCustomPlaybook(loadCustomPlaybooks(storage), "pb-1");
     expect(afterRemove).toEqual([]);
+  });
+});
+
+describe("memberDiffRevealPath", () => {
+  it("reveals a file named from the room's folder", () => {
+    const [file] = extractMemberChangedFiles(
+      [{ type: "file_change", fileName: "/repo/app/docs/outline.md" }],
+      "/repo/app/",
+    );
+    expect(file?.displayPath).toBe("docs/outline.md");
+    expect(memberDiffRevealPath(file!.displayPath)).toBe("docs/outline.md");
+  });
+
+  it("only opens the turn for a file outside the room's folder", () => {
+    expect(memberDiffRevealPath("/elsewhere/notes.md")).toBeUndefined();
+    expect(memberDiffRevealPath("C:\\elsewhere\\notes.md")).toBeUndefined();
+    expect(memberDiffRevealPath("C:/elsewhere/notes.md")).toBeUndefined();
   });
 });
