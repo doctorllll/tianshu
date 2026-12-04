@@ -1,6 +1,6 @@
 import { uiText } from "../../i18n";
 import { InboxStatusMark } from "./InboxStatusMark";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { useWorkbenchInboxStore } from "../../workbenchInboxStore";
 import { inboxThreadKey } from "../../workbenchInbox";
 import { groupAttentionCounts } from "../../sidebarInboxPresentation";
@@ -12,7 +12,8 @@ export function InboxGroupBadge({
   threadKeys: ReadonlySet<string> | undefined;
   fallbackCount?: number;
 }) {
-  const threads = useThreadShells();
+  // Approvals and failures are real shell changes; streaming ticks are not.
+  const threads = useQuietThreadShells();
   const acknowledged = useWorkbenchInboxStore((state) => state.acknowledgedErrors);
   const counts = groupAttentionCounts(
     threads.filter((thread) => threadKeys?.has(inboxThreadKey(thread))),

@@ -124,7 +124,8 @@ import {
   readThreadShell,
   readProjects,
   useProjects,
-  useThreadShells,
+  useQuietThreadShells,
+  useThreadShell,
   waitForProjectRemoval,
 } from "../state/entities";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -524,6 +525,10 @@ const ThreadProjectTagContext = createContext<ReadonlyMap<string, ThreadProjectT
 const MORE_PROJECTS_EXPANSION_KEY = "project-first:more";
 const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const uiText = useUiText();
+  // The sidebar arranges rows from quiet shells, which hold still while a thread
+  // streams; reading the live shell here re-renders only this row per tick.
+  const thread =
+    useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
   const {
     orderedProjectThreadKeys,
     isActive,
@@ -549,7 +554,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     attemptArchiveThread,
     openPrLink,
     onFileDropThreads,
-    thread,
   } = props;
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(thread.environmentId, AuthPreviewOperateScope);
@@ -4015,7 +4019,10 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
     categories,
     groups,
   } = useSidebarCategories();
-  const allLiveThreads = useThreadShells();
+  // Quiet shells: a streaming thread's ticks re-render only its own row (see
+  // SidebarThreadRow), not the whole sidebar with its grouping and categories.
+  // Activity order and counts catch up at the thread's next real change.
+  const allLiveThreads = useQuietThreadShells();
   // A room's members are reached from the room, not from the thread list.
   const roomThreadKeys = useCollabRoomThreadKeys(usePrimaryEnvironmentId());
   const liveSidebarThreads =
