@@ -12629,5 +12629,13 @@
   "1201e9daf58b69d9": "Remove {name}?",
   "645c72d785cf6dc1": "Open the diff from {name}",
   "cf991e21f3bb10ad": "No member has changed a file yet.",
-  "2e654f9ac59ee376": "{files} files, changed {changes} times"
+  "2e654f9ac59ee376": "{files} files, changed {changes} times",
+  "aee9c909c8ccd3c8": "Video generation",
+  "a2a8a76d7e3f90f1": "Videos left / total",
+  "9d50df94cbd81bbf": "MiniMax Code is not signed in to a MiniMax account.",
+  "98838244667b0d81": "MiniMax Code's sign-in has expired; open MiniMax Code to renew it.",
+  "56e4dbcd513cca37": "MiniMax returned no plan quota for this account.",
+  "76b518620234ee2e": "MiniMax refused the quota reading; sign in to MiniMax Code again.",
+  "a822f5f1fc5e94c8": "Could not read the MiniMax plan quota.",
+  "a7754dc1e4f52bb3": "Models"
 }

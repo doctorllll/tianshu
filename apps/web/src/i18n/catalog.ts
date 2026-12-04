@@ -10018,4 +10018,13 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Open the diff from {name}": "打开 {name} 的改动",
   "No member has changed a file yet.": "成员还没改过文件。",
   "{files} files, changed {changes} times": "{files} 个文件，共改动 {changes} 次",
+  "Video generation": "视频生成",
+  "Videos left / total": "剩余 / 总次数",
+  "MiniMax Code is not signed in to a MiniMax account.": "MiniMax Code 没有登录 MiniMax 账号。",
+  "MiniMax Code's sign-in has expired; open MiniMax Code to renew it.":
+    "MiniMax Code 的登录已过期，打开 MiniMax Code 续一下登录。",
+  "MiniMax returned no plan quota for this account.": "MiniMax 没有返回这个账号的套餐额度。",
+  "MiniMax refused the quota reading; sign in to MiniMax Code again.":
+    "MiniMax 拒绝了额度查询，请在 MiniMax Code 里重新登录。",
+  "Could not read the MiniMax plan quota.": "读不到 MiniMax 套餐额度。",
 };

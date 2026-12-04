@@ -453,6 +453,234 @@ const readAntigravityPlanUsage = Effect.fn("AcpPlanUsage.antigravity")(function*
   } satisfies AcpPlanUsage;
 });
 
+const MCODE_EXECUTABLE = /^mcode(?:\.exe|\.cmd)?$/i;
+
+/** MiniMax Code as an ACP server (`mcode acp`), launched directly or through `env`. */
+export function isMcodeAcpCommand(
+  commandPath: string,
+  commandArgs: ReadonlyArray<string>,
+): boolean {
+  const parts = [commandPath, ...commandArgs];
+  const at = parts.findIndex((part) => MCODE_EXECUTABLE.test(part.split(/[\\/]/).pop() ?? ""));
+  return at >= 0 && parts[at + 1] === "acp";
+}
+
+/** Where MiniMax Code reads its quota, by the region its sign-in belongs to. */
+const MINIMAX_QUOTA_HOSTS: Readonly<Record<string, string>> = {
+  cn: "https://www.minimaxi.com",
+  en: "https://platform.minimax.io",
+};
+
+/** The region MiniMax Code signed in to, from `preferences/mcode-region.json`. */
+export function minimaxRegion(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const preferences: unknown = JSON.parse(text);
+    const regions =
+      isRecord(preferences) && isRecord(preferences.regions) ? preferences.regions : {};
+    const region = stringOf(regions.prod);
+    return region !== undefined && region in MINIMAX_QUOTA_HOSTS ? region : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The newest access token of MiniMax Code's sign-in (`auth.json`), with when it expires. */
+export function minimaxSignIn(
+  text: string,
+): { readonly accessToken: string; readonly expiresAtMs: number | undefined } | undefined {
+  let auth: unknown;
+  try {
+    auth = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const records = isRecord(auth) && isRecord(auth.records) ? Object.values(auth.records) : [];
+  return records
+    .filter(isRecord)
+    .flatMap((record) => {
+      const accessToken = stringOf(record.accessToken);
+      return accessToken ? [{ accessToken, expiresAtMs: numberOf(record.expiresAtMs) }] : [];
+    })
+    .toSorted((a, b) => (b.expiresAtMs ?? 0) - (a.expiresAtMs ?? 0))[0];
+}
+
+/** One limit of a `model_remains` entry: `usage_count` is what is left, as MiniMax Code reads it. */
+function minimaxLimit(entry: Record<string, unknown>, period: "interval" | "weekly") {
+  const prefix = period === "interval" ? "current_interval" : "current_weekly";
+  // Status 3 is a limit the plan does not count.
+  if (numberOf(entry[`${prefix}_status`]) === 3) return undefined;
+  const total = numberOf(entry[`${prefix}_total_count`]);
+  const left = numberOf(entry[`${prefix}_usage_count`]);
+  const remainingPercent =
+    numberOf(entry[`${prefix}_remaining_percent`]) ??
+    (total !== undefined && total > 0 && left !== undefined ? (left / total) * 100 : undefined);
+  if (remainingPercent === undefined) return undefined;
+  const start = numberOf(entry[period === "interval" ? "start_time" : "weekly_start_time"]);
+  const end = numberOf(entry[period === "interval" ? "end_time" : "weekly_end_time"]);
+  const spanMins =
+    start !== undefined && end !== undefined && end > start
+      ? Math.round((end - start) / 60_000)
+      : undefined;
+  const resetsAt = end !== undefined && end > 0 ? isoFromMillis(end) : undefined;
+  return {
+    usedPercent: clampPercent(100 - remainingPercent),
+    mins: spanMins ?? (period === "interval" ? 5 * HOUR : WEEK),
+    ...(resetsAt ? { resetsAt } : {}),
+    ...(total !== undefined && total > 0 && left !== undefined
+      ? { amount: `${Math.max(0, left)} / ${total}` }
+      : {}),
+  };
+}
+
+/**
+ * `GET /v1/api/openplatform/coding_plan/remains` as quota windows: the plan's own five-hour and
+ * weekly limits, and video generation (counted in tasks) as a section of its own. A card with
+ * sections shows only them, so the model limits get a section too.
+ */
+export function minimaxQuota(reply: unknown): {
+  readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
+  readonly sections: ReadonlyArray<ServerProviderUsageSection>;
+} {
+  const entries =
+    isRecord(reply) && Array.isArray(reply.model_remains)
+      ? reply.model_remains.filter(isRecord)
+      : [];
+  const general = entries[0];
+  const windows: Array<ServerProviderUsageWindow> = [];
+  for (const period of ["interval", "weekly"] as const) {
+    const limit = general ? minimaxLimit(general, period) : undefined;
+    if (!limit) continue;
+    windows.push({
+      id: `general-${limit.mins}`,
+      kind: kindFor(limit.mins),
+      label: limit.mins === WEEK ? "Weekly" : durationLabel(limit.mins),
+      usedPercent: limit.usedPercent,
+      windowDurationMins: limit.mins,
+      source: "official",
+      ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}),
+    });
+  }
+  const video = entries.find(
+    (entry) =>
+      /video/i.test(stringOf(entry.model_name) ?? "") &&
+      (numberOf(entry.current_interval_total_count) ?? 0) > 0,
+  );
+  const gauges = (["interval", "weekly"] as const).flatMap((period) => {
+    const limit = video ? minimaxLimit(video, period) : undefined;
+    if (!limit) return [];
+    return [
+      {
+        label:
+          limit.mins === WEEK ? "Weekly" : limit.mins === DAY ? "Daily" : durationLabel(limit.mins),
+        usedPercent: limit.usedPercent,
+        source: "official" as const,
+        hint: "Videos left / total",
+        ...(limit.amount ? { amount: limit.amount } : {}),
+        ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}),
+      },
+    ];
+  });
+  if (gauges.length === 0) return { windows, sections: [] };
+  const models: ServerProviderUsageSection = {
+    title: "Models",
+    gauges: windows.map((window) => ({
+      label: window.label,
+      usedPercent: window.usedPercent,
+      source: "official" as const,
+      ...(window.resetsAt ? { resetsAt: window.resetsAt } : {}),
+    })),
+    facts: [],
+    breakdowns: [],
+  };
+  return {
+    windows,
+    sections: [
+      ...(models.gauges.length ? [models] : []),
+      { title: "Video generation", gauges, facts: [], breakdowns: [] },
+    ],
+  };
+}
+
+const readMinimaxPlanUsage = Effect.fn("AcpPlanUsage.minimax")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dataDir =
+    environment.MINIMAX_DATA_DIR?.trim() || path.join(yield* HostProcess.HomeDirectory, ".minimax");
+  const checkedAt = yield* nowIso;
+  const readText = (file: string) =>
+    fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => undefined));
+  const preferred = minimaxRegion(
+    yield* readText(path.join(dataDir, "preferences", "mcode-region.json")),
+  );
+  const regions = preferred ? [preferred] : Object.keys(MINIMAX_QUOTA_HOSTS);
+  let found: { region: string; signIn: NonNullable<ReturnType<typeof minimaxSignIn>> } | undefined;
+  for (const region of regions) {
+    const text = yield* readText(
+      path.join(dataDir, "auth", "prod", region, "mcode-public", "auth.json"),
+    );
+    const signIn = text === undefined ? undefined : minimaxSignIn(text);
+    if (signIn) {
+      found = { region, signIn };
+      break;
+    }
+  }
+  if (!found) {
+    return {
+      usageLimits: makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "unsupported",
+        message: "MiniMax Code is not signed in to a MiniMax account.",
+      }),
+    } satisfies AcpPlanUsage;
+  }
+  // MiniMax Code renews its own sign-in; renewing it here would rotate the token under it.
+  const nowMs = yield* Clock.currentTimeMillis;
+  if (found.signIn.expiresAtMs !== undefined && found.signIn.expiresAtMs <= nowMs) {
+    return {
+      usageLimits: makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "probeFailed",
+        message: "MiniMax Code's sign-in has expired; open MiniMax Code to renew it.",
+      }),
+    } satisfies AcpPlanUsage;
+  }
+  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+  // The request MiniMax Code makes for its own quota line.
+  const url = new URL(
+    "/v1/api/openplatform/coding_plan/remains",
+    MINIMAX_QUOTA_HOSTS[found.region],
+  );
+  url.searchParams.set("business", "Agent");
+  url.searchParams.set("device_platform", "mcode");
+  const response = yield* client.execute(
+    HttpClientRequest.get(url.toString()).pipe(
+      HttpClientRequest.setHeaders({
+        Accept: "application/json",
+        Authorization: `Bearer ${found.signIn.accessToken}`,
+      }),
+    ),
+  );
+  const body = yield* response.json;
+  const status =
+    isRecord(body) && isRecord(body.base_resp) ? numberOf(body.base_resp.status_code) : 0;
+  const { windows, sections } = status === 0 ? minimaxQuota(body) : { windows: [], sections: [] };
+  return {
+    usageLimits: windows.length
+      ? { ...makeUsageLimits({ checkedAt, windows }), sections }
+      : makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "probeFailed",
+          message:
+            status === 0
+              ? "MiniMax returned no plan quota for this account."
+              : "MiniMax refused the quota reading; sign in to MiniMax Code again.",
+        }),
+  } satisfies AcpPlanUsage;
+});
+
 const unreadable = (message: string) =>
   Effect.map(nowIso, (checkedAt): AcpPlanUsage => ({
     usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message }),
@@ -483,6 +711,13 @@ export function acpPlanUsageReader(
       Effect.timeout("15 seconds"),
       Effect.provide(FetchHttpClient.layer),
       Effect.catch(() => unreadable("Could not read Antigravity's quota from the App.")),
+    );
+  }
+  if (isMcodeAcpCommand(settings.commandPath, settings.commandArgs)) {
+    return readMinimaxPlanUsage(environment).pipe(
+      Effect.timeout("15 seconds"),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.catch(() => unreadable("Could not read the MiniMax plan quota.")),
     );
   }
   return undefined;

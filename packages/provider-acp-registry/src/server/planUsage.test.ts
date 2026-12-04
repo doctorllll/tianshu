@@ -5,6 +5,10 @@ import {
   antigravityQuota,
   isAntigravityAcpCommand,
   isFastctxAcpCommand,
+  isMcodeAcpCommand,
+  minimaxQuota,
+  minimaxRegion,
+  minimaxSignIn,
   zcodeCodingPlan,
   zcodeQuotaWindows,
 } from "./planUsage.ts";
@@ -157,5 +161,139 @@ describe("antigravityQuota", () => {
     );
     expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["acp"])).toBe(true);
     expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["models"])).toBe(false);
+  });
+});
+
+describe("MiniMax Code plan usage", () => {
+  it("knows MiniMax Code's ACP server, also behind env", () => {
+    expect(
+      isMcodeAcpCommand("/usr/bin/env", [
+        "MCODE_DISABLE_TELEMETRY=1",
+        "/home/someone/.minimax-code/bin/mcode",
+        "acp",
+      ]),
+    ).toBe(true);
+    expect(isMcodeAcpCommand("/opt/bin/mcode", ["acp"])).toBe(true);
+    expect(isMcodeAcpCommand("/opt/bin/mcode", ["exec", "acp"])).toBe(false);
+    expect(isMcodeAcpCommand("/opt/bin/zcode-acp-server", [])).toBe(false);
+  });
+
+  it("reads the signed-in region and the newest access token", () => {
+    expect(minimaxRegion('{"version":1,"regions":{"prod":"cn"}}')).toBe("cn");
+    expect(minimaxRegion('{"regions":{"prod":"mars"}}')).toBeUndefined();
+    expect(minimaxRegion("not json")).toBeUndefined();
+    expect(minimaxRegion(undefined)).toBeUndefined();
+    expect(
+      minimaxSignIn(
+        JSON.stringify({
+          schemaVersion: 1,
+          records: {
+            old: { accessToken: "token-old", expiresAtMs: 1000 },
+            new: { accessToken: "token-new", expiresAtMs: 2000 },
+            empty: { refreshToken: "only-refresh" },
+          },
+        }),
+      ),
+    ).toEqual({ accessToken: "token-new", expiresAtMs: 2000 });
+    expect(minimaxSignIn('{"records":{}}')).toBeUndefined();
+  });
+
+  it("turns the remains reply into the plan's windows and a video section", () => {
+    const hour = 3_600_000;
+    const start = Date.UTC(2026, 0, 5, 2);
+    const weekStart = Date.UTC(2026, 0, 4, 16);
+    const { windows, sections } = minimaxQuota({
+      base_resp: { status_code: 0, status_msg: "success" },
+      model_remains: [
+        {
+          model_name: "general",
+          start_time: start,
+          end_time: start + 5 * hour,
+          current_interval_remaining_percent: 65,
+          current_interval_status: 1,
+          weekly_start_time: weekStart,
+          weekly_end_time: weekStart + 7 * 24 * hour,
+          current_weekly_remaining_percent: 95,
+          current_weekly_status: 1,
+        },
+        {
+          model_name: "video",
+          start_time: weekStart + 8 * hour,
+          end_time: weekStart + 32 * hour,
+          current_interval_total_count: 3,
+          current_interval_usage_count: 2,
+          current_interval_status: 1,
+          weekly_start_time: weekStart,
+          weekly_end_time: weekStart + 7 * 24 * hour,
+          current_weekly_total_count: 21,
+          current_weekly_usage_count: 20,
+          current_weekly_status: 3,
+        },
+      ],
+    });
+    expect(windows).toEqual([
+      {
+        id: "general-300",
+        kind: "session",
+        label: "5 hours",
+        usedPercent: 35,
+        windowDurationMins: 300,
+        source: "official",
+        resetsAt: "2026-01-05T07:00:00.000Z",
+      },
+      {
+        id: "general-10080",
+        kind: "weekly",
+        label: "Weekly",
+        usedPercent: 5,
+        windowDurationMins: 10080,
+        source: "official",
+        resetsAt: "2026-01-11T16:00:00.000Z",
+      },
+    ]);
+    // The card shows only sections when there are any, so the model limits come first as one.
+    expect(sections.map((section) => section.title)).toEqual(["Models", "Video generation"]);
+    expect(sections[0]?.gauges).toEqual([
+      {
+        label: "5 hours",
+        usedPercent: 35,
+        source: "official",
+        resetsAt: "2026-01-05T07:00:00.000Z",
+      },
+      {
+        label: "Weekly",
+        usedPercent: 5,
+        source: "official",
+        resetsAt: "2026-01-11T16:00:00.000Z",
+      },
+    ]);
+    // `usage_count` is what is left; a limit the plan does not count (status 3) is left out.
+    expect(sections[1]?.gauges).toEqual([
+      {
+        label: "Daily",
+        usedPercent: expect.closeTo(33.33, 1),
+        source: "official",
+        hint: "Videos left / total",
+        amount: "2 / 3",
+        resetsAt: "2026-01-06T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("reads nothing from an empty or refused reply", () => {
+    expect(minimaxQuota({ base_resp: { status_code: 1004 } })).toEqual({
+      windows: [],
+      sections: [],
+    });
+  });
+});
+
+describe("MiniMax Code plan usage without video", () => {
+  it("leaves the model limits as plain windows", () => {
+    const { windows, sections } = minimaxQuota({
+      model_remains: [{ model_name: "general", current_interval_remaining_percent: 80 }],
+    });
+    expect(windows.map((window) => [window.label, window.usedPercent])).toEqual([["5 hours", 20]]);
+    expect(sections).toEqual([]);
   });
 });

@@ -21003,5 +21003,12 @@
   "1201e9daf58b69d9": "移除 {name}？",
   "645c72d785cf6dc1": "打开 {name} 的改动",
   "cf991e21f3bb10ad": "成员还没改过文件。",
-  "2e654f9ac59ee376": "{files} 个文件，共改动 {changes} 次"
+  "2e654f9ac59ee376": "{files} 个文件，共改动 {changes} 次",
+  "aee9c909c8ccd3c8": "视频生成",
+  "a2a8a76d7e3f90f1": "剩余 / 总次数",
+  "9d50df94cbd81bbf": "MiniMax Code 没有登录 MiniMax 账号。",
+  "98838244667b0d81": "MiniMax Code 的登录已过期，打开 MiniMax Code 续一下登录。",
+  "56e4dbcd513cca37": "MiniMax 没有返回这个账号的套餐额度。",
+  "76b518620234ee2e": "MiniMax 拒绝了额度查询，请在 MiniMax Code 里重新登录。",
+  "a822f5f1fc5e94c8": "读不到 MiniMax 套餐额度。"
 }
