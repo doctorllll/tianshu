@@ -280,6 +280,26 @@ describe("MiniMax Code plan usage", () => {
     ]);
   });
 
+  it("reads the main model entry even when video appears first in model_remains", () => {
+    const { windows, sections } = minimaxQuota({
+      model_remains: [
+        {
+          model_name: "video",
+          current_interval_total_count: 3,
+          current_interval_usage_count: 1,
+          current_interval_status: 1,
+        },
+        {
+          model_name: "general",
+          current_interval_remaining_percent: 60,
+          current_interval_status: 1,
+        },
+      ],
+    });
+    expect(windows.map((window) => [window.label, window.usedPercent])).toEqual([["5 hours", 40]]);
+    expect(sections.map((section) => section.title)).toEqual(["Models", "Video generation"]);
+  });
+
   it("reads nothing from an empty or refused reply", () => {
     expect(minimaxQuota({ base_resp: { status_code: 1004 } })).toEqual({
       windows: [],

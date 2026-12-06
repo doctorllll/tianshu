@@ -375,35 +375,36 @@ export const ArtifactWall = memo(function ArtifactWall({
     <section aria-label={uiText("Artifacts")} className="min-w-0 px-3 pt-2 pb-2" data-artifact-wall>
       {apple ? (
         <div className="mb-3 flex items-center gap-2">
-          <Menu>
-            <MenuTrigger
-              render={<Button size="sm" variant="secondary" />}
-              aria-label={uiText("Artifact scope")}
-              className={scopeSwitchable ? undefined : "hidden"}
-            >
-              {scope === "thread" ? uiText("This conversation") : uiText("This project")}
-              <ChevronDownIcon className="size-3" />
-            </MenuTrigger>
-            <MenuPopup>
-              {(
-                [
-                  ["thread", uiText("This conversation")],
-                  ["project", uiText("This project")],
-                ] as const
-              ).map(([value, label]) => (
-                <MenuItem
-                  key={value}
-                  onClick={() => {
-                    setScope(value);
-                    setFilter("all");
-                  }}
-                >
-                  {label}
-                  {scope === value ? <CheckIcon className="ml-auto size-3" /> : null}
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
+          {scopeSwitchable ? (
+            <Menu>
+              <MenuTrigger
+                render={<Button size="sm" variant="secondary" />}
+                aria-label={uiText("Artifact scope")}
+              >
+                {scope === "thread" ? uiText("This conversation") : uiText("This project")}
+                <ChevronDownIcon className="size-3" />
+              </MenuTrigger>
+              <MenuPopup>
+                {(
+                  [
+                    ["thread", uiText("This conversation")],
+                    ["project", uiText("This project")],
+                  ] as const
+                ).map(([value, label]) => (
+                  <MenuItem
+                    key={value}
+                    onClick={() => {
+                      setScope(value);
+                      setFilter("all");
+                    }}
+                  >
+                    {label}
+                    {scope === value ? <CheckIcon className="ml-auto size-3" /> : null}
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          ) : null}
           <Menu>
             <MenuTrigger
               render={<Button size="sm" variant="secondary" />}

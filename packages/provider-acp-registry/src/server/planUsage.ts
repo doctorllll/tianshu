@@ -546,7 +546,10 @@ export function minimaxQuota(reply: unknown): {
     isRecord(reply) && Array.isArray(reply.model_remains)
       ? reply.model_remains.filter(isRecord)
       : [];
-  const general = entries[0];
+  const general =
+    entries.find((entry) => (stringOf(entry.model_name) ?? "").toLowerCase() === "general") ??
+    entries.find((entry) => !/video/i.test(stringOf(entry.model_name) ?? "")) ??
+    entries[0];
   const windows: Array<ServerProviderUsageWindow> = [];
   for (const period of ["interval", "weekly"] as const) {
     const limit = general ? minimaxLimit(general, period) : undefined;
