@@ -12637,5 +12637,12 @@
   "56e4dbcd513cca37": "MiniMax returned no plan quota for this account.",
   "76b518620234ee2e": "MiniMax refused the quota reading; sign in to MiniMax Code again.",
   "a822f5f1fc5e94c8": "Could not read the MiniMax plan quota.",
-  "a7754dc1e4f52bb3": "Models"
+  "a7754dc1e4f52bb3": "Models",
+  "149440d55fd78d6f": "Type your answer...",
+  "d8ec15e1c245e882": "Your answer",
+  "f862eaf39fe6ee81": "Failed to submit answer.",
+  "6f59d3d791a570ef": "Failed to dismiss question.",
+  "deba6b341e6f56f0": "Could not upload file.",
+  "9ce3509c84b21bad": "Uploading...",
+  "57357a0fed331b3c": "Upload failed"
 }

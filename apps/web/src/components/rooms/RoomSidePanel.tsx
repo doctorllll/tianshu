@@ -5,10 +5,18 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  buildPendingUserInputAnswers,
+  setPendingUserInputCustomAnswer,
+  togglePendingUserInputOptionSelection,
+  type PendingUserInputDraftAnswer,
+} from "@t3tools/client-runtime/state/pending-user-input";
+import {
   derivePendingThreadRequests,
   fullAccessOverrideExplanation,
+  seedUserInputDraftAnswers,
   type PendingThreadRequests,
   type ThreadPendingApproval,
+  type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import {
   AuthOrchestrationOperateScope,
@@ -41,12 +49,14 @@ import { ThreadPlanPanel } from "~/components/chat/ThreadPlanPanel";
 import { RightPanelResizeHandle } from "~/components/preview/RightPanelResizeHandle";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Input } from "~/components/ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useDiffPanelStore } from "~/diffPanelStore";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useUiText } from "~/i18n/useUiText";
 import { cn } from "~/lib/utils";
+import { derivePendingUserInputProgress } from "~/pendingUserInput";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -165,6 +175,232 @@ function MemberApproval(props: {
   );
 }
 
+function MemberQuestion(props: {
+  environmentId: EnvironmentId;
+  member: CollabRoomMember;
+  userInput: ThreadPendingUserInput;
+  onOpenSession: () => void;
+}) {
+  const uiText = useUiText();
+  const canRespond = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.dismissUserInput, { reportFailure: false });
+  const [draftAnswers, setDraftAnswers] = useState<Record<string, PendingUserInputDraftAnswer>>(
+    () => seedUserInputDraftAnswers(props.userInput.questions, {}),
+  );
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const questions = props.userInput.questions;
+  const seededDrafts = seedUserInputDraftAnswers(questions, draftAnswers);
+  const progress = derivePendingUserInputProgress(questions, seededDrafts, questionIndex);
+  const activeQuestion = progress.activeQuestion;
+  const isResumable = props.userInput.responseCapability !== "not_resumable";
+  const builtAnswers = buildPendingUserInputAnswers(questions, seededDrafts);
+  const disabled = !canRespond || submitting || !isResumable;
+
+  const submit = async () => {
+    if (disabled || builtAnswers === null) return;
+    setSubmitting(true);
+    setError(null);
+    const result = await respond({
+      environmentId: props.environmentId,
+      input: {
+        threadId: props.member.threadId,
+        requestId: props.userInput.requestId,
+        answers: builtAnswers,
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(failure instanceof Error ? failure.message : uiText("Failed to submit answer."));
+    }
+    setSubmitting(false);
+  };
+
+  const handleDismiss = async () => {
+    if (!canRespond || submitting || !props.userInput.dismissible) return;
+    setSubmitting(true);
+    setError(null);
+    const result = await dismiss({
+      environmentId: props.environmentId,
+      input: {
+        threadId: props.member.threadId,
+        requestId: props.userInput.requestId,
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(failure instanceof Error ? failure.message : uiText("Failed to dismiss question."));
+    }
+    setSubmitting(false);
+  };
+
+  return (
+    <div
+      className="border-warning/50 bg-warning-surface mt-2 rounded-md border p-2 text-xs"
+      data-collab-room-panel-question={props.member.name}
+    >
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-warning-foreground flex items-center gap-1 font-medium">
+          <MessageCircleQuestionIcon className="size-3.5 shrink-0" />
+          {uiText("Has a question for you")}
+        </p>
+        {questions.length > 1 ? (
+          <span className="text-muted-foreground tabular-nums text-2xs">
+            {progress.questionIndex + 1} / {questions.length}
+          </span>
+        ) : null}
+      </div>
+      {activeQuestion !== null ? (
+        <div className="flex flex-col gap-1.5">
+          {activeQuestion.header ? (
+            <p className="text-muted-foreground text-2xs font-medium">{activeQuestion.header}</p>
+          ) : null}
+          <p className="text-foreground whitespace-pre-wrap break-words">
+            {activeQuestion.question}
+          </p>
+          {activeQuestion.options.length > 0 ? (
+            <div className="flex flex-col gap-1">
+              {activeQuestion.options.map((option) => {
+                const optionValue = option.value ?? option.label;
+                const selected =
+                  !progress.usingCustomAnswer &&
+                  progress.selectedOptionValues.includes(optionValue);
+                return (
+                  <button
+                    key={optionValue}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={disabled}
+                    data-collab-room-question-option={optionValue}
+                    className={cn(
+                      "rounded-md border px-2 py-1 text-left transition-colors",
+                      selected
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border/80 bg-background/70 text-foreground/85 hover:bg-background",
+                      disabled && "cursor-not-allowed opacity-50",
+                    )}
+                    onClick={() => {
+                      setError(null);
+                      setDraftAnswers((current) => ({
+                        ...current,
+                        [activeQuestion.id]: togglePendingUserInputOptionSelection(
+                          activeQuestion,
+                          current[activeQuestion.id],
+                          optionValue,
+                        ),
+                      }));
+                    }}
+                  >
+                    <span className="block font-medium">{option.label}</span>
+                    {option.description && option.description !== option.label ? (
+                      <span className="text-muted-foreground block text-2xs">
+                        {option.description}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {activeQuestion.allowCustomAnswer !== false || activeQuestion.options.length === 0 ? (
+            <Input
+              size="compact"
+              value={progress.customAnswer}
+              disabled={disabled}
+              aria-label={uiText("Your answer")}
+              placeholder={uiText("Type your answer...")}
+              data-collab-room-question-input={props.member.name}
+              onChange={(event) => {
+                const nextValue = event.currentTarget.value;
+                setError(null);
+                setDraftAnswers((current) => ({
+                  ...current,
+                  [activeQuestion.id]: setPendingUserInputCustomAnswer(
+                    activeQuestion,
+                    current[activeQuestion.id],
+                    nextValue,
+                  ),
+                }));
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  builtAnswers !== null &&
+                  !disabled
+                ) {
+                  event.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {!isResumable ? (
+        <p className="text-warning mt-1.5">
+          {uiText("The agent process is gone; stop or restart the member to respond.")}
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {questions.length > 1 ? (
+          <>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={progress.questionIndex === 0 || submitting}
+              onClick={() => setQuestionIndex(Math.max(0, progress.questionIndex - 1))}
+            >
+              {uiText("Previous")}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={progress.isLastQuestion || submitting}
+              onClick={() =>
+                setQuestionIndex(Math.min(questions.length - 1, progress.questionIndex + 1))
+              }
+            >
+              {uiText("Next")}
+            </Button>
+          </>
+        ) : null}
+        <Button
+          size="xs"
+          disabled={disabled || builtAnswers === null}
+          data-collab-room-question-submit={props.member.name}
+          onClick={() => void submit()}
+        >
+          {uiText("Submit answer")}
+        </Button>
+        {props.userInput.dismissible ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!canRespond || submitting}
+            data-collab-room-question-dismiss={props.member.name}
+            onClick={() => void handleDismiss()}
+          >
+            {uiText("Dismiss")}
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost" className="ml-auto" onClick={props.onOpenSession}>
+          {uiText("Open session")}
+        </Button>
+      </div>
+      {error !== null ? (
+        <p role="alert" className="text-destructive mt-1">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function MemberCard(props: {
   environmentId: EnvironmentId;
   room: CollabRoom;
@@ -267,27 +503,15 @@ function MemberCard(props: {
           approval={approval}
         />
       ))}
-      {userInputs.length > 0 ? (
-        <div
-          className="border-warning/50 bg-warning-surface mt-2 rounded-md border p-2 text-xs"
-          data-collab-room-panel-question={props.member.name}
-        >
-          <p className="text-warning-foreground mb-1 flex items-center gap-1 font-medium">
-            <MessageCircleQuestionIcon className="size-3.5" />
-            {uiText("Has a question for you")}
-          </p>
-          {userInputs.flatMap((input) =>
-            input.questions.slice(0, 2).map((question) => (
-              <p key={`${input.requestId}:${question.id}`} className="line-clamp-3">
-                {question.question}
-              </p>
-            )),
-          )}
-          <Button className="mt-1.5" size="xs" variant="outline" onClick={openSession}>
-            {uiText("Answer in its session")}
-          </Button>
-        </div>
-      ) : null}
+      {userInputs.map((userInput) => (
+        <MemberQuestion
+          key={userInput.requestId}
+          environmentId={props.environmentId}
+          member={props.member}
+          userInput={userInput}
+          onOpenSession={openSession}
+        />
+      ))}
       <div className="mt-2 flex flex-wrap items-center gap-1">
         <Button
           size="xs"
@@ -398,17 +622,11 @@ function ChangedFileRow(props: {
 function ChangesTab(props: {
   environmentId: EnvironmentId;
   room: CollabRoom;
-  structures: ReadonlyArray<EnvironmentThreadStructure | null>;
-  cwd: string | undefined;
+  files: ReadonlyArray<RoomChangedFile>;
 }) {
   const uiText = useUiText();
   const openDiff = useOpenMemberDiff(props.environmentId);
-  const files = mergeRoomChangedFiles(
-    props.room.members.map((member, index) => ({
-      name: member.name,
-      files: extractMemberChangedFiles(props.structures[index]?.projection.turnItems, props.cwd),
-    })),
-  );
+  const { files } = props;
   const membersByName = new Map(props.room.members.map((member) => [member.name, member]));
   if (files.length === 0) {
     return (
@@ -485,6 +703,7 @@ export function RoomSidePanel(props: {
   canRemoveMembers: boolean;
   canAddMember: boolean;
   onAddMember: () => void;
+  onAttachFiles?: (files: File[]) => void;
   onClose: () => void;
   onMention: (name: string) => void;
   onRemoveMember: (name: string) => void;
@@ -505,12 +724,12 @@ export function RoomSidePanel(props: {
   const attention = props.requests.filter(
     (requests) => requests.approvals.length > 0 || requests.userInputs.length > 0,
   ).length;
-  const changedFiles = mergeRoomChangedFiles(
+  const mergedChangedFiles = mergeRoomChangedFiles(
     props.room.members.map((member, index) => ({
       name: member.name,
       files: extractMemberChangedFiles(props.structures[index]?.projection.turnItems, props.cwd),
     })),
-  ).length;
+  );
   const label = (text: string, badge: number, warn = false) => (
     <span className="inline-flex items-center gap-1">
       {text}
@@ -576,7 +795,7 @@ export function RoomSidePanel(props: {
         tabs={ROOM_PANEL_TABS}
         labels={{
           members: label(uiText("Members"), attention, true),
-          changes: label(uiText("Edits"), changedFiles),
+          changes: label(uiText("Edits"), mergedChangedFiles.length),
           plans: uiText("Plans"),
           artifacts: uiText("Artifacts"),
         }}
@@ -626,8 +845,7 @@ export function RoomSidePanel(props: {
           <ChangesTab
             environmentId={props.environmentId}
             room={props.room}
-            structures={props.structures}
-            cwd={props.cwd}
+            files={mergedChangedFiles}
           />
         ) : null}
         {tab === "plans" ? (
@@ -638,6 +856,7 @@ export function RoomSidePanel(props: {
             key={firstMember.threadId}
             environmentId={props.environmentId}
             threadId={firstMember.threadId}
+            onAttach={props.onAttachFiles}
             defaultScope="project"
             scopeSwitchable={false}
           />

@@ -1,4 +1,4 @@
-import type { CollabRoom, CollabRoomMember } from "@t3tools/contracts";
+import type { ChatAttachment, CollabRoom, CollabRoomMember } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -8,6 +8,7 @@ import {
   handoffsIn,
   memberProblem,
   mentionsIn,
+  relayAttachments,
   relayText,
   step,
 } from "./roomMachine.ts";
@@ -421,5 +422,69 @@ describe("parallel fan-out", () => {
       { type: "stop_turn", threadId: "thread-Planner" },
       { type: "stop_turn", threadId: "thread-Writer" },
     ]);
+  });
+
+  it("relays attachments to unseen sequential, parallel, and handoff turns without repeating seen ones", () => {
+    const mockDiagram: ChatAttachment = {
+      type: "image",
+      id: "room-1-00000000-0000-4000-8000-000000000001" as never,
+      name: "diagram.png",
+      mimeType: "image/png",
+      sizeBytes: 1024,
+    };
+    const mockNotes: ChatAttachment = {
+      type: "file",
+      id: "room-1-00000000-0000-4000-8000-000000000002" as never,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 128,
+    };
+    // Sequential post + @handoff forwarding.
+    const first = step(room(), {
+      type: "user_posted",
+      text: "@Planner inspect these",
+      attachments: [mockDiagram, mockNotes],
+      at: AT,
+    });
+    expect(first.room.messages[0]?.attachments).toEqual([mockDiagram, mockNotes]);
+    const firstSend = sent(first.actions)[0]!;
+    expect(firstSend.attachments).toEqual([mockDiagram, mockNotes]);
+    expect(firstSend.text).toContain("[Attachments: diagram.png, notes.txt]");
+
+    // Planner hands off to Writer: Writer has seen=0, so Writer also gets the unseen attachments.
+    const handed = step(first.room, {
+      type: "turn_settled",
+      messageId: firstSend.messageId,
+      ok: true,
+      reply: "@Writer write it up",
+      detail: null,
+      at: AT,
+    });
+    const writerSend = sent(handed.actions)[0]!;
+    expect(writerSend.member.name).toBe("Writer");
+    expect(writerSend.attachments).toEqual([mockDiagram, mockNotes]);
+
+    const settled = step(handed.room, {
+      type: "turn_settled",
+      messageId: writerSend.messageId,
+      ok: true,
+      reply: "Done.",
+      detail: null,
+      at: AT,
+    });
+    // Later turn without new attachments does not repeat already-seen attachments.
+    const second = step(settled.room, {
+      type: "user_posted",
+      text: "@Planner @Checker summarize",
+      parallel: true,
+      at: AT,
+    });
+    const parallelSends = sent(second.actions);
+    expect(parallelSends.find((a) => a.member.name === "Planner")?.attachments).toBeUndefined();
+    expect(parallelSends.find((a) => a.member.name === "Checker")?.attachments).toEqual([
+      mockDiagram,
+      mockNotes,
+    ]);
+    expect(relayAttachments(second.room, second.room.members[0]!)).toEqual([]);
   });
 });

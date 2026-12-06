@@ -10027,4 +10027,11 @@ export const zhCN: Readonly<Record<string, string>> = {
   "MiniMax refused the quota reading; sign in to MiniMax Code again.":
     "MiniMax 拒绝了额度查询，请在 MiniMax Code 里重新登录。",
   "Could not read the MiniMax plan quota.": "读不到 MiniMax 套餐额度。",
+  "Type your answer...": "输入你的回答…",
+  "Your answer": "你的回答",
+  "Failed to submit answer.": "提交回答失败。",
+  "Failed to dismiss question.": "忽略问题失败。",
+  "Could not upload file.": "上传文件失败。",
+  "Uploading...": "上传中…",
+  "Upload failed": "上传失败",
 };

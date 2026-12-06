@@ -14,6 +14,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ChatAttachment } from "./chatAttachment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
@@ -67,6 +68,8 @@ export const CollabRoomMessage = Schema.Struct({
   /** The speaking member; for a note, the member it is about. */
   member: Schema.NullOr(TrimmedNonEmptyString),
   text: Schema.String,
+  /** Files or images posted with this message. */
+  attachments: Schema.optional(Schema.Array(ChatAttachment)),
   note: Schema.NullOr(CollabRoomNote),
   /** The members this message hands the floor to. */
   to: Schema.Array(TrimmedNonEmptyString),
@@ -138,7 +141,8 @@ export type CreateCollabRoomResult = typeof CreateCollabRoomResult.Type;
 
 export const PostCollabRoomMessageInput = Schema.Struct({
   roomId: TrimmedNonEmptyString,
-  text: TrimmedNonEmptyString,
+  text: Schema.String,
+  attachments: Schema.optional(Schema.Array(ChatAttachment)),
   /** When true and multiple members are targeted, ask them all concurrently before merging. */
   parallel: Schema.optional(Schema.Boolean),
 });

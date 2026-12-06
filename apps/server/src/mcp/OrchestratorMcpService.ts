@@ -86,6 +86,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -115,6 +116,9 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -1356,6 +1360,13 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
   );
   const collabRooms = Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms));
+  const serverConfig = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerConfig.ServerConfig),
+  );
+  const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const documentText = Option.getOrUndefined(
+    yield* Effect.serviceOption(DocumentText.DocumentText),
+  );
   const textGeneration = Option.getOrUndefined(
     yield* Effect.serviceOption(TextGeneration.TextGeneration),
   );
@@ -2918,12 +2929,30 @@ const make = Effect.gen(function* () {
           onlyIfUnused: true,
         })
         .pipe(Effect.ignore),
+    claimAttachments: Effect.fn("OrchestratorMcpService.collabRoomClaimAttachments")(function* ({
+      roomId,
+      attachments,
+    }) {
+      if (serverConfig === undefined || fileSystem === undefined || documentText === undefined) {
+        return attachments;
+      }
+      const claimed = yield* AttachmentClaims.claimPendingAttachments({
+        threadId: `room:${roomId}`,
+        attachments,
+      }).pipe(
+        Effect.provideService(ServerConfig.ServerConfig, serverConfig),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(DocumentText.DocumentText, documentText),
+      );
+      return claimed.attachments;
+    }, Effect.mapError(roomFailure)),
     sendTurn: Effect.fn("OrchestratorMcpService.collabRoomSendTurn")(function* ({
       roomId,
       projectId,
       member,
       messageId,
       text,
+      attachments,
     }) {
       yield* threadManagement.sendToThread({
         projectId,
@@ -2931,7 +2960,7 @@ const make = Effect.gen(function* () {
         threadId: member.threadId,
         messageId,
         text,
-        attachments: [],
+        attachments: attachments ?? [],
         // Queued behind anything the member is already doing; never steers a run under way.
         mode: "queue",
         createdBy: "user",

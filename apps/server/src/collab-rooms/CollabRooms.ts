@@ -8,6 +8,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  type ChatAttachment,
   COLLAB_ROOM_MAX_HOPS_LIMIT,
   COLLAB_ROOM_MAX_MEMBERS,
   COLLAB_ROOM_MIN_MEMBERS,
@@ -68,6 +69,11 @@ export interface CollabRoomRunner {
   }) => Effect.Effect<ThreadId, RunnerFailure>;
   /** Removes a session made for a room that could not be set up. */
   readonly deleteThread: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Claims pending uploads into durable room-scoped attachments before storing the message. */
+  readonly claimAttachments?: (input: {
+    readonly roomId: string;
+    readonly attachments: ReadonlyArray<ChatAttachment>;
+  }) => Effect.Effect<ReadonlyArray<ChatAttachment>, RunnerFailure>;
   /** Puts a turn to the member: a message in its session, queued if it is busy. */
   readonly sendTurn: (input: {
     readonly roomId: string;
@@ -75,6 +81,7 @@ export interface CollabRoomRunner {
     readonly member: CollabRoomMember;
     readonly messageId: MessageId;
     readonly text: string;
+    readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) => Effect.Effect<void, RunnerFailure>;
   readonly stopTurn: (threadId: ThreadId) => Effect.Effect<void, RunnerFailure>;
   /** A title for a room from its first message, as a new thread gets one; none when it fails. */
@@ -131,6 +138,7 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
   const runner = yield* Ref.make<CollabRoomRunner | undefined>(undefined);
   const saveLock = yield* Semaphore.make(1);
   const perRoom = yield* KeyedLock.make<string>();
+  const namingInFlight = new Set<string>();
 
   // Saves whatever is held when it runs, so the last save always holds the latest state.
   const persist =
@@ -197,6 +205,9 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
                 member: action.member,
                 messageId: action.messageId,
                 text: action.text,
+                ...(action.attachments && action.attachments.length > 0
+                  ? { attachments: action.attachments }
+                  : {}),
               })
               .pipe(
                 Effect.as(undefined),
@@ -423,24 +434,50 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
         Effect.catchCause((cause) =>
           Effect.logWarning("a collaboration room could not be named", { roomId, cause }),
         ),
+        Effect.ensuring(Effect.sync(() => void namingInFlight.delete(roomId))),
       ),
   );
 
   const post: CollabRooms["Service"]["post"] = Effect.fn("CollabRooms.post")(function* (input) {
+    const trimmedText = input.text.trim();
+    const rawAttachments = input.attachments ?? [];
+    if (trimmedText === "" && rawAttachments.length === 0) {
+      return yield* new CollabRoomError({ message: "Message cannot be empty." });
+    }
     const room = yield* find(input.roomId);
     if (room === undefined) {
       return yield* new CollabRoomError({ message: "This room no longer exists." });
     }
-    const firstWords =
-      room.titleAuto === true && !room.messages.some((message) => message.author === "user");
+    let attachments: ReadonlyArray<ChatAttachment> = rawAttachments;
+    if (rawAttachments.length > 0) {
+      const run = yield* awaitRunner;
+      if (run?.claimAttachments !== undefined) {
+        attachments = yield* run
+          .claimAttachments({ roomId: input.roomId, attachments: rawAttachments })
+          .pipe(Effect.mapError((error) => new CollabRoomError({ message: error.message })));
+      }
+    }
+    const shouldName = room.titleAuto === true && !namingInFlight.has(input.roomId);
     yield* handle(input.roomId, {
       type: "user_posted",
-      text: input.text,
+      text: trimmedText,
+      ...(attachments.length > 0 ? { attachments } : {}),
       at: yield* now,
       ...(input.parallel !== undefined ? { parallel: input.parallel } : {}),
     });
-    // Naming waits on a model; the message does not.
-    if (firstWords) yield* Effect.forkDetach(nameRoom(input.roomId, input.text));
+    // Naming waits on a model; the message does not. Retry on later posts until a title sticks.
+    if (shouldName) {
+      const hasBodyWords =
+        trimmedText
+          .replace(/(^|\s)@\S+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim() !== "";
+      const namingText = hasBodyWords
+        ? trimmedText
+        : attachments.map((attachment) => attachment.name).join(" ");
+      namingInFlight.add(input.roomId);
+      yield* Effect.forkDetach(nameRoom(input.roomId, namingText));
+    }
   });
 
   const update: CollabRooms["Service"]["update"] = Effect.fn("CollabRooms.update")(

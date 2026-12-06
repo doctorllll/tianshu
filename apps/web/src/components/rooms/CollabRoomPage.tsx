@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  type ChatAttachment,
   COLLAB_ROOM_MAX_MEMBERS,
   COLLAB_ROOM_MIN_MEMBERS,
   type CollabRoom,
@@ -8,19 +10,23 @@ import {
   type CollabRoomMessage,
   type EnvironmentId,
   type OrchestrationLoopTarget,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { useLocale } from "gt-react";
+import { useLocale, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ClipboardListIcon,
   CopyIcon,
+  FileIcon,
+  LoaderCircleIcon,
   PanelRightIcon,
+  PaperclipIcon,
   PlayIcon,
   ReplyIcon,
   SendIcon,
@@ -31,6 +37,8 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   type RefObject,
   useEffect,
@@ -40,7 +48,10 @@ import {
   useState,
 } from "react";
 
+import { useAssetUrls } from "~/assets/assetUrls";
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { shouldHandleComposerAttachmentPaste } from "~/components/chat/composerAttachmentFiles";
+import { GuestMessageAttachments } from "~/components/chat/GuestMessageAttachments";
 import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { useNavigateToMainApp } from "~/components/sidebar/mainAppLocation";
@@ -106,6 +117,11 @@ import {
   saveCustomPlaybooks,
 } from "./collabRoomLive";
 import { defaultTargetForSeat } from "./collabRoomPresets";
+import {
+  prepareRoomAttachmentFile,
+  releaseRoomPendingAttachment,
+  uploadRoomAttachmentFile,
+} from "./roomAttachments";
 import { memberRequestsOf, RoomSidePanel } from "./RoomSidePanel";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -268,6 +284,33 @@ function NoteRow(props: {
   );
 }
 
+function RoomMessageAttachments(props: {
+  environmentId: EnvironmentId;
+  attachments: ReadonlyArray<ChatAttachment>;
+}) {
+  const resources = props.attachments.map((attachment) => ({
+    _tag: "attachment" as const,
+    attachmentId: attachment.id,
+  }));
+  const urls = useAssetUrls(props.environmentId, resources);
+  const urlById = new Map<string, string | undefined>();
+  props.attachments.forEach((attachment, index) => {
+    urlById.set(attachment.id, urls[index] ?? undefined);
+  });
+  const openUrl = (attachment: ChatAttachment) => {
+    const url = urlById.get(attachment.id);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  };
+  return (
+    <GuestMessageAttachments
+      attachments={props.attachments}
+      imageUrl={(attachment) => urlById.get(attachment.id)}
+      onOpenImage={openUrl}
+      onOpenFile={openUrl}
+    />
+  );
+}
+
 function MessageRow(props: {
   message: CollabRoomMessage;
   environmentId: EnvironmentId;
@@ -385,17 +428,25 @@ function MessageRow(props: {
           </span>
         ) : null}
       </div>
-      <div
-        className={`max-w-[min(100%,48rem)] min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${
-          fromUser ? "bg-primary/10 whitespace-pre-wrap" : "bg-muted/60"
-        }`}
-      >
-        {fromUser ? (
-          message.text
-        ) : (
-          <ChatMarkdown text={message.text} cwd={props.cwd} environmentId={props.environmentId} />
-        )}
-      </div>
+      {message.attachments && message.attachments.length > 0 ? (
+        <RoomMessageAttachments
+          environmentId={props.environmentId}
+          attachments={message.attachments}
+        />
+      ) : null}
+      {message.text !== "" || !message.attachments?.length ? (
+        <div
+          className={`max-w-[min(100%,48rem)] min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${
+            fromUser ? "bg-primary/10 whitespace-pre-wrap" : "bg-muted/60"
+          }`}
+        >
+          {fromUser ? (
+            message.text
+          ) : (
+            <ChatMarkdown text={message.text} cwd={props.cwd} environmentId={props.environmentId} />
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -591,6 +642,18 @@ const mentionBefore = (text: string, caret: number) =>
 
 interface RoomComposerHandle {
   readonly insertDraft: (value: string, parallel?: boolean) => void;
+  readonly attachFiles: (files: ReadonlyArray<File>) => void;
+}
+
+interface StagedRoomAttachment {
+  readonly localId: string;
+  readonly name: string;
+  readonly sizeBytes: number;
+  readonly kind: "image" | "file";
+  readonly previewUrl: string | null;
+  readonly status: "uploading" | "ready" | "error";
+  readonly attachment?: ChatAttachment;
+  readonly error?: string;
 }
 
 function CustomPlaybookForm(props: {
@@ -736,8 +799,13 @@ function RoomComposer(props: {
   composerRef?: RefObject<RoomComposerHandle | null> | undefined;
 }) {
   const uiText = useUiText();
+  const messages = useMessages();
   const post = useAtomCommand(collabRooms.post, { reportFailure: false });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const controllersRef = useRef(new Map<string, AbortController>());
+  const previewUrlsRef = useRef(new Set<string>());
+  const nextAttachmentIdRef = useRef(0);
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
@@ -746,8 +814,21 @@ function RoomComposer(props: {
     loadCustomPlaybooks(),
   );
   const [playbookDialogOpen, setPlaybookDialogOpen] = useState(false);
+  const [staged, setStaged] = useState<ReadonlyArray<StagedRoomAttachment>>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts active uploads and revokes preview URLs when leaving the room composer
+  useEffect(
+    () => () => {
+      for (const controller of controllersRef.current.values()) controller.abort();
+      controllersRef.current.clear();
+      for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
+      previewUrlsRef.current.clear();
+    },
+    [],
+  );
 
   const match = mentionBefore(text, caret);
   const typed = match?.[2] ?? "";
@@ -770,6 +851,16 @@ function RoomComposer(props: {
       : memberOptions;
   const routing = resolveDraftRecipients(text, props.room.members, props.room.lastSpeaker);
   const effectiveParallel = parallel && routing.recipients.length > 1;
+  const readyAttachments = staged.flatMap((item) =>
+    item.status === "ready" && item.attachment !== undefined ? [item.attachment] : [],
+  );
+  const hasUploading = staged.some((item) => item.status === "uploading");
+  const hasUploadError = staged.some((item) => item.status === "error");
+  const canSend =
+    (text.trim() !== "" || readyAttachments.length > 0) &&
+    !sending &&
+    !hasUploading &&
+    !hasUploadError;
 
   const writeValue = (value: string, position: number) => {
     const input = inputRef.current;
@@ -782,6 +873,101 @@ function RoomComposer(props: {
     setPick(0);
   };
 
+  const attachFiles = (incoming: ReadonlyArray<File>) => {
+    if (incoming.length === 0) return;
+    setProblem(null);
+    const availableSlots = Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - staged.length);
+    const accepted = incoming.slice(0, availableSlots);
+    if (accepted.length < incoming.length) {
+      setProblem(
+        uiText("You can attach up to {count} files per message.", {
+          count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+        }),
+      );
+    }
+    const entries: Array<StagedRoomAttachment> = [];
+    for (const rawFile of accepted) {
+      const localId = `room-att-${++nextAttachmentIdRef.current}`;
+      const checked = prepareRoomAttachmentFile(rawFile);
+      if (!checked.ok) {
+        entries.push({
+          localId,
+          name: rawFile.name,
+          sizeBytes: rawFile.size,
+          kind: "file",
+          previewUrl: null,
+          status: "error",
+          error: checked.reason,
+        });
+        continue;
+      }
+      const { prepared } = checked;
+      const previewUrl = prepared.kind === "image" ? URL.createObjectURL(prepared.file) : null;
+      if (previewUrl !== null) previewUrlsRef.current.add(previewUrl);
+      const controller = new AbortController();
+      controllersRef.current.set(localId, controller);
+      entries.push({
+        localId,
+        name: prepared.file.name,
+        sizeBytes: prepared.file.size,
+        kind: prepared.kind,
+        previewUrl,
+        status: "uploading",
+      });
+      void uploadRoomAttachmentFile({
+        environmentId: props.environmentId,
+        prepared,
+        signal: controller.signal,
+      }).then(
+        (attachment) => {
+          controllersRef.current.delete(localId);
+          if (controller.signal.aborted) return;
+          setStaged((current) =>
+            current.map((item) =>
+              item.localId === localId ? { ...item, status: "ready", attachment } : item,
+            ),
+          );
+        },
+        (error) => {
+          controllersRef.current.delete(localId);
+          if (controller.signal.aborted) return;
+          setStaged((current) =>
+            current.map((item) =>
+              item.localId === localId
+                ? {
+                    ...item,
+                    status: "error",
+                    error:
+                      error instanceof Error ? error.message : uiText("Could not upload file."),
+                  }
+                : item,
+            ),
+          );
+        },
+      );
+    }
+    if (entries.length > 0) {
+      setStaged((current) => [...current, ...entries]);
+    }
+  };
+
+  const removeStaged = (localId: string) => {
+    const controller = controllersRef.current.get(localId);
+    if (controller !== undefined) {
+      controller.abort();
+      controllersRef.current.delete(localId);
+    }
+    const target = staged.find((item) => item.localId === localId);
+    if (target?.previewUrl) {
+      URL.revokeObjectURL(target.previewUrl);
+      previewUrlsRef.current.delete(target.previewUrl);
+    }
+    if (target?.attachment !== undefined) {
+      releaseRoomPendingAttachment(props.environmentId, target.attachment.id);
+    }
+    setStaged((current) => current.filter((item) => item.localId !== localId));
+  };
+
   useImperativeHandle(props.composerRef, () => ({
     // The quote goes in front of whatever is already typed, which stays.
     insertDraft: (value, nextParallel) => {
@@ -789,6 +975,7 @@ function RoomComposer(props: {
       const typedSoFar = (inputRef.current?.value ?? text).trim();
       writeValue(typedSoFar === "" ? value : `${value}${typedSoFar}`, value.length);
     },
+    attachFiles,
   }));
 
   const choose = (label: string) => {
@@ -807,23 +994,68 @@ function RoomComposer(props: {
 
   const send = async () => {
     const value = (inputRef.current?.value ?? "").trim();
-    if (value === "" || sending) return;
+    if (
+      (value === "" && readyAttachments.length === 0) ||
+      sending ||
+      hasUploading ||
+      hasUploadError
+    ) {
+      return;
+    }
     setSending(true);
     setProblem(null);
+    const sentItems = staged;
     const result = await post({
       environmentId: props.environmentId,
       input: {
         roomId: props.room.id,
         text: value,
+        ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
         ...(effectiveParallel ? { parallel: true } : {}),
       },
     });
     setSending(false);
     if (result._tag === "Success") {
+      for (const item of sentItems) {
+        if (item.previewUrl !== null) {
+          URL.revokeObjectURL(item.previewUrl);
+          previewUrlsRef.current.delete(item.previewUrl);
+        }
+      }
+      setStaged([]);
       writeValue("", 0);
       return;
     }
     setProblem(failureText(result.cause) ?? uiText("Could not send the message."));
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (files.length === 0) return;
+    const plainText = event.clipboardData.getData("text/plain");
+    if (!shouldHandleComposerAttachmentPaste({ files, plainText })) return;
+    event.preventDefault();
+    attachFiles(files);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!draggingFiles) setDraggingFiles(true);
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDraggingFiles(false);
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDraggingFiles(false);
+    attachFiles(Array.from(event.dataTransfer.files));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -880,7 +1112,24 @@ function RoomComposer(props: {
   };
 
   return (
-    <div className="border-t px-5 py-3" data-collab-room-composer="">
+    <div
+      className={`border-t px-5 py-3 transition-colors ${draggingFiles ? "bg-accent/40" : ""}`}
+      data-collab-room-composer=""
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        tabIndex={-1}
+        onChange={(event) => {
+          attachFiles(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = "";
+        }}
+      />
       <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-2">
         {options.length > 0 ? (
           <div
@@ -988,7 +1237,69 @@ function RoomComposer(props: {
             </span>
           ) : null}
         </div>
+        {staged.length > 0 ? (
+          <div className="flex flex-wrap gap-2" data-collab-room-staged-attachments="">
+            {staged.map((item) => (
+              <div
+                key={item.localId}
+                className={`flex max-w-60 items-center gap-2 rounded-lg border px-2 py-1 text-xs ${
+                  item.status === "error"
+                    ? "border-destructive/60 bg-destructive/5 text-destructive"
+                    : "border-border bg-muted/40"
+                }`}
+              >
+                {item.previewUrl !== null ? (
+                  <img
+                    src={item.previewUrl}
+                    alt={item.name}
+                    className="size-8 shrink-0 rounded object-cover"
+                  />
+                ) : (
+                  <FileIcon className="text-muted-foreground size-4 shrink-0" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{item.name}</p>
+                  <p className="text-muted-foreground truncate text-2xs">
+                    {item.status === "uploading" ? (
+                      <span className="inline-flex items-center gap-1">
+                        <LoaderCircleIcon className="size-3 animate-spin" />
+                        {uiText("Uploading...")}
+                      </span>
+                    ) : item.status === "error" ? (
+                      <span className="text-destructive">
+                        {item.error ?? uiText("Upload failed")}
+                      </span>
+                    ) : (
+                      formatAttachmentSize(item.sizeBytes, messages)
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={uiText("Remove")}
+                  className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+                  onClick={() => removeStaged(item.localId)}
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {draggingFiles ? (
+          <p className="text-primary text-xs font-medium">{uiText("Drop files to attach")}</p>
+        ) : null}
         <div className="flex items-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={uiText("Attach files")}
+            data-collab-room-attach-files=""
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <PaperclipIcon />
+          </Button>
           <Textarea
             ref={inputRef}
             className="min-h-16 flex-1"
@@ -1000,11 +1311,12 @@ function RoomComposer(props: {
               setCaret(event.currentTarget.selectionStart);
               setPick(0);
             }}
+            onPaste={handlePaste}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
           />
           <Button
-            disabled={text.trim() === "" || sending}
+            disabled={!canSend}
             aria-label={uiText("Send")}
             data-collab-room-send=""
             onClick={() => void send()}
@@ -1436,7 +1748,12 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
             composerRef.current?.insertDraft(buildQuoteReplyDraft(memberName, messageText), false)
           }
         />
-        <RoomComposer room={room} environmentId={props.environmentId} composerRef={composerRef} />
+        <RoomComposer
+          key={room.id}
+          room={room}
+          environmentId={props.environmentId}
+          composerRef={composerRef}
+        />
         <AddMemberDialog
           open={addingMember}
           environmentId={props.environmentId}
@@ -1455,6 +1772,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           canRemoveMembers={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
           canAddMember={room.members.length < COLLAB_ROOM_MAX_MEMBERS}
           onAddMember={() => setAddingMember(true)}
+          onAttachFiles={(files) => composerRef.current?.attachFiles(files)}
           onClose={togglePanel}
           onMention={(name) => composerRef.current?.insertDraft(`@${name} `)}
           onRemoveMember={removeMember}

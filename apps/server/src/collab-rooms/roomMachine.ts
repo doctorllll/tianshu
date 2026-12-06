@@ -3,14 +3,16 @@
  * floor next, when a chain of turns must stop. The service saves rooms and carries out the
  * actions; the reactor says when a member's run ended.
  */
-import type {
-  CollabRoom,
-  CollabRoomMember,
-  CollabRoomMessage,
-  CollabRoomNote,
-  CollabRoomTurn,
-  MessageId,
-  ThreadId,
+import {
+  type ChatAttachment,
+  type CollabRoom,
+  type CollabRoomMember,
+  type CollabRoomMessage,
+  type CollabRoomNote,
+  type CollabRoomTurn,
+  type MessageId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 /** Messages kept in a room; older ones are dropped, and numbers are not reused. */
@@ -33,6 +35,7 @@ export type RoomAction =
       readonly member: CollabRoomMember;
       readonly messageId: MessageId;
       readonly text: string;
+      readonly attachments?: ReadonlyArray<ChatAttachment>;
     }
   /** Interrupt the member working now. */
   | { readonly type: "stop_turn"; readonly threadId: ThreadId };
@@ -41,6 +44,7 @@ export type RoomEvent =
   | {
       readonly type: "user_posted";
       readonly text: string;
+      readonly attachments?: ReadonlyArray<ChatAttachment>;
       readonly at: string;
       readonly parallel?: boolean;
     }
@@ -167,22 +171,57 @@ const intro = (room: CollabRoom, me: CollabRoomMember) =>
 const reminder = (room: CollabRoom) =>
   `(Room "${room.title}", members: ${room.members.map((member) => member.name).join(", ")}. To hand the floor on, start a line with @name; a reply without such a line gives it back to the user.)`;
 
+/** Unseen non-note messages from others that this member has not seen yet. */
+function unseenForMember(room: CollabRoom, me: CollabRoomMember): ReadonlyArray<CollabRoomMessage> {
+  return room.messages.filter(
+    (message) =>
+      message.seq > me.seen &&
+      message.author !== "note" &&
+      !(message.author === "member" && message.member === me.name),
+  );
+}
+
+/** Attachments from unseen messages, deduplicated by id in chronological order. */
+export function relayAttachments(
+  room: CollabRoom,
+  me: CollabRoomMember,
+): ReadonlyArray<ChatAttachment> {
+  const seenIds = new Set<string>();
+  const collected: Array<ChatAttachment> = [];
+  for (const message of unseenForMember(room, me)) {
+    for (const attachment of message.attachments ?? []) {
+      if (seenIds.has(attachment.id)) continue;
+      seenIds.add(attachment.id);
+      collected.push(attachment);
+      if (collected.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+        return collected;
+      }
+    }
+  }
+  return collected;
+}
+
 /** What a member is told when its turn comes: what it has not seen yet, from everyone else. */
 export function relayText(
   room: CollabRoom,
   me: CollabRoomMember,
   options?: { readonly parallel?: boolean },
 ): string {
-  const unseen = room.messages.filter(
-    (message) =>
-      message.seq > me.seen &&
-      message.author !== "note" &&
-      !(message.author === "member" && message.member === me.name),
-  );
-  const said = unseen.map(
-    (message) =>
-      `--- ${message.author === "user" ? "The user" : (message.member ?? "A member")}\n${message.text}`,
-  );
+  const unseen = unseenForMember(room, me);
+  const said = unseen.map((message) => {
+    const who = message.author === "user" ? "The user" : (message.member ?? "A member");
+    const attachmentNames =
+      message.attachments && message.attachments.length > 0
+        ? `[Attachments: ${message.attachments.map((attachment) => attachment.name).join(", ")}]`
+        : null;
+    const body =
+      attachmentNames === null
+        ? message.text
+        : message.text === ""
+          ? attachmentNames
+          : `${message.text}\n${attachmentNames}`;
+    return `--- ${who}\n${body}`;
+  });
   return [
     me.introduced ? reminder(room) : intro(room, me),
     "",
@@ -211,6 +250,7 @@ function startNext(room: CollabRoom, at: string): RoomStep {
   if (member === undefined) return startNext({ ...room, queue: rest }, at);
   const messageId = `message:room:${room.id}:${lastSeq(room)}:${member.threadId}` as MessageId;
   const text = relayText(room, member);
+  const attachments = relayAttachments(room, member);
   const asked: CollabRoomMember = { ...member, introduced: true, seen: lastSeq(room) };
   const turn: CollabRoomTurn = { member: member.name, messageId };
   return {
@@ -225,7 +265,15 @@ function startNext(room: CollabRoom, at: string): RoomStep {
       ),
       updatedAt: at,
     },
-    actions: [{ type: "send_turn", member: asked, messageId, text }],
+    actions: [
+      {
+        type: "send_turn",
+        member: asked,
+        messageId,
+        text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      },
+    ],
   };
 }
 
@@ -246,10 +294,17 @@ function startParallel(room: CollabRoom, targets: ReadonlyArray<string>, at: str
   for (const member of resolved) {
     const messageId = `message:room:${room.id}:${baseSeq}:${member.threadId}` as MessageId;
     const text = relayText(room, member, { parallel: true });
+    const attachments = relayAttachments(room, member);
     const asked: CollabRoomMember = { ...member, introduced: true, seen: baseSeq };
     askedByName.set(member.name, asked);
     turns.push({ member: member.name, messageId });
-    actions.push({ type: "send_turn", member: asked, messageId, text });
+    actions.push({
+      type: "send_turn",
+      member: asked,
+      messageId,
+      text,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    });
   }
   return {
     room: {
@@ -287,6 +342,9 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         author: "user",
         member: null,
         text: event.text,
+        ...(event.attachments && event.attachments.length > 0
+          ? { attachments: event.attachments }
+          : {}),
         note: null,
         to,
       });

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import type { ChatAttachment } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 
@@ -24,7 +25,12 @@ const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach
       created: [] as string[],
       attached: [] as string[],
       deleted: [] as string[],
-      sent: [] as Array<{ member: string; text: string }>,
+      claimed: [] as Array<ReadonlyArray<ChatAttachment>>,
+      sent: [] as Array<{
+        member: string;
+        text: string;
+        attachments?: ReadonlyArray<ChatAttachment>;
+      }>,
       stopped: [] as string[],
     };
     yield* rooms.setRunner({
@@ -43,10 +49,25 @@ const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach
               return threadId;
             }),
       deleteThread: (threadId) => Effect.sync(() => void calls.deleted.push(threadId)),
-      sendTurn: ({ member, text }) =>
+      claimAttachments: ({ roomId, attachments }) =>
+        Effect.sync(() => {
+          calls.claimed.push(attachments);
+          return attachments.map((attachment, index) => ({
+            ...attachment,
+            id: `${roomId}-claimed-${index}` as never,
+          }));
+        }),
+      sendTurn: ({ member, text, attachments }) =>
         options.failSendTo === member.name
           ? Effect.fail({ message: "session is gone" })
-          : Effect.sync(() => void calls.sent.push({ member: member.name, text })),
+          : Effect.sync(
+              () =>
+                void calls.sent.push({
+                  member: member.name,
+                  text,
+                  ...(attachments ? { attachments } : {}),
+                }),
+            ),
       stopTurn: (threadId) => Effect.sync(() => void calls.stopped.push(threadId)),
     });
     return { rooms, calls };
@@ -455,5 +476,67 @@ it.effect(
       const room = yield* onlyRoom(racing.rooms);
       assert.strictEqual(room.title, "My own name");
       assert.deepStrictEqual(racing.renamed, []);
+    }),
+);
+
+it.effect(
+  "retries auto-naming on later messages after a mention-only post or transient failure",
+  () =>
+    Effect.gen(function* () {
+      let attempt = 0;
+      const { rooms, asked } = yield* namingSetup(() => {
+        attempt += 1;
+        return Effect.succeed(attempt === 1 ? undefined : "Quarterly tax review");
+      });
+      const { roomId } = yield* rooms.create({ ...input, title: "Project one", autoTitle: true });
+      // First message only mentions a member, leaving no words to summarize.
+      yield* rooms.post({ roomId, text: "@Planner" });
+      yield* settleDown;
+      assert.deepStrictEqual(asked, []);
+      assert.strictEqual((yield* onlyRoom(rooms)).titleAuto, true);
+
+      // Second message triggers titleFor, which fails transiently once.
+      yield* rooms.post({ roomId, text: "@Planner please check Q1 invoices" });
+      yield* settleDown;
+      assert.deepStrictEqual(asked, ["please check Q1 invoices"]);
+      assert.strictEqual((yield* onlyRoom(rooms)).titleAuto, true);
+
+      // Third message retries and succeeds, locking titleAuto to false.
+      yield* rooms.post({ roomId, text: "@Writer draft the tax summary" });
+      yield* settleDown;
+      assert.deepStrictEqual(asked, ["please check Q1 invoices", "draft the tax summary"]);
+      const named = yield* onlyRoom(rooms);
+      assert.strictEqual(named.title, "Quarterly tax review");
+      assert.strictEqual(named.titleAuto, false);
+
+      // Once named, subsequent messages do not call titleFor again.
+      yield* rooms.post({ roomId, text: "@Planner check the numbers again" });
+      yield* settleDown;
+      assert.strictEqual(asked.length, 2);
+    }),
+);
+
+it.effect(
+  "claims and forwards attachments on post and rejects empty messages without attachments",
+  () =>
+    Effect.gen(function* () {
+      const { rooms, calls } = yield* setup();
+      const { roomId } = yield* rooms.create(input);
+
+      const empty = yield* rooms.post({ roomId, text: "   " }).pipe(Effect.flip);
+      assert.strictEqual(empty.message, "Message cannot be empty.");
+
+      const pending: ChatAttachment = {
+        type: "image",
+        id: "pending-00000000-0000-4000-8000-000000000001" as never,
+        name: "wireframe.png",
+        mimeType: "image/png",
+        sizeBytes: 2048,
+      };
+      yield* rooms.post({ roomId, text: "", attachments: [pending] });
+      assert.strictEqual(calls.claimed.length, 1);
+      const stored = (yield* onlyRoom(rooms)).messages[0]!;
+      assert.strictEqual(stored.attachments?.[0]?.id, `${roomId}-claimed-0`);
+      assert.strictEqual(calls.sent[0]?.attachments?.[0]?.id, `${roomId}-claimed-0`);
     }),
 );
