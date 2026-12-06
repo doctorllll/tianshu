@@ -23,7 +23,7 @@ export function agyRunsTurbo(policy: ProviderAdapterV2RuntimePolicy): boolean {
   );
 }
 
-export const AGY_TURBO_FLAG = "--dangerously-skip-permissions";
+const AGY_TURBO_FLAG = "--dangerously-skip-permissions";
 
 /** The launch arguments for the policy: the Turbo flag in full access, never otherwise. */
 export function agyLaunchArgs(args: ReadonlyArray<string>, turbo: boolean): ReadonlyArray<string> {

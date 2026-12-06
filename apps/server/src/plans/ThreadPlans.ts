@@ -75,7 +75,7 @@ export function nativePlanSource(
 }
 
 /** The arguments of Antigravity's official CLI started as an ACP server (`agy acp …`). */
-export function agyAcpArgs(config: unknown): ReadonlyArray<string> | undefined {
+function agyAcpArgs(config: unknown): ReadonlyArray<string> | undefined {
   if (!isRecord(config) || config.source !== "local") return undefined;
   const command = typeof config.commandPath === "string" ? basename(config.commandPath) : "";
   const args = (Array.isArray(config.commandArgs) ? config.commandArgs : []).filter(
