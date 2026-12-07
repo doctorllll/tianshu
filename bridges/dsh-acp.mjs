@@ -131,10 +131,22 @@ function readLaunch() {
   return last ? { origin: last[1], token: last[2] } : null;
 }
 
-/** The App's main process ids, sorted; empty when it is not running. A different value later means it restarted. */
+/**
+ * The App's main process ids, sorted; empty when it is not running. A different value later means it restarted.
+ * The `dsh` command line runs the same executable in Node mode (`--expose-internals`), as does the App's own Host
+ * child: neither is the App, so a `dsh` run in a terminal or by another agent is not taken for an App we cannot reach.
+ */
 function appPids() {
-  const r = spawnSync("pgrep", ["-f", `${APP}/Contents/MacOS/`]);
-  return r.status === 0 ? String(r.stdout).trim().split(/\s+/).sort().join(",") : "";
+  const r = spawnSync("ps", ["-axo", "pid=,args="]);
+  if (r.status !== 0) return "";
+  const mark = `${APP}/Contents/MacOS/`;
+  return String(r.stdout)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.includes(mark) && !line.includes("--expose-internals") && !line.includes(" --type="))
+    .map((line) => line.split(/\s+/, 1)[0])
+    .sort()
+    .join(",");
 }
 const appRunning = () => appPids() !== "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1083,10 +1095,18 @@ async function hPrompt(p) {
   const s = resolve(acpId);
   const content = promptContent(p.prompt);
   if (!content.length) return { stopReason: "end_turn" };
+  // Before the turn reaches the App (it is not running, will not open, or will not take us), the prompt fails:
+  // Tianshu then shows a failed turn the user can send again, rather than an answer that reads as DSH's own.
   try {
     const fresh = !s.dsh;
+    await app.ensure();
     await ensureSession(acpId, s);
     if (fresh) await applyModel(s, await catalog(true));
+  } catch (e) {
+    if (!(e instanceof UserError) && !e.code) throw e;
+    throw new Error(`${e.message}\n（这条消息没有发到 DSH，可以直接重发。）`);
+  }
+  try {
     s.started = true;
     return await runTurn(acpId, s, content);
   } catch (e) {

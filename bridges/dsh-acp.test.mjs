@@ -415,3 +415,34 @@ describe("the DSH mode (preset)", { timeout: 60_000 }, () => {
     },
   );
 });
+
+describe("a message the App cannot be reached for", { timeout: 60_000 }, () => {
+  const send = (bridge) =>
+    bridge.request("session/prompt", { sessionId: "acp-1", prompt: [{ type: "text", text: "hi" }] });
+
+  it("fails the prompt, so it shows as a failed turn to send again", { timeout: 15_000 }, async () => {
+    const app = await startApp();
+    fs.rmSync(path.join(home, ".local", "state", "dsh-acp", "app", "stdout.log")); // running, but not opened by us
+    const bridge = startBridge();
+    const done = await send(bridge);
+    assert.equal(done.result, undefined);
+    assert.match(done.error.message, /不是天枢打开的/);
+    assert.match(done.error.message, /没有发到 DSH，可以直接重发/);
+    assert.equal(bridge.text(), "");
+    await app.kill();
+  });
+
+  it("does not take a `dsh` run in Node mode for the App", { timeout: 15_000 }, async () => {
+    const script = path.join(appDir, "Contents", "MacOS", "dsh-cli.mjs");
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, "setTimeout(() => {}, 60_000);\n");
+    const cli = spawn(process.execPath, ["--expose-internals", script], { stdio: "ignore" });
+    procs.push(cli);
+    await new Promise((r) => setTimeout(r, 200));
+    const bridge = startBridge();
+    const done = await send(bridge);
+    // Nothing that is the App is running: the bridge tries to open it (the fake path is no App, so that fails).
+    assert.doesNotMatch(done.error.message, /不是天枢打开的/);
+    assert.match(done.error.message, /打开|退出/);
+  });
+});
