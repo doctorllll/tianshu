@@ -155,11 +155,20 @@ it.effect("runs a chain: the user names one member, whose reply hands over to th
     );
     assert.include(calls.sent[1]!.text, "--- Planner\nOutline done.");
 
+    // Writer names no one, so its reply goes back to Planner, which asked for the draft.
     yield* settle(rooms, "Here is the draft.");
+    assert.deepStrictEqual(
+      calls.sent.map((sent) => sent.member),
+      ["Planner", "Writer", "Planner"],
+    );
+    assert.include(calls.sent[2]!.text, "--- Writer\nHere is the draft.");
+
+    // Planner works for the user, so its reply that names no one ends the chain.
+    yield* settle(rooms, "Looks good.");
     const done = yield* onlyRoom(rooms);
     assert.strictEqual(done.status, "idle");
-    assert.strictEqual(done.lastSpeaker, "Writer");
-    assert.strictEqual(done.messages.filter((message) => message.author === "member").length, 2);
+    assert.strictEqual(done.lastSpeaker, "Planner");
+    assert.strictEqual(done.messages.filter((message) => message.author === "member").length, 3);
   }),
 );
 

@@ -164,12 +164,21 @@ const intro = (room: CollabRoom, me: CollabRoomMember) =>
         `- ${member.name}${member.name === me.name ? " (you)" : ""}: ${member.strength.trim() === "" ? "no note" : member.strength.trim()}`,
     ),
     "You all work in the same project folder, one member at a time.",
-    "What you reply is posted to the room for the others to read. To hand the floor to another member, start a line with @name followed by what you need from them. A reply without such a line gives the floor back to the user.",
+    "What you reply is posted to the room for the others to read. To hand the floor to another member, start a line with @name followed by what you need from them. A reply without such a line goes back to whoever handed you the floor: the user, or the member who asked you.",
+    "Your turn ends when you reply, and nothing wakes you afterwards. Do not end it with a promise to wait and carry on later: if something must finish first, wait for it within this turn (sleep, then check) and report the result; if it cannot finish now, say what is still pending and hand back.",
     "Reply in the language the user writes in.",
   ].join("\n");
 
 const reminder = (room: CollabRoom) =>
-  `(Room "${room.title}", members: ${room.members.map((member) => member.name).join(", ")}. To hand the floor on, start a line with @name; a reply without such a line gives it back to the user.)`;
+  `(Room "${room.title}", members: ${room.members.map((member) => member.name).join(", ")}. To hand the floor on, start a line with @name; a reply without such a line goes back to whoever handed you the floor. Nothing wakes you after you reply, so finish any waiting within your turn.)`;
+
+/** The member `name` works for, while it is still in the room; none means the user. */
+const askerOf = (room: CollabRoom, name: string): string | undefined => {
+  const asker = room.askers?.[name];
+  return asker !== undefined && asker !== name && memberNamed(room, asker) !== undefined
+    ? asker
+    : undefined;
+};
 
 /** Unseen non-note messages from others that this member has not seen yet. */
 function unseenForMember(room: CollabRoom, me: CollabRoomMember): ReadonlyArray<CollabRoomMessage> {
@@ -233,7 +242,11 @@ export function relayText(
           "(Parallel round: multiple members are answering this message independently at the same time.)",
         ]
       : []),
-    `It is your turn, ${me.name}.`,
+    `It is your turn, ${me.name}. ${
+      askerOf(room, me.name) === undefined
+        ? "The user handed you the floor; a reply that names no one goes back to the user."
+        : `${askerOf(room, me.name)} handed you the floor; a reply that names no one goes back to ${askerOf(room, me.name)}.`
+    }`,
   ].join("\n");
 }
 
@@ -349,10 +362,11 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         to,
       });
       if (event.parallel === true && to.length > 1 && activeTurnsOf(posted).length === 0) {
-        return startParallel({ ...posted, queue: [], hops: 0 }, to, event.at);
+        return startParallel({ ...posted, queue: [], hops: 0, askers: {} }, to, event.at);
       }
-      // The user's words replace whatever was waiting for the floor, and a new chain begins.
-      const next = { ...posted, queue: to, hops: 0 };
+      // The user's words replace whatever was waiting for the floor, and a new chain begins,
+      // with everyone working for the user again.
+      const next = { ...posted, queue: to, hops: 0, askers: {} };
       return activeTurnsOf(next).length === 0
         ? startNext(next, event.at)
         : { room: next, actions: [] };
@@ -385,7 +399,15 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         };
       }
       const runningNames = new Set(remaining.map((candidate) => candidate.member));
-      const to = handoffsIn(reply, room.members, turn.member);
+      const named = handoffsIn(reply, room.members, turn.member);
+      const asker = askerOf(room, turn.member);
+      // A reply that names no one goes back to the member that asked for it, not the user.
+      const to = named.length > 0 ? named : asker === undefined ? [] : [asker];
+      const askers = { ...room.askers };
+      for (const name of named) {
+        // Answering the one you work for hands back; it does not make you its asker.
+        if (name !== asker) askers[name] = turn.member;
+      }
       const spoke = withMessage(room, {
         at: event.at,
         author: "member",
@@ -406,6 +428,7 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         lastSpeaker: turn.member,
         queue,
         hops,
+        askers,
       };
       if (remaining.length > 0) {
         return {

@@ -104,6 +104,11 @@ export const CollabRoom = Schema.Struct({
   maxHops: PositiveInt,
   /** The member who spoke last: the one a message without an @ goes to. */
   lastSpeaker: Schema.NullOr(TrimmedNonEmptyString),
+  /**
+   * Whom each member is working for: the member that handed it the floor. A member not listed
+   * works for the user. A reply that names no one goes back to the one it works for.
+   */
+  askers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   /** The user left the room unnamed: its first message names it, as a new thread is named. */
   titleAuto: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,

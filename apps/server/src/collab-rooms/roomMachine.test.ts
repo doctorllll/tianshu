@@ -472,8 +472,18 @@ describe("parallel fan-out", () => {
       detail: null,
       at: AT,
     });
+    // Writer named no one, so the floor went back to Planner, which asked for the work.
+    expect(settled.room.active?.member).toBe("Planner");
+    const wrapped = step(settled.room, {
+      type: "turn_settled",
+      messageId: settled.room.active!.messageId,
+      ok: true,
+      reply: "Thanks, all set.",
+      detail: null,
+      at: AT,
+    });
     // Later turn without new attachments does not repeat already-seen attachments.
-    const second = step(settled.room, {
+    const second = step(wrapped.room, {
       type: "user_posted",
       text: "@Planner @Checker summarize",
       parallel: true,
@@ -486,5 +496,81 @@ describe("parallel fan-out", () => {
       mockNotes,
     ]);
     expect(relayAttachments(second.room, second.room.members[0]!)).toEqual([]);
+  });
+});
+
+describe("step: a reply that names no one goes back to whoever asked for it", () => {
+  const settle = (current: CollabRoom, reply: string) =>
+    step(current, {
+      type: "turn_settled",
+      messageId: current.active!.messageId,
+      ok: true,
+      reply,
+      detail: null,
+      at: AT,
+    });
+
+  it("returns a worker's report to the member that handed it the work, then the summary to the user", () => {
+    let current = room({ maxHops: 10 });
+    current = step(current, {
+      type: "user_posted",
+      text: "@Planner sort the backlog",
+      at: AT,
+    }).room;
+    // Planner hands an item to Writer.
+    current = settle(current, "Item 1 first.\n@Writer fix item 1 and report.").room;
+    expect(current.active?.member).toBe("Writer");
+    // Writer reports without naming anyone: the floor goes back to Planner, not the user.
+    const report = settle(current, "Item 1 fixed and deployed; waiting for the next run.");
+    expect(report.room.messages.at(-1)).toMatchObject({ member: "Writer", to: ["Planner"] });
+    expect(report.room.active?.member).toBe("Planner");
+    const [toPlanner] = sent(report.actions);
+    expect(toPlanner?.text).toContain("The user handed you the floor");
+    current = report.room;
+    // Planner sums up without naming anyone: it works for the user, so the chain ends.
+    const summary = settle(current, "All done for now.");
+    expect(summary.room.messages.at(-1)).toMatchObject({ member: "Planner", to: [] });
+    expect(summary.room.status).toBe("idle");
+    expect(summary.actions).toEqual([]);
+  });
+
+  it("tells a member who asked for its turn, and keeps the asker when the worker answers it by name", () => {
+    let current = room({ maxHops: 10 });
+    current = step(current, { type: "user_posted", text: "@Planner go", at: AT }).room;
+    const handed = settle(current, "@Writer check the logs.");
+    const [toWriter] = sent(handed.actions);
+    expect(toWriter?.text).toContain("Planner handed you the floor");
+    expect(toWriter?.text).toContain("nothing wakes you afterwards");
+    current = handed.room;
+    // Writer answers Planner by name: Planner still works for the user afterwards.
+    current = settle(current, "@Planner logs are clean.").room;
+    expect(current.askers?.["Planner"]).toBeUndefined();
+    const done = settle(current, "Wrapping up.");
+    expect(done.room.status).toBe("idle");
+  });
+
+  it("starts everyone working for the user again when the user speaks", () => {
+    let current = room({ maxHops: 10 });
+    current = step(current, { type: "user_posted", text: "@Planner go", at: AT }).room;
+    current = settle(current, "@Writer do it.").room;
+    current = settle(current, "@Checker please verify.").room;
+    expect(current.askers).toMatchObject({ Writer: "Planner", Checker: "Writer" });
+    current = settle(current, "Verified.").room;
+    expect(current.active?.member).toBe("Writer");
+    current = step(current, { type: "stop", at: AT }).room;
+    current = step(current, { type: "user_posted", text: "@Writer one more thing", at: AT }).room;
+    expect(current.askers).toEqual({});
+    const end = settle(current, "Done.");
+    expect(end.room.status).toBe("idle");
+  });
+
+  it("goes back to the user when the member that asked has left the room", () => {
+    let current = room({ maxHops: 10 });
+    current = step(current, { type: "user_posted", text: "@Planner go", at: AT }).room;
+    current = settle(current, "@Writer do it.").room;
+    current = { ...current, members: current.members.filter((m) => m.name !== "Planner") };
+    const end = settle(current, "Done.");
+    expect(end.room.status).toBe("idle");
+    expect(end.room.messages.at(-1)).toMatchObject({ member: "Writer", to: [] });
   });
 });
