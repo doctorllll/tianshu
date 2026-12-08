@@ -760,7 +760,15 @@ describe("CursorAdapterV2", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-device-" });
+      // A user rule the SDK drops because it lies outside the workspace.
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-v2-device-home-" });
+      yield* fileSystem.makeDirectory(`${home}/.cursor/rules`, { recursive: true });
+      yield* fileSystem.writeFileString(
+        `${home}/.cursor/rules/identity.mdc`,
+        "---\nalwaysApply: true\n---\nTianshu user rule.",
+      );
       const sentMessages: Array<string> = [];
+      const userContextSent: Array<boolean> = [];
       const rewoundAfter: Array<string> = [];
       let rewindFails = false;
       let nextRunStatus: "finished" | "error" = "finished";
@@ -788,7 +796,7 @@ describe("CursorAdapterV2", () => {
       });
       const adapter = yield* makeCursorAdapterV2({
         instanceId,
-        environment: { HOME: workspace },
+        environment: { HOME: home },
       }).pipe(
         Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
           assertComplete: Effect.void,
@@ -925,12 +933,14 @@ describe("CursorAdapterV2", () => {
         if (providerTurn?.type === "provider_turn.updated")
           lastProviderTurn = providerTurn.providerTurn;
         const sent = sentMessages.at(-1)!;
+        userContextSent.push(sent.includes("<cursor_user_context>"));
         return {
           orchestration: sent.includes("## Tianshu orchestration"),
           devices: sent.includes("## Tianshu devices"),
           runtime: sent.includes("<runtime_info>"),
         };
       });
+      const sentUserContext = () => userContextSent.at(-1)!;
       const told = (orchestration: boolean, devices: boolean, runtime: boolean) => ({
         orchestration,
         devices,
@@ -939,15 +949,27 @@ describe("CursorAdapterV2", () => {
 
       yield* setDeviceAccess(true);
       assert.deepEqual(yield* send(), told(false, true, true));
+      assert.isFalse(
+        sentUserContext(),
+        "a conversation from before user context existed is not sent it",
+      );
       assert.deepEqual(yield* send(), told(false, false, false));
       yield* send(true);
+      assert.isFalse(sentUserContext(), "/compress carries no user context");
       assert.deepEqual(
         yield* send(),
         told(true, true, true),
         "compaction drops what the conversation was told",
       );
+      assert.isTrue(sentUserContext(), "compaction drops the user context too");
+      assert.include(sentMessages.at(-1)!, "Tianshu user rule.");
+      assert.isTrue(
+        sentMessages.at(-1)!.startsWith("<cursor_user_context>"),
+        "user context comes before the user's text",
+      );
       yield* setDeviceAccess(false);
       assert.deepEqual(yield* send(), told(false, false, false));
+      assert.isFalse(sentUserContext());
       yield* setDeviceAccess(true);
       assert.deepEqual(yield* send(), told(false, true, false), "device access turned on later");
       assert.deepEqual(yield* send(), told(false, false, false));
@@ -1003,10 +1025,12 @@ describe("CursorAdapterV2", () => {
         told(true, true, true),
         "auto-compaction drops what the conversation was told",
       );
+      assert.isTrue(sentUserContext(), "auto-compaction drops the user context too");
       assert.deepEqual(
         yield* send(false, undefined, { model: "gemini-4-neon" }),
         told(false, false, false),
       );
+      assert.isFalse(sentUserContext());
 
       const keptTurn = lastProviderTurn!;
       yield* send(false, undefined, { model: "gemini-4-neon" });
@@ -1040,6 +1064,7 @@ describe("CursorAdapterV2", () => {
         told(true, true, true),
         "the rewound conversation may have dropped instructions a later turn carried",
       );
+      assert.isTrue(sentUserContext(), "the rewound conversation is sent the user context again");
 
       const rolledBack = yield* runtime.rollbackThread({
         providerThread,
@@ -1062,6 +1087,27 @@ describe("CursorAdapterV2", () => {
         told(true, true, true),
         "the fresh agent after a rollback has been told nothing",
       );
+      assert.isTrue(sentUserContext(), "the fresh agent after a rollback is sent the user context");
+
+      const rolledBackAgain = yield* runtime.rollbackThread({
+        providerThread,
+        target: {
+          type: "thread_start",
+          checkpointId: CheckpointId.make("cursor-device-checkpoint-again"),
+          appRunOrdinal: 0,
+        },
+        providerThreadTurns: [],
+      });
+      providerThread = rolledBackAgain.providerThread;
+      yield* send(false, false, { model: "gemini-4-neon", status: "error" });
+      assert.isTrue(sentUserContext());
+      yield* send(false, true, { model: "gemini-4-neon" });
+      assert.isTrue(
+        sentUserContext(),
+        "a failed run does not record the user context as delivered",
+      );
+      yield* send(false, true, { model: "gemini-4-neon" });
+      assert.isFalse(sentUserContext(), "a finished run does");
     }).pipe(
       Effect.scoped,
       Effect.provide(
