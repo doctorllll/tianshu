@@ -2,8 +2,8 @@
  * dsh-acp against a fake App (test/fake-dsh-app.mjs): a link that drops under a running turn.
  * Run with: node --test bridges/dsh-acp.test.mjs
  *
- * The fake runs as a process whose command line holds `<App>/Contents/MacOS/`, which is how the bridge tells
- * that the App is running and whether it is the same process as before.
+ * The fake runs as a process whose executable lies in `<App>/Contents/MacOS/` (a link to Node), which is how the
+ * bridge tells that the App is running and whether it is the same process as before.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -29,12 +29,21 @@ const until = async (test, what, ms = 8_000) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
+/** The App's executable: Node, under the App's MacOS folder. */
+function appExecutable() {
+  const exe = path.join(appDir, "Contents", "MacOS", "Fake DSH");
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  if (!fs.existsSync(exe)) fs.symlinkSync(process.execPath, exe);
+  return exe;
+}
+
 /** Start a fake App; its launch line goes where the bridge reads it, as the real App's stdout does. */
 async function startApp() {
-  const script = path.join(appDir, "Contents", "MacOS", "fake-dsh-app.mjs");
+  const exe = appExecutable();
+  const script = path.join(appDir, "Contents", "Resources", "fake-dsh-app.mjs");
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.copyFileSync(FAKE, script);
-  const proc = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
+  const proc = spawn(exe, [script], { stdio: ["ignore", "pipe", "inherit"] });
   procs.push(proc);
   const line = await new Promise((ok, bad) => {
     const rl = readline.createInterface({ input: proc.stdout });
@@ -60,11 +69,20 @@ async function startApp() {
   };
 }
 
-/** Start the bridge on stdio; collect what it says. */
+/** Start the bridge on stdio; collect what it says. Its `open` fails: the fake App is opened by the tests alone. */
 function startBridge() {
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "open"), "#!/bin/sh\necho 'no App to open in tests' >&2\nexit 1\n", { mode: 0o755 });
   const proc = spawn(process.execPath, [BRIDGE], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, HOME: home, DSH_APP: appDir, DSH_ACP_RESUME_DELAY_MS: "100" },
+    env: {
+      ...process.env,
+      HOME: home,
+      PATH: `${bin}:${process.env.PATH}`,
+      DSH_APP: appDir,
+      DSH_ACP_RESUME_DELAY_MS: "100",
+    },
   });
   procs.push(proc);
   const waiting = new Map();
@@ -166,7 +184,8 @@ describe("a turn whose link to the App drops", { timeout: 60_000 }, () => {
         "Hello world",
         "the words that went out before the drop are not repeated",
       );
-      assert.match(bridge.stderr(), /resumed session-fake/);
+      // The log is on stderr, which can reach the test after the answer on stdout.
+      await until(() => /resumed session-fake/.test(bridge.stderr()), "the resume in the log", 3_000);
     },
   );
 
@@ -420,29 +439,51 @@ describe("a message the App cannot be reached for", { timeout: 60_000 }, () => {
   const send = (bridge) =>
     bridge.request("session/prompt", { sessionId: "acp-1", prompt: [{ type: "text", text: "hi" }] });
 
-  it("fails the prompt, so it shows as a failed turn to send again", { timeout: 15_000 }, async () => {
+  const notOpenedByUs = () =>
+    fs.rmSync(path.join(home, ".local", "state", "dsh-acp", "app", "stdout.log"));
+
+  it(
+    "opened elsewhere while DSH is working: leaves the App alone and fails the prompt, to send again",
+    { timeout: 15_000 },
+    async () => {
+      const app = await startApp();
+      notOpenedByUs();
+      const session = path.join(home, ".dsh", "sessions", "--work--", "session-busy");
+      fs.mkdirSync(session, { recursive: true });
+      fs.writeFileSync(path.join(session, "session.v4.jsonl"), "{}\n"); // written just now: a turn is running
+      const bridge = startBridge();
+      const done = await send(bridge);
+      assert.equal(done.result, undefined);
+      assert.match(done.error.message, /还在干活，天枢不去关它/);
+      assert.match(done.error.message, /没有发到 DSH，可以直接重发/);
+      assert.equal(bridge.text(), "");
+      assert.equal(app.proc.exitCode, null, "the App is still running");
+      assert.equal(app.proc.signalCode, null);
+      await app.kill();
+    },
+  );
+
+  it("opened elsewhere while DSH is idle: quits it and opens it again", { timeout: 30_000 }, async () => {
     const app = await startApp();
-    fs.rmSync(path.join(home, ".local", "state", "dsh-acp", "app", "stdout.log")); // running, but not opened by us
+    notOpenedByUs();
     const bridge = startBridge();
     const done = await send(bridge);
-    assert.equal(done.result, undefined);
-    assert.match(done.error.message, /不是天枢打开的/);
-    assert.match(done.error.message, /没有发到 DSH，可以直接重发/);
-    assert.equal(bridge.text(), "");
-    await app.kill();
+    assert.equal(app.proc.signalCode, "SIGTERM", "the App was asked to quit");
+    // `open` fails in the tests, so the reopening fails here; with the real App it is opened.
+    assert.match(done.error.message, /没能打开 DSH App：no App to open in tests/);
+    assert.doesNotMatch(done.error.message, /不是天枢打开的/);
   });
 
-  it("does not take a `dsh` run in Node mode for the App", { timeout: 15_000 }, async () => {
-    const script = path.join(appDir, "Contents", "MacOS", "dsh-cli.mjs");
-    fs.mkdirSync(path.dirname(script), { recursive: true });
+  it("does not take a `dsh` run in Node mode, or a command naming the App, for the App", { timeout: 15_000 }, async () => {
+    const script = path.join(home, "dsh-cli.mjs");
     fs.writeFileSync(script, "setTimeout(() => {}, 60_000);\n");
-    const cli = spawn(process.execPath, ["--expose-internals", script], { stdio: "ignore" });
-    procs.push(cli);
+    const cli = spawn(appExecutable(), ["--expose-internals", script], { stdio: "ignore" });
+    const naming = spawn(process.execPath, [script, `${appDir}/Contents/MacOS/`], { stdio: "ignore" });
+    procs.push(cli, naming);
     await new Promise((r) => setTimeout(r, 200));
     const bridge = startBridge();
     const done = await send(bridge);
     // Nothing that is the App is running: the bridge tries to open it (the fake path is no App, so that fails).
-    assert.doesNotMatch(done.error.message, /不是天枢打开的/);
-    assert.match(done.error.message, /打开|退出/);
+    assert.match(done.error.message, /没能打开 DSH App：no App to open in tests/);
   });
 });

@@ -36,6 +36,12 @@ const LAUNCH_TIMEOUT_MS = 90_000;
 const LAUNCH_TRIES = 3;
 // An App that `open` started is up within a second; one not running this long after is gone without its address.
 const LAUNCH_GONE_MS = 4_000;
+// An App opened from the Dock prints its address where the bridge cannot read it. The bridge then quits it and opens
+// it again itself, but only when no DSH session was written this recently (DSH writes a session as its turns run, an
+// idle App writes none), and waits this long for it to go.
+const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
+const BUSY_WINDOW_MS = 2 * 60_000;
+const QUIT_WAIT_MS = 20_000;
 const HISTORY_PAGE = 400;
 const HISTORY_LIMIT = 4000;
 // The link to the App can break while both ends live (the Mac froze for a while, memory ran out). A turn then
@@ -133,8 +139,9 @@ function readLaunch() {
 
 /**
  * The App's main process ids, sorted; empty when it is not running. A different value later means it restarted.
- * The `dsh` command line runs the same executable in Node mode (`--expose-internals`), as does the App's own Host
- * child: neither is the App, so a `dsh` run in a terminal or by another agent is not taken for an App we cannot reach.
+ * The App is a process whose executable lies in its MacOS folder: other command lines that merely name the folder
+ * (a grep, a script) are not it. The `dsh` command line runs the same executable in Node mode (`--expose-internals`),
+ * as does the App's own Host child: neither is the App, so a `dsh` run elsewhere is not taken for an App we cannot reach.
  */
 function appPids() {
   const r = spawnSync("ps", ["-axo", "pid=,args="]);
@@ -143,8 +150,14 @@ function appPids() {
   return String(r.stdout)
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.includes(mark) && !line.includes("--expose-internals") && !line.includes(" --type="))
-    .map((line) => line.split(/\s+/, 1)[0])
+    .map((line) => {
+      const space = line.indexOf(" ");
+      return { pid: line.slice(0, space), args: line.slice(space + 1).trimStart() };
+    })
+    .filter(
+      ({ args }) => args.startsWith(mark) && !args.includes("--expose-internals") && !args.includes(" --type="),
+    )
+    .map(({ pid }) => pid)
     .sort()
     .join(",");
 }
@@ -172,12 +185,57 @@ function takeLock() {
   }
 }
 
+/** Whether a DSH session was written lately: a turn is running in the App, or has just ended. */
+function dshBusy() {
+  const since = Date.now() - BUSY_WINDOW_MS;
+  const list = (dir) => {
+    try {
+      return fs.readdirSync(dir).map((name) => path.join(dir, name));
+    } catch {
+      return [];
+    }
+  };
+  for (const workspace of list(path.join(DSH_HOME, "sessions"))) {
+    for (const session of list(workspace)) {
+      for (const file of list(session)) {
+        try {
+          if (fs.statSync(file).mtimeMs > since) return true;
+        } catch {}
+      }
+    }
+  }
+  return false;
+}
+
+/** Quit an App the bridge did not open, so that it can open it again with an address it can read. */
+async function quitForeignApp() {
+  if (dshBusy()) {
+    throw new UserError(
+      "DSH App 是你自己打开的，天枢拿不到它的连接地址；它这会儿还在干活，天枢不去关它。等它做完，退出 DSH App 再发一次，天枢会自己打开它（之后让它开着就行）。",
+    );
+  }
+  const pids = appPids().split(",").filter(Boolean);
+  log(`quitting the DSH App the bridge did not open (${pids.join(",")})`);
+  for (const pid of pids) {
+    try {
+      process.kill(Number(pid), "SIGTERM"); // the App's own quit: it asks first when work is still running
+    } catch {}
+  }
+  if (!(await waitFor(() => !appRunning(), QUIT_WAIT_MS))) {
+    throw new UserError(
+      "DSH App 是你自己打开的，天枢拿不到它的连接地址；想替你重开它，但它没有退出（可能在问要不要退出）。请手动退出 DSH App 再发一次。",
+    );
+  }
+}
+
 /**
  * Open the App with its stdout in our state directory; several bridge processes share one launch.
  * An instance can quit at once (seen after a restart of the Mac: the App refused its single-instance
  * lock and exited within half a second), so one that is gone before printing its address is opened again.
+ * `foreign` names the App processes found running without an address we can use: those are quit first,
+ * unless another bridge process has already replaced them.
  */
-async function launchApp() {
+async function launchApp(foreign = "") {
   fs.mkdirSync(APP_DIR, { recursive: true, mode: 0o700 });
   fs.chmodSync(STATE_DIR, 0o700);
   fs.chmodSync(APP_DIR, 0o700);
@@ -186,7 +244,11 @@ async function launchApp() {
     return;
   }
   try {
-    if (appRunning()) return;
+    const running = appPids();
+    if (running) {
+      if (running !== foreign) return; // opened by us, or replaced by another bridge process meanwhile
+      await quitForeignApp();
+    }
     for (let attempt = 1; attempt <= LAUNCH_TRIES; attempt++) {
       fs.writeFileSync(APP_LOG, "", { mode: 0o600 });
       const r = spawnSync("open", ["-g", "-a", APP, "--stdout", APP_LOG, "--stderr", APP_LOG]);
@@ -238,13 +300,15 @@ class AppLink {
   async connect(launch) {
     const found = readLaunch();
     if (found && (await this.attach(found))) return;
-    if (appRunning()) {
+    const foreign = appPids();
+    if (!launch) {
       throw new UserError(
-        "DSH App 已经开着，但不是天枢打开的，天枢接不上它。请先退出 DSH App 再发一次，天枢会自己把它打开（之后让它开着就行）。",
+        foreign
+          ? "DSH App 已经开着，但不是天枢打开的，天枢接不上它。发一条消息时天枢会替你重开它。"
+          : "DSH App 没有开着。",
       );
     }
-    if (!launch) throw new UserError("DSH App 没有开着。");
-    await launchApp();
+    await launchApp(foreign);
     const again = readLaunch();
     if (!again || !(await this.attach(again))) {
       throw new UserError("DSH App 打开了，但天枢没接上它的本地接口。请退出 DSH App 再发一次。");
