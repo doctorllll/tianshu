@@ -12644,5 +12644,20 @@
   "6f59d3d791a570ef": "Failed to dismiss question.",
   "deba6b341e6f56f0": "Could not upload file.",
   "9ce3509c84b21bad": "Uploading...",
-  "57357a0fed331b3c": "Upload failed"
+  "57357a0fed331b3c": "Upload failed",
+  "4f6e6415e3951a40": "Total usage (shared)",
+  "d1c3aac754e4ab83": "My usage",
+  "f9658ebc6d1e4b84": "A third of the reckoned weekly plate",
+  "690b3355d234cf7a": "Others on the plan",
+  "8b68d67d5a98ae9b": "Shown as read",
+  "68bc12f97f6f7ad2": "Weekly plate (set · reckoned)",
+  "a82fa58383dd01b0": "Ledger, everyone this week",
+  "2bf0b798e8e4b3e9": "In this five-hour window",
+  "1007f5db1d9ac919": "Of which Fable (×2.5)",
+  "af01a24eeb2f965c": "This week, each against a third",
+  "a5e73a48019bb67f": "Your ledger dollars this week (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks.",
+  "916c7f04a32749a2": "Mine · This week",
+  "59acd1b166040aba": "Total · 5 hours",
+  "bf2e618f3f054e2f": "Total · 7 days",
+  "ed0505e1d349e985": "Total: the official percentages, which count everyone on the shared plan. My usage: your ledger dollars (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks, an estimate rather than an official figure. Others: their ledger dollars, as read."
 }

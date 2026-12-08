@@ -47,6 +47,8 @@ export const ServerProviderUsageBreakdown = Schema.Struct({
       label: TrimmedNonEmptyString,
       percent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
       amount: TrimmedNonEmptyString,
+      /** A second, smaller line under the row, such as the part of it spent on one model. */
+      detail: Schema.optional(TrimmedNonEmptyString),
     }),
   ),
 });
@@ -55,6 +57,8 @@ export type ServerProviderUsageBreakdown = typeof ServerProviderUsageBreakdown.T
 export const ServerProviderUsageSection = Schema.Struct({
   title: TrimmedNonEmptyString,
   subtitle: Schema.optional(TrimmedNonEmptyString),
+  /** The part of the module the reader came for, such as their own share of a shared plan. */
+  highlight: Schema.optional(Schema.Boolean),
   observedAt: Schema.optional(IsoDateTime),
   gauges: ForwardCompatibleArray(ServerProviderUsageGauge),
   facts: ForwardCompatibleArray(

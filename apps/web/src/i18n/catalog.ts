@@ -459,8 +459,6 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Start in background": "后台启动",
   "MCP Monthly": "MCP 每月",
   "My week": "我的本周",
-  "5 hours · ledger": "5 小时 · 账本",
-  "7 days · ledger": "7 天 · 账本",
   Official: "官方读数",
   Ledger: "推算",
   Me: "我",
@@ -476,26 +474,15 @@ export const zhCN: Readonly<Record<string, string>> = {
     "官方读数来自各 agent 自己的服务；推算按账本折算，不是官方数字。",
   "No agent reports limits yet.": "还没有 agent 报告额度。",
   "No limit readings for this agent.": "这个 agent 没有额度读数。",
-  "Official vs ledger": "官方 vs 账本",
   "Outside the ledger": "账本之外",
-  "Weekly plate (set · taken)": "周额度（设定 · 取用）",
   "Last 24 hours (API price)": "近 24 小时（API 价）",
   "Tokens this week": "本周 tokens",
   "Tokens in the last 24 hours": "近 24 小时 tokens",
   "Credits past the limit": "超出后可用额度",
   unlimited: "不限",
-  "This week by person": "本周分人（额度美元）",
   "This week by model": "本周型号（折算后）",
-  "Ledger dollars in this five-hour window; the window total is spent ÷ the official percentage.":
-    "账本记在这个 5 小时窗口里的额度美元；窗口总量按 已用 ÷ 官方百分比 反推。",
-  "Ledger dollars this week, Fable counted ×2.5, against the weekly plate fastctx takes.":
-    "账本折算的本周额度美元（Fable 按 ×2.5），对比 fastctx 取用的周额度。",
-  "Your accounts' ledger dollars against a third of the weekly plate as set.":
-    "你这个账号本周的账本美元，对比设定周额度的三分之一。",
   "Fable may use half the weekly plate; there is no official reading.":
     "Fable 只能用周额度的 50%，官方不提供读数，按账本估算。",
-  "Official: the percentages sessions read from Claude or Codex. Ledger: dollars fastctx's ledger counts (Fable ×2.5), not an official figure.":
-    "官方读数：各会话运行时从 Claude / Codex 读到的额度百分比；推算：按 fastctx 账本折算的额度美元（Fable ×2.5），不是官方数字。",
   "no session in this login has read its limits yet": "这个登录下还没有会话读过额度",
   "not read yet": "还没读取过额度",
   "ZCode has no Coding Plan signed in.": "ZCode 没有登录 Coding Plan。",
@@ -10034,4 +10021,21 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Could not upload file.": "上传文件失败。",
   "Uploading...": "上传中…",
   "Upload failed": "上传失败",
+  "Total usage (shared)": "总用量（三人共享）",
+  "My usage": "我的用量",
+  "A third of the reckoned weekly plate": "推算周额度的 1/3",
+  "Others on the plan": "其他人",
+  "Shown as read": "仅展示",
+  "Weekly plate (set · reckoned)": "周额度（设定 · 本周推算）",
+  "Ledger, everyone this week": "账本合计（三人本周）",
+  "In this five-hour window": "本 5 小时窗口已用",
+  "Of which Fable (×2.5)": "其中 Fable（×2.5）",
+  "This week, each against a third": "本周额度美元（条 = 占各自 1/3）",
+  "Your ledger dollars this week (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks.":
+    "你本周的账本额度美元（Fable 按 ×2.5），对比 fastctx 按近几周实测推算的周额度的 1/3；推算额度每周会变，不是设定值。",
+  "Mine · This week": "我的 · 本周",
+  "Total · 5 hours": "总量 · 5 小时",
+  "Total · 7 days": "总量 · 7 天",
+  "Total: the official percentages, which count everyone on the shared plan. My usage: your ledger dollars (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks, an estimate rather than an official figure. Others: their ledger dollars, as read.":
+    "总用量：以官方读数为准，计入共享套餐里的所有人。我的用量：你的账本额度美元（Fable ×2.5）÷ fastctx 按近几周推算的周额度的 1/3，是推算，不是官方数字。其他人：账本读到的额度美元，仅展示。",
 };

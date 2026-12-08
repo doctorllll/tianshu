@@ -2,10 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   estimateFastctxLogin,
-  fastctxLoginSection,
+  fastctxLoginSections,
   fastctxMyAccounts,
   fastctxWindows,
-  MY_SHARE_OF_PLATE,
   parseFastctxLogins,
   shownFastctxLogins,
 } from "./fastctxUsage.ts";
@@ -91,9 +90,12 @@ const report = {
       fable: { usd: 492_566 },
     },
   ],
+  // The ledger keeps hours for its own accounts, each naming its person (an index into people).
   hours: [
-    { at: "2026-11-22T12:30:00Z", usd: 1_000_000 },
-    { at: "2026-11-22T13:00:00Z", usd: 20_000_000, fable: 2_000_000 },
+    { at: "2026-11-22T11:00:00Z", person: 0, usd: 9_000_000 },
+    { at: "2026-11-22T12:30:00Z", person: 0, usd: 1_000_000 },
+    { at: "2026-11-22T13:00:00Z", person: 0, usd: 20_000_000, fable: 2_000_000 },
+    { at: "2026-11-22T13:30:00Z", person: 1, usd: 50_000_000 },
   ],
   week: {
     models: [
@@ -114,49 +116,105 @@ describe("fastctx usage", () => {
     expect(shown[0]).toMatchObject({ plan: "Max", plateUsd: 3300, five: { exact: 13 } });
   });
 
-  it("estimates your week against a third of the set plate", () => {
+  it("measures your week against a third of the plate fastctx reckons, not the plate as set", () => {
     const estimate = estimateFastctxLogin(shown[0]!, report, mine);
     expect(estimate.mineWeek).toBeCloseTo(104.596, 2);
     expect(estimate.basePlate).toBe(3300);
     expect(estimate.plate).toBeCloseTo(3260.48, 1);
+    expect(estimate.third).toBeCloseTo(1086.83, 1);
     expect(estimate.people.map((p) => p.name)).toEqual(["Me", "teammate", "friend"]);
-    // Hours since the five-hour window opened (12:10): 1 + 20 + 2 × 1.5 for Fable.
-    expect(estimate.fiveSpent).toBeCloseTo(24, 5);
+    // Your hours since the five-hour window opened (12:10): 1 + 20 + 2 × 1.5 for Fable; the
+    // teammate's hour is theirs, and the official percentage already counts it.
+    expect(estimate.fiveMine).toBeCloseTo(24, 5);
 
-    const budget = estimate.basePlate * MY_SHARE_OF_PLATE;
-    const [primary, five, week] = fastctxWindows(shown[0], estimate.mineWeek, budget);
+    const [primary, five, week] = fastctxWindows(shown[0], estimate.mineWeek, estimate.third);
     expect(primary).toMatchObject({
       id: "mine-week",
+      label: "Mine · This week",
       primary: true,
       source: "estimate",
-      amount: "$105 / $1,100",
+      amount: "$105 / $1,087",
       resetsAt: "2026-11-28T18:00:00Z",
     });
-    expect(primary!.usedPercent).toBeCloseTo(9.51, 1);
-    expect(five).toMatchObject({ kind: "session", usedPercent: 13, source: "official" });
-    expect(week).toMatchObject({ kind: "weekly", usedPercent: 8, source: "official" });
+    expect(primary!.usedPercent).toBeCloseTo(9.62, 1);
+    expect(five).toMatchObject({
+      id: "official-300",
+      label: "Total · 5 hours",
+      kind: "session",
+      usedPercent: 13,
+      source: "official",
+    });
+    expect(week).toMatchObject({
+      id: "official-10080",
+      label: "Total · 7 days",
+      kind: "weekly",
+      usedPercent: 8,
+      source: "official",
+    });
   });
 
-  it("builds the module section like the web panel", () => {
+  it("falls back to the plate as set when fastctx has not reckoned one", () => {
+    const { reckoning: _, ...unreckoned } = report;
+    const estimate = estimateFastctxLogin(shown[0]!, unreckoned, mine);
+    expect(estimate.plate).toBe(3300);
+    expect(estimate.third).toBeCloseTo(1100, 5);
+  });
+
+  it("leaves your five-hour share unknown when the ledger's hours do not name a person", () => {
+    const hours = report.hours.map(({ person: _, ...hour }) => hour);
+    expect(estimateFastctxLogin(shown[0]!, { ...report, hours }, mine).fiveMine).toBeUndefined();
+  });
+
+  it("keeps the total, your week and the others apart", () => {
     const estimate = estimateFastctxLogin(shown[0]!, report, mine);
-    const section = fastctxLoginSection(shown[0]!, estimate, { myBudget: 1100 });
-    expect(section.title).toBe("la");
-    expect(section.gauges.map((g) => [g.label, g.source])).toEqual([
+    const [total, mineSection, others, ...rest] = fastctxLoginSections(shown[0]!, estimate);
+    expect(rest).toEqual([]);
+
+    expect(total!.title).toBe("Total usage (shared)");
+    expect(total!.subtitle).toBe("la · .claude-work · Max · Claude");
+    expect(total!.highlight).toBeUndefined();
+    expect(total!.gauges.map((g) => [g.label, g.source])).toEqual([
       ["5 hours", "official"],
-      ["5 hours · ledger", "estimate"],
       ["7 days", "official"],
-      ["7 days · ledger", "estimate"],
-      ["My week", "estimate"],
       ["Fable", "estimate"],
     ]);
-    expect(section.breakdowns.map((b) => b.title)).toEqual([
-      "This week by person",
-      "This week by model",
+    expect(total!.facts).toEqual([
+      { label: "Weekly plate (set · reckoned)", value: "$3,300 · $3,260" },
+      { label: "Ledger, everyone this week", value: "$251 · 8%" },
     ]);
-    expect(section.facts.map((f) => f.label)).toEqual([
-      "Official vs ledger",
-      "Weekly plate (set · taken)",
-      "Last 24 hours (API price)",
+
+    expect(mineSection!.title).toBe("My usage");
+    expect(mineSection!.highlight).toBe(true);
+    expect(mineSection!.gauges).toMatchObject([
+      {
+        label: "My week",
+        source: "estimate",
+        amount: "$105 / $1,087",
+        resetsAt: "2026-11-28T18:00:00Z",
+      },
     ]);
+    expect(mineSection!.facts).toEqual([
+      { label: "In this five-hour window", value: "$24" },
+      { label: "Last 24 hours (API price)", value: "$123" },
+      { label: "Tokens this week", value: "301.5M" },
+    ]);
+    expect(mineSection!.breakdowns.map((b) => b.title)).toEqual(["This week by model"]);
+
+    expect(others!.title).toBe("Others on the plan");
+    expect(others!.breakdowns[0]!.items).toEqual([
+      {
+        label: "teammate",
+        percent: expect.closeTo(6.78, 1),
+        amount: "$74 · 7%",
+        detail: "Fable $10",
+      },
+      { label: "friend", percent: expect.closeTo(6.68, 1), amount: "$73 · 7%", detail: "Fable $1" },
+    ]);
+  });
+
+  it("shows the official total alone when the ledger cannot be read", () => {
+    const sections = fastctxLoginSections(shown[0]!, undefined);
+    expect(sections.map((s) => s.title)).toEqual(["Total usage (shared)"]);
+    expect(sections[0]!.gauges.map((g) => g.label)).toEqual(["5 hours", "7 days"]);
   });
 });

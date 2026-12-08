@@ -1,5 +1,4 @@
 import type {
-  ServerProviderUsageBreakdown,
   ServerProviderUsageGauge,
   ServerProviderUsageSection,
   ServerProviderUsageWindow,
@@ -7,8 +6,9 @@ import type {
 import { clampPercent } from "@t3tools/provider-core/server/usageLimits";
 
 /**
- * fastctx-web's usage panel, ported: official readings from `agent_logins`, and the estimate its
- * ledger (`agent_usage`) gives, worked out the same way (static/usage.js `estimate`).
+ * fastctx-web's usage panel, ported: official readings from `agent_logins`, the ledger's estimate
+ * from `agent_usage` (static/usage.js `estimate`). Three people share the plan, so the total
+ * (official), your week (a third of the reckoned plate) and the others' weeks stay apart.
  */
 
 /** Fable burns quota 2.5× faster than its price, and may use only half the weekly plate. */
@@ -16,8 +16,11 @@ const FABLE_TIMES = 2.5;
 const FABLE_LINE = 50;
 /** fastctx's plate when none was set. */
 const DEFAULT_PLATE_USD = 3000;
-/** This account's part of the subscription: a third of the weekly reckoning ($3,300 → $1,100). */
-export const MY_SHARE_OF_PLATE = 1 / 3;
+/**
+ * Each person's part of the subscription: a third of the weekly plate fastctx reckons from recent
+ * weeks (`reckoning.week`), which moves week to week, not of the plate as set.
+ */
+const MY_SHARE_OF_PLATE = 1 / 3;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -155,7 +158,9 @@ export function fastctxMyAccounts(worldNow: unknown): ReadonlyArray<string> {
 interface Person {
   readonly name: string;
   readonly mine: boolean;
+  /** Quota dollars this week, Fable counted ×2.5. */
   week: number;
+  /** Fable's quota dollars this week (×2.5). */
   fable: number;
   tokens: number;
   day: number;
@@ -165,24 +170,35 @@ interface Person {
 export interface FastctxEstimate {
   readonly hasUsd: boolean;
   readonly people: ReadonlyArray<Person>;
+  /** The weekly plate fastctx reckons from recent weeks: what 100% of the official week costs. */
   readonly plate: number;
   /** The plate as set, before fastctx's weekly reckoning adjusts it. */
   readonly basePlate: number;
+  /** Each person's part: a third of the reckoned plate. */
+  readonly third: number;
+  /** Everyone's ledger dollars this week. */
   readonly week: number;
   readonly mineWeek: number;
+  readonly mineFable: number;
+  /** Everyone's Fable dollars this week (×2.5), against the Fable line. */
   readonly fable: number;
-  readonly fiveSpent: number | undefined;
-  readonly fiveTotal: number | undefined;
+  /** Your ledger dollars inside the official five-hour window (the ledger keeps hours only for you). */
+  readonly fiveMine: number | undefined;
+  /** Your week by model: the ledger itemises only this machine's own accounts. */
   readonly models: ReadonlyArray<{
     readonly model: string;
     readonly quota: number;
     readonly tokens: number;
   }>;
+  /** Everyone's ledger dollars as a share of the reckoned plate. */
   readonly weekPct: number;
   readonly fablePct: number;
+  /** Official weekly percentage the ledger does not account for. */
   readonly elsewhere: number;
+  /** Your last 24 hours and this week's tokens: the ledger keeps them only for you. */
   readonly day: number;
   readonly dayTokens: number;
+  readonly weekTokens: number;
 }
 
 /** fastctx-web's `estimate`, plus this machine's own spend. */
@@ -193,11 +209,14 @@ export function estimateFastctxLogin(
 ): FastctxEstimate {
   const r = isRecord(report) ? report : {};
   const people = new Map<string, Person>();
+  /** Indexes into `people` of your own entries, which `hours[].person` points at. */
+  const mineIndexes = new Set<number>();
   let hasUsd = false;
-  for (const entry of listOf(r.people)) {
+  for (const [index, entry] of listOf(r.people).entries()) {
     if (!isRecord(entry)) continue;
     const account = isRecord(entry.account) ? entry.account : undefined;
     const isMine = !account || mine.includes(`${String(account.hub)}|${String(account.account)}`);
+    if (isMine) mineIndexes.add(index);
     const name = isMine ? "Me" : (stringOf(account?.account) ?? "?");
     const week = isRecord(entry.week) ? entry.week : {};
     const fableEntry = isRecord(entry.fable) ? entry.fable : {};
@@ -237,15 +256,24 @@ export function estimateFastctxLogin(
     numberOf(reckoning?.base) !== undefined ? micros(reckoning?.base) : (login.plateUsd ?? plate);
   const week = sorted.reduce((sum, p) => sum + p.week, 0);
   const fable = sorted.reduce((sum, p) => sum + p.fable, 0);
-  let fiveSpent: number | undefined;
+  const minePeople = sorted.filter((p) => p.mine);
+  // The ledger's hours are its own accounts' (each names its person), so they tell your share of
+  // the five-hour window, not the window's total: the official percentage counts everyone.
+  // An hour without a person can be told apart only when every person is you.
+  const hours = listOf(r.hours).filter(isRecord);
+  const attributed =
+    mineIndexes.size === listOf(r.people).length ||
+    hours.every((hour) => numberOf(hour.person) !== undefined);
+  let fiveMine: number | undefined;
   const fiveReset = login.five?.resetsAt ? Date.parse(login.five.resetsAt) : NaN;
-  if (hasUsd && login.five && !login.five.reset && Number.isFinite(fiveReset)) {
+  if (hasUsd && attributed && login.five && !login.five.reset && Number.isFinite(fiveReset)) {
     const from = fiveReset - 5 * 3_600_000;
-    fiveSpent = 0;
-    for (const hour of listOf(r.hours)) {
-      if (!isRecord(hour)) continue;
+    fiveMine = 0;
+    for (const hour of hours) {
+      const person = numberOf(hour.person);
+      if (person !== undefined && !mineIndexes.has(person)) continue;
       const at = Date.parse(String(hour.at));
-      if (at >= from) fiveSpent += micros(hour.usd) + micros(hour.fable) * (FABLE_TIMES - 1);
+      if (at >= from) fiveMine += micros(hour.usd) + micros(hour.fable) * (FABLE_TIMES - 1);
     }
   }
   const weekReport = isRecord(r.week) ? r.week : {};
@@ -262,23 +290,24 @@ export function estimateFastctxLogin(
     .filter((m) => m.quota > 0 || m.tokens > 0)
     .toSorted((a, b) => b.quota - a.quota || b.tokens - a.tokens);
   const weekPct = plate ? (week / plate) * 100 : 0;
-  const fiveUsed = login.five && !login.five.reset ? login.five.exact : 0;
   return {
     hasUsd,
     people: sorted,
     plate,
     basePlate,
+    third: plate * MY_SHARE_OF_PLATE,
     week,
-    mineWeek: sorted.filter((p) => p.mine).reduce((sum, p) => sum + p.week, 0),
+    mineWeek: minePeople.reduce((sum, p) => sum + p.week, 0),
+    mineFable: minePeople.reduce((sum, p) => sum + p.fable, 0),
     fable,
-    fiveSpent,
-    fiveTotal: fiveSpent !== undefined && fiveUsed > 0 ? (fiveSpent * 100) / fiveUsed : undefined,
+    fiveMine,
     models,
     weekPct,
     fablePct: plate ? (fable / ((plate * FABLE_LINE) / 100)) * 100 : 0,
     elsewhere: login.week && !login.week.reset ? Math.max(0, login.week.exact - weekPct) : 0,
-    day: sorted.reduce((sum, p) => sum + p.day, 0),
-    dayTokens: sorted.reduce((sum, p) => sum + p.dayTokens, 0),
+    day: minePeople.reduce((sum, p) => sum + p.day, 0),
+    dayTokens: minePeople.reduce((sum, p) => sum + p.dayTokens, 0),
+    weekTokens: minePeople.reduce((sum, p) => sum + p.tokens, 0),
   };
 }
 
@@ -294,117 +323,151 @@ function officialGauge(label: string, read: Reading | undefined): ServerProvider
   ];
 }
 
-/** One login's module section: official gauges, the ledger's estimate, and its breakdowns. */
-export function fastctxLoginSection(
-  login: FastctxLogin,
-  estimate: FastctxEstimate | undefined,
-  options: { readonly myBudget: number | undefined },
-): ServerProviderUsageSection {
-  const gauges: ServerProviderUsageGauge[] = [];
-  const facts: Array<{ label: string; value: string }> = [];
-  const breakdowns: ServerProviderUsageBreakdown[] = [];
-  gauges.push(...officialGauge("5 hours", login.five));
-  if (estimate?.fiveSpent !== undefined) {
-    gauges.push({
-      label: "5 hours · ledger",
-      usedPercent: estimate.fiveTotal
-        ? clampPercent((estimate.fiveSpent / estimate.fiveTotal) * 100)
-        : 0,
-      source: "estimate",
-      amount: estimate.fiveTotal
-        ? `${usd(estimate.fiveSpent)} / ≈${usd(estimate.fiveTotal)}`
-        : usd(estimate.fiveSpent),
-      hint: "Ledger dollars in this five-hour window; the window total is spent ÷ the official percentage.",
-    });
-  }
-  gauges.push(...officialGauge("7 days", login.week));
-  if (estimate?.hasUsd) {
-    gauges.push({
-      label: "7 days · ledger",
-      usedPercent: clampPercent(estimate.weekPct),
-      source: "estimate",
-      amount: `${usd(estimate.week)} / ${usd(estimate.plate)}`,
-      hint: "Ledger dollars this week, Fable counted ×2.5, against the weekly plate fastctx takes.",
-    });
-    if (options.myBudget) {
-      gauges.push({
-        label: "My week",
-        usedPercent: clampPercent((estimate.mineWeek / options.myBudget) * 100),
-        source: "estimate",
-        amount: `${usd(estimate.mineWeek)} / ${usd(options.myBudget)}`,
-        hint: "Your accounts' ledger dollars against a third of the weekly plate as set.",
-      });
-    }
-    if (login.agent === "claude" && (estimate.fable > 0 || estimate.fablePct > 0)) {
-      gauges.push({
-        label: "Fable",
-        usedPercent: clampPercent(estimate.fablePct),
-        source: "estimate",
-        amount: `${usd(estimate.fable)} / ${usd((estimate.plate * FABLE_LINE) / 100)}`,
-        hint: "Fable may use half the weekly plate; there is no official reading.",
-      });
-    }
-  }
-  if (estimate?.hasUsd) {
-    if (login.week && !login.week.reset) {
-      facts.push({
-        label: "Official vs ledger",
-        value: `${Math.round(login.week.exact)}% · ${Math.round(estimate.weekPct)}%`,
-      });
-      if (estimate.elsewhere >= 1) {
-        facts.push({ label: "Outside the ledger", value: `≈${Math.round(estimate.elsewhere)}%` });
-      }
-    }
-    facts.push({
-      label: "Weekly plate (set · taken)",
-      value: `${usd(estimate.basePlate)} · ${usd(estimate.plate)}`,
-    });
-    facts.push({ label: "Last 24 hours (API price)", value: usd(estimate.day) });
-    if (estimate.people.length > 1) {
-      breakdowns.push({
-        title: "This week by person",
-        items: estimate.people
-          .filter((p) => p.week >= 0.5)
-          .map((p) => ({
-            label: p.name,
-            percent: clampPercent(estimate.plate ? (p.week / estimate.plate) * 100 : 0),
-            amount: usd(p.week),
-          })),
-      });
-    }
-    if (estimate.models.length) {
-      const total = estimate.models.reduce((sum, m) => sum + m.quota, 0) || 1;
-      breakdowns.push({
-        title: "This week by model",
-        items: estimate.models.slice(0, 5).map((m) => ({
-          label: m.model.replace(/^claude-/, ""),
-          percent: clampPercent((m.quota / total) * 100),
-          amount: usd(m.quota),
-        })),
-      });
-    }
-  } else if (estimate && (estimate.dayTokens || estimate.people.length)) {
-    facts.push({
-      label: "Tokens this week",
-      value: tokens(estimate.people.reduce((sum, p) => sum + p.tokens, 0)),
-    });
-    facts.push({ label: "Tokens in the last 24 hours", value: tokens(estimate.dayTokens) });
-  }
-  if (login.credits) facts.push({ label: "Credits past the limit", value: login.credits });
-  return {
-    title: login.machine,
-    subtitle: [login.who, login.plan, login.agent === "codex" ? "Codex" : "Claude"]
-      .filter(Boolean)
-      .join(" · "),
-    ...(login.observedAt ? { observedAt: login.observedAt } : {}),
-    gauges,
-    facts,
-    breakdowns,
-    ...(login.unread && !login.five && !login.week ? { note: login.unread } : {}),
-  };
+/** The login a total is read from: machine, account, plan and agent. */
+function loginName(login: FastctxLogin) {
+  return [login.machine, login.who, login.plan, login.agent === "codex" ? "Codex" : "Claude"]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-/** The windows the quota bar and picker read: your week first, then the official readings. */
+const share = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0);
+
+/**
+ * One login's module, in three parts kept apart: the total, which the official readings give for
+ * everyone on the shared plan; your week, your ledger dollars against a third of the plate fastctx
+ * reckons; and the others' weeks, shown as the ledger reads them.
+ */
+export function fastctxLoginSections(
+  login: FastctxLogin,
+  estimate: FastctxEstimate | undefined,
+): ReadonlyArray<ServerProviderUsageSection> {
+  const ledger = estimate?.hasUsd ? estimate : undefined;
+  const weekReset = login.week?.resetsAt && !login.week.reset ? login.week.resetsAt : undefined;
+
+  const totalGauges: ServerProviderUsageGauge[] = [
+    ...officialGauge("5 hours", login.five),
+    ...officialGauge("7 days", login.week),
+  ];
+  if (ledger && login.agent === "claude" && (ledger.fable > 0 || ledger.fablePct > 0)) {
+    totalGauges.push({
+      label: "Fable",
+      usedPercent: clampPercent(ledger.fablePct),
+      source: "estimate",
+      amount: `${usd(ledger.fable)} / ${usd((ledger.plate * FABLE_LINE) / 100)}`,
+      hint: "Fable may use half the weekly plate; there is no official reading.",
+    });
+  }
+  const totalFacts: Array<{ label: string; value: string }> = [];
+  if (ledger) {
+    totalFacts.push({
+      label: "Weekly plate (set · reckoned)",
+      value: `${usd(ledger.basePlate)} · ${usd(ledger.plate)}`,
+    });
+    totalFacts.push({
+      label: "Ledger, everyone this week",
+      value: `${usd(ledger.week)} · ${Math.round(ledger.weekPct)}%`,
+    });
+    if (ledger.elsewhere >= 1) {
+      totalFacts.push({ label: "Outside the ledger", value: `≈${Math.round(ledger.elsewhere)}%` });
+    }
+  }
+  if (login.credits) totalFacts.push({ label: "Credits past the limit", value: login.credits });
+  const sections: ServerProviderUsageSection[] = [
+    {
+      title: "Total usage (shared)",
+      subtitle: loginName(login),
+      ...(login.observedAt ? { observedAt: login.observedAt } : {}),
+      gauges: totalGauges,
+      facts: totalFacts,
+      breakdowns: [],
+      ...(login.unread && !login.five && !login.week ? { note: login.unread } : {}),
+    },
+  ];
+  if (!estimate) return sections;
+
+  if (ledger) {
+    const facts: Array<{ label: string; value: string }> = [];
+    if (ledger.fiveMine !== undefined) {
+      facts.push({ label: "In this five-hour window", value: usd(ledger.fiveMine) });
+    }
+    if (ledger.mineFable > 0) {
+      facts.push({ label: "Of which Fable (×2.5)", value: usd(ledger.mineFable) });
+    }
+    facts.push({ label: "Last 24 hours (API price)", value: usd(ledger.day) });
+    if (ledger.weekTokens)
+      facts.push({ label: "Tokens this week", value: tokens(ledger.weekTokens) });
+    const total = ledger.models.reduce((sum, m) => sum + m.quota, 0) || 1;
+    sections.push({
+      title: "My usage",
+      subtitle: "A third of the reckoned weekly plate",
+      highlight: true,
+      gauges: [
+        {
+          label: "My week",
+          usedPercent: clampPercent(share(ledger.mineWeek, ledger.third)),
+          source: "estimate",
+          amount: `${usd(ledger.mineWeek)} / ${usd(ledger.third)}`,
+          ...(weekReset ? { resetsAt: weekReset } : {}),
+          hint: "Your ledger dollars this week (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks.",
+        },
+      ],
+      facts,
+      breakdowns: ledger.models.length
+        ? [
+            {
+              title: "This week by model",
+              items: ledger.models.slice(0, 5).map((m) => ({
+                label: m.model.replace(/^claude-/, ""),
+                percent: clampPercent((m.quota / total) * 100),
+                amount: usd(m.quota),
+              })),
+            },
+          ]
+        : [],
+    });
+    const others = ledger.people.filter((p) => !p.mine);
+    if (others.length) {
+      sections.push({
+        title: "Others on the plan",
+        subtitle: "Shown as read",
+        gauges: [],
+        facts: [],
+        breakdowns: [
+          {
+            title: "This week, each against a third",
+            items: others.map((p) => {
+              const percent = share(p.week, ledger.third);
+              return {
+                label: p.name,
+                percent: clampPercent(percent),
+                amount: `${usd(p.week)} · ${Math.round(percent)}%`,
+                ...(p.fable >= 0.5 ? { detail: `Fable ${usd(p.fable)}` } : {}),
+              };
+            }),
+          },
+        ],
+      });
+    }
+  } else if (estimate.weekTokens || estimate.dayTokens) {
+    sections.push({
+      title: "My usage",
+      highlight: true,
+      gauges: [],
+      facts: [
+        { label: "Tokens this week", value: tokens(estimate.weekTokens) },
+        { label: "Tokens in the last 24 hours", value: tokens(estimate.dayTokens) },
+      ],
+      breakdowns: [],
+    });
+  }
+  return sections;
+}
+
+/**
+ * The windows the quota bar and picker read: your week first, then the official readings of the
+ * whole plan. The labels' " · " groups them as "Mine" and "Total" in the bar's popover; the ids stay
+ * as they were, since chosen windows are saved by id.
+ */
 export function fastctxWindows(
   main: FastctxLogin | undefined,
   mineWeek: number | undefined,
@@ -415,7 +478,7 @@ export function fastctxWindows(
     windows.push({
       id: "mine-week",
       kind: "weekly",
-      label: "My week",
+      label: "Mine · This week",
       usedPercent: clampPercent((mineWeek / myBudget) * 100),
       windowDurationMins: 10080,
       primary: true,
@@ -436,10 +499,10 @@ export function fastctxWindows(
       ...(read.resetsAt && !read.reset ? { resetsAt: read.resetsAt } : {}),
     });
   };
-  official("official-300", "5 hours", 300, main?.five);
-  official("official-10080", "7 days", 10080, main?.week);
+  official("official-300", "Total · 5 hours", 300, main?.five);
+  official("official-10080", "Total · 7 days", 10080, main?.week);
   return windows;
 }
 
 export const FASTCTX_FOOTNOTE =
-  "Official: the percentages sessions read from Claude or Codex. Ledger: dollars fastctx's ledger counts (Fable ×2.5), not an official figure.";
+  "Total: the official percentages, which count everyone on the shared plan. My usage: your ledger dollars (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks, an estimate rather than an official figure. Others: their ledger dollars, as read.";

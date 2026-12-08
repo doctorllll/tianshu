@@ -192,10 +192,17 @@ function Breakdown({ breakdown }: { readonly breakdown: ServerProviderUsageBreak
     <div className="flex flex-col gap-1.5">
       <div className="text-2xs text-muted-foreground">{label(breakdown.title)}</div>
       {breakdown.items.map((item) => (
-        <div key={item.label} className="flex items-center gap-2 text-xs">
-          <span className="w-28 shrink-0 truncate">{label(item.label)}</span>
-          <Bar used={item.percent} estimate />
-          <span className="w-16 shrink-0 text-right tabular-nums">{item.amount}</span>
+        <div key={item.label} className="flex flex-col gap-0.5">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-28 shrink-0 truncate">{label(item.label)}</span>
+            <Bar used={item.percent} estimate />
+            <span className="min-w-16 shrink-0 text-right tabular-nums">{item.amount}</span>
+          </div>
+          {item.detail ? (
+            <div className="text-right text-2xs text-muted-foreground tabular-nums">
+              {label(item.detail)}
+            </div>
+          ) : null}
         </div>
       ))}
     </div>
@@ -211,11 +218,17 @@ function Section({
 }) {
   const read = agoText(section.observedAt, now);
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border/60 p-3">
+    <section
+      className={`flex flex-col gap-3 rounded-lg border p-3 ${
+        section.highlight ? "border-info/40 bg-info/5" : "border-border/60"
+      }`}
+    >
       <div className="flex items-baseline gap-2">
         <span className="shrink-0 font-medium whitespace-nowrap">{label(section.title)}</span>
         {section.subtitle ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground">{section.subtitle}</span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {label(section.subtitle)}
+          </span>
         ) : null}
         {read ? (
           <span className="ml-auto shrink-0 text-2xs text-muted-foreground">{read}</span>

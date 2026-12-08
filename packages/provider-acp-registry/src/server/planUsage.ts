@@ -21,10 +21,9 @@ import type { AcpRegistrySettings } from "../settings.ts";
 import {
   estimateFastctxLogin,
   FASTCTX_FOOTNOTE,
-  fastctxLoginSection,
+  fastctxLoginSections,
   fastctxMyAccounts,
   fastctxWindows,
-  MY_SHARE_OF_PLATE,
   parseFastctxLogins,
   shownFastctxLogins,
 } from "./fastctxUsage.ts";
@@ -249,17 +248,14 @@ const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
   );
   const main = readable.find((login) => login.agent === "claude") ?? readable[0];
   const mainEstimate = main ? estimates.get(main.id) : undefined;
-  const myBudget = mainEstimate?.hasUsd ? mainEstimate.basePlate * MY_SHARE_OF_PLATE : undefined;
+  // A third of the plate fastctx reckons this week, which moves with recent weeks' readings.
+  const myBudget = mainEstimate?.hasUsd ? mainEstimate.third : undefined;
   const mineWeek = myBudget
     ? [...estimates.values()].reduce((sum, estimate) => sum + estimate.mineWeek, 0)
     : undefined;
   const windows = fastctxWindows(main, mineWeek, myBudget);
   const checkedAt = yield* nowIso;
-  const sections = shown.map((login) =>
-    fastctxLoginSection(login, estimates.get(login.id), {
-      myBudget: login === main ? myBudget : undefined,
-    }),
-  );
+  const sections = shown.flatMap((login) => fastctxLoginSections(login, estimates.get(login.id)));
   return {
     usageLimits: windows.length
       ? { ...makeUsageLimits({ checkedAt, windows }), sections, footnote: FASTCTX_FOOTNOTE }
