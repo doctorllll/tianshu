@@ -23,19 +23,30 @@
 
 ## 特点
 
+### 三种协作形态
+
+- **编排模式**：规划方出计划 → 你确认 → 自动派执行方 → 规划方验收；不过就打回，循环到过。规划方 / 执行方可各自选 agent、模型与思考强度。
+- **规划模式**：先把方案写清楚，再一键进入实施；适合「先想清楚再动手」。
+- **协作室**：多 agent 平等协作（像群聊）——`@` 点名、交棒接力，各干擅长的事；没有固定指挥者。
+
+### 思考强度滑块
+
+档位随模型变化：星尘 → 小行星 → 行星 → 恒星 → 黑洞 → 星系。拖动切换推理强度；恒星往上的天体会冲出滑槽，档位越高，粒子、冲击波和升档震动越猛。
+
+<p align="center">
+  <img src="docs/images/thinking-slider.gif" width="480" alt="天枢思考强度滑块：星尘到星系六档天体旋钮" />
+</p>
+
+### 其它
+
 - **原生 harness，纯外壳**：Claude 走 Claude Code CLI，ZCode 走 `zcode-acp-server`，Antigravity 走官方 CLI `agy acp`，DeepSeek Harness 通过它 app 的本地服务接入（见 `bridges/`），不另造一套请求。「完全访问」就是各家官方的完全访问：Codex 不再弹任何批准，Antigravity 以 Turbo 启动。
 - **会话归原生**：会话正本在各 agent 自己的存储里，天枢只记索引和父子关系；在原生 app 里也能接着用。
 - **子会话**：一个会话可以把子任务派给任意 agent（比如 Claude 派给 ZCode），子会话完成后带着它的回复自动唤醒父会话；新建子会话时按「剩余额度多、离重置近」推荐 agent。
 - **套餐额度**：顶栏和用量页显示各 agent 的剩余额度与重置时间（ZCode Coding Plan、Antigravity、Grok 等）。
 - **原生程序守护**：某个 agent 依赖的原生 app 没开时，提示并可一键在后台启动。
-- **思考强度滑块**：档位随模型变化，从小行星、行星、恒星、黑洞到星系；恒星往上的天体会冲出滑槽，档位越高，粒子、冲击波和升档的震动越猛。
 - **每日笔记**：按天的大纲笔记（⌥⌘D），可以 `@` 会话、看状态、把一个节点转成新会话，也能固定在侧栏旁边。
 - **中文优先**：界面默认中文。
 - **不上报**：不向任何第三方发送使用数据，没有自动更新源。
-
-<p align="center">
-  <img src="docs/images/effort-slider.png" width="600" alt="思考强度滑块：恒星、黑洞、星系三档，黑洞的喷流和星系的旋臂冲出滑槽" />
-</p>
 
 ## 目录
 
@@ -84,6 +95,6 @@ vp run dist:desktop:dmg:arm64         # 打包 macOS（Apple Silicon），产物
 
 Tianshu (天枢, the first star of the Big Dipper) is a desktop workbench for running many coding agents side by side — Claude Code, Codex, ZCode, Antigravity, Grok, DeepSeek Harness and more. It is only a shell: each agent runs its own native harness and sends the same requests its official app would, and sessions stay in each agent's own store, so they show up in the native apps too.
 
-Highlights: cross-agent sub-sessions that wake the parent with the child's reply, plan quota for each agent in the top bar, one-click start of an agent's native app, a per-model reasoning-effort slider whose top levels (a black hole, a galaxy) burst out of the track, Chinese UI by default, and no telemetry.
+Highlights: **orchestration mode** (planner → confirm → executor → review loop), **plan mode**, and **collaboration rooms** (peer agents, @-mention turn-taking); plus cross-agent sub-sessions, plan quota in the top bar, one-click start of an agent's native app, a celestial reasoning-effort slider (stardust → galaxy), Chinese UI by default, and no telemetry.
 
 Tianshu is built on [T3 Code](https://github.com/pingdotgg/t3code) (MIT) and started from xiaoxin's [T3 Stardust](https://github.com/zds-xiaoxin/xiaoxin-t3code) community edition, whose UI and polish it still carries — thank you both. It is a personal project, used and tested on Apple Silicon macOS, and not affiliated with any of the agent vendors.
