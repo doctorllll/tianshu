@@ -1,6 +1,8 @@
 import type { TextGeneratorKind, TextGeneratorModel } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
   FetchHttpClient,
   HttpClient,
@@ -29,6 +31,12 @@ export interface TextGeneratorDriver {
     model: string,
     prompt: string,
   ) => Effect.Effect<string, TextGeneratorRequestError, HttpClient.HttpClient>;
+  readonly generateStream: (
+    connection: TextGeneratorConnection,
+    model: string,
+    prompt: string,
+    onDelta: (chunk: string) => Effect.Effect<void>,
+  ) => Effect.Effect<string, TextGeneratorRequestError, HttpClient.HttpClient>;
   readonly listModels: (
     connection: TextGeneratorConnection,
   ) => Effect.Effect<
@@ -39,6 +47,7 @@ export interface TextGeneratorDriver {
 }
 
 const GENERATE_TIMEOUT = "2 minutes";
+const STREAM_TIMEOUT = "3 minutes";
 const LIST_MODELS_TIMEOUT = "25 seconds";
 const MAX_MODEL_PAGES = 10;
 
@@ -103,7 +112,10 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
 });
 
 const withTimeout =
-  (label: string, duration: typeof GENERATE_TIMEOUT | typeof LIST_MODELS_TIMEOUT) =>
+  (
+    label: string,
+    duration: typeof GENERATE_TIMEOUT | typeof STREAM_TIMEOUT | typeof LIST_MODELS_TIMEOUT,
+  ) =>
   <A, R>(effect: Effect.Effect<A, TextGeneratorRequestError, R>) =>
     effect.pipe(
       Effect.timeoutOrElse({
@@ -114,6 +126,73 @@ const withTimeout =
           ),
       }),
     );
+
+/** Reads SSE lines from a streaming response and collects generated text via `parseLine`. */
+const streamSse = Effect.fn("TextGenerator.streamSse")(function* (
+  label: string,
+  request: HttpClientRequest.HttpClientRequest,
+  onNonStreamJson: (body: unknown) => Effect.Effect<string, TextGeneratorRequestError>,
+  parseLine: (dataJson: string) => Effect.Effect<string | undefined, TextGeneratorRequestError>,
+  onDelta: (chunk: string) => Effect.Effect<void>,
+) {
+  const http = yield* HttpClient.HttpClient;
+  const response: HttpClientResponse.HttpClientResponse = yield* http.execute(request).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+    Effect.mapError(
+      (cause) =>
+        new TextGeneratorRequestError({
+          detail: `Couldn't reach ${label}. Check the base URL and your connection.`,
+          cause,
+        }),
+    ),
+  );
+  if (response.status < 200 || response.status >= 300) {
+    const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
+    const message = decodeApiErrorBody(body).pipe((option) =>
+      option._tag === "Some" ? option.value.error.message : undefined,
+    );
+    return yield* new TextGeneratorRequestError({
+      detail: describeStatus(label, response.status, message),
+    });
+  }
+  const contentType = String(response.headers["content-type"] ?? "").toLowerCase();
+  if (contentType.includes("application/json")) {
+    const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
+    const full = yield* onNonStreamJson(body);
+    if (full.length > 0) yield* onDelta(full);
+    return full;
+  }
+  const collected = yield* Ref.make("");
+  yield* response.stream.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.mapError(
+      (cause) =>
+        new TextGeneratorRequestError({
+          detail: `${label} stream interrupted before finishing.`,
+          cause,
+        }),
+    ),
+    Stream.runForEach((rawLine) =>
+      Effect.gen(function* () {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) return;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") return;
+        const piece = yield* parseLine(payload);
+        if (piece && piece.length > 0) {
+          yield* Ref.update(collected, (prev) => prev + piece);
+          yield* onDelta(piece);
+        }
+      }),
+    ),
+  );
+  const final = (yield* Ref.get(collected)).trim();
+  return final
+    ? final
+    : yield* new TextGeneratorRequestError({ detail: `${label} returned no text.` });
+});
 
 const sortModels = (models: Iterable<TextGeneratorModel>) =>
   [...models].sort((left, right) => left.id.localeCompare(right.id));
@@ -131,9 +210,26 @@ const ChatCompletion = Schema.Struct({
     }),
   ),
 });
+const decodeChatCompletion = Schema.decodeUnknownEffect(ChatCompletion);
 const OpenAIModelList = Schema.Struct({
   data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optional(Schema.String) })),
 });
+
+const ChatCompletionDelta = Schema.Struct({
+  choices: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        delta: Schema.optional(
+          Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)) }),
+        ),
+      }),
+    ),
+  ),
+  error: Schema.optional(Schema.Struct({ message: Schema.optional(Schema.String) })),
+});
+const decodeChatCompletionDelta = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ChatCompletionDelta),
+);
 
 const openAICompatible: TextGeneratorDriver = {
   kind: "openaiCompatible",
@@ -159,6 +255,51 @@ const openAICompatible: TextGeneratorDriver = {
       withTimeout(label, GENERATE_TIMEOUT),
     );
   },
+  generateStream: (connection, model, prompt, onDelta) => {
+    const { label } = connection;
+    let request = HttpClientRequest.post(endpoint(connection, "/chat/completions")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        model,
+        stream: true,
+        max_tokens: 16384,
+        messages: [{ role: "user", content: prompt }],
+      }),
+    );
+    if (connection.apiKey) request = HttpClientRequest.bearerToken(request, connection.apiKey);
+    return streamSse(
+      label,
+      request,
+      (body) =>
+        decodeChatCompletion(body).pipe(
+          Effect.mapError(
+            (cause) =>
+              new TextGeneratorRequestError({
+                detail: `${label} returned a reply T3 Code couldn't read.`,
+                cause,
+              }),
+          ),
+          Effect.flatMap((completion) => {
+            const text = completion.choices[0]?.message.content?.trim();
+            return text
+              ? Effect.succeed(text)
+              : Effect.fail(
+                  new TextGeneratorRequestError({ detail: `${label} returned no text.` }),
+                );
+          }),
+        ),
+      (dataJson) => {
+        const parsed = decodeChatCompletionDelta(dataJson);
+        if (parsed._tag !== "Some") return Effect.undefined;
+        if (parsed.value.error?.message) {
+          return Effect.fail(
+            new TextGeneratorRequestError({ detail: `${label}: ${parsed.value.error.message}` }),
+          );
+        }
+        return Effect.succeed(parsed.value.choices?.[0]?.delta?.content ?? undefined);
+      },
+      onDelta,
+    ).pipe(withTimeout(label, STREAM_TIMEOUT));
+  },
   listModels: (connection) => {
     const { label } = connection;
     let request = HttpClientRequest.get(endpoint(connection, "/models"));
@@ -177,6 +318,7 @@ const AnthropicMessage = Schema.Struct({
     Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
   ),
 });
+const decodeAnthropicMessage = Schema.decodeUnknownEffect(AnthropicMessage);
 const AnthropicModelPage = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({ id: Schema.String, display_name: Schema.optional(Schema.String) }),
@@ -190,6 +332,20 @@ const anthropicRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: 
     HttpClientRequest.setHeader("x-api-key", apiKey),
     HttpClientRequest.setHeader("anthropic-version", ANTHROPIC_VERSION),
   );
+
+const AnthropicStreamEvent = Schema.Struct({
+  type: Schema.optional(Schema.String),
+  delta: Schema.optional(
+    Schema.Struct({
+      type: Schema.optional(Schema.String),
+      text: Schema.optional(Schema.String),
+    }),
+  ),
+  error: Schema.optional(Schema.Struct({ message: Schema.optional(Schema.String) })),
+});
+const decodeAnthropicStreamEvent = Schema.decodeUnknownOption(
+  Schema.fromJsonString(AnthropicStreamEvent),
+);
 
 const anthropic: TextGeneratorDriver = {
   kind: "anthropic",
@@ -222,6 +378,62 @@ const anthropic: TextGeneratorDriver = {
       }),
       withTimeout(label, GENERATE_TIMEOUT),
     );
+  },
+  generateStream: (connection, model, prompt, onDelta) => {
+    const { label } = connection;
+    const request = anthropicRequest(
+      HttpClientRequest.post(endpoint(connection, "/messages")).pipe(
+        HttpClientRequest.bodyJsonUnsafe({
+          model,
+          stream: true,
+          max_tokens: 16384,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      ),
+      connection.apiKey,
+    );
+    return streamSse(
+      label,
+      request,
+      (body) =>
+        decodeAnthropicMessage(body).pipe(
+          Effect.mapError(
+            (cause) =>
+              new TextGeneratorRequestError({
+                detail: `${label} returned a reply T3 Code couldn't read.`,
+                cause,
+              }),
+          ),
+          Effect.flatMap((message) => {
+            const text = message.content
+              .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
+              .join("")
+              .trim();
+            return text
+              ? Effect.succeed(text)
+              : Effect.fail(
+                  new TextGeneratorRequestError({ detail: `${label} returned no text.` }),
+                );
+          }),
+        ),
+      (dataJson) => {
+        const parsed = decodeAnthropicStreamEvent(dataJson);
+        if (parsed._tag !== "Some") return Effect.undefined;
+        if (parsed.value.type === "error" && parsed.value.error?.message) {
+          return Effect.fail(
+            new TextGeneratorRequestError({ detail: `${label}: ${parsed.value.error.message}` }),
+          );
+        }
+        if (
+          parsed.value.type === "content_block_delta" &&
+          parsed.value.delta?.type === "text_delta"
+        ) {
+          return Effect.succeed(parsed.value.delta.text);
+        }
+        return Effect.undefined;
+      },
+      onDelta,
+    ).pipe(withTimeout(label, STREAM_TIMEOUT));
   },
   listModels: Effect.fn("TextGenerator.anthropic.listModels")(
     function* (connection) {

@@ -35,6 +35,13 @@ export class TextGenerators extends Context.Service<
     readonly runner: (
       id: ProviderInstanceId,
     ) => Effect.Effect<TextGenerationOperations.Runner | undefined>;
+    /** Streams plain text deltas from a text generator id, or undefined when the id is not one. */
+    readonly streamGenerate: (input: {
+      readonly id: ProviderInstanceId;
+      readonly model: string;
+      readonly prompt: string;
+      readonly onDelta: (chunk: string) => Effect.Effect<void>;
+    }) => Effect.Effect<Effect.Effect<string, TextGeneratorError> | undefined>;
     readonly listModels: (
       input: ListTextGeneratorModelsInput,
     ) => Effect.Effect<ListTextGeneratorModelsResult, TextGeneratorError>;
@@ -186,7 +193,40 @@ export const make = Effect.gen(function* () {
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
   );
 
-  return TextGenerators.of({ runner, listModels });
+  const streamGenerate = Effect.fn("TextGenerators.streamGenerate")(function* (input: {
+    readonly id: ProviderInstanceId;
+    readonly model: string;
+    readonly prompt: string;
+    readonly onDelta: (chunk: string) => Effect.Effect<void>;
+  }) {
+    const config = yield* readConfig(input.id).pipe(Effect.orElseSucceed(() => undefined));
+    if (config === undefined) return undefined;
+    const label = generatorLabel(config);
+    if (!config.enabled) {
+      return Effect.fail(
+        new TextGeneratorError({
+          detail: `${label} is off. Turn it on in Settings → Providers.`,
+        }),
+      );
+    }
+    if (allowListed) {
+      return Effect.fail(
+        new TextGeneratorError({
+          detail: "Your organization's provider policy turns off text generators.",
+        }),
+      );
+    }
+    const driver = TEXT_GENERATOR_DRIVERS[config.kind];
+    return connect(config).pipe(
+      Effect.flatMap((connection) =>
+        driver.generateStream(connection, input.model, input.prompt, input.onDelta),
+      ),
+      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
+    );
+  });
+
+  return TextGenerators.of({ runner, streamGenerate, listModels });
 });
 
 export const layer = Layer.effect(TextGenerators, make).pipe(

@@ -115,6 +115,7 @@ import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLoopReactor.ts";
 import * as CollabRoomReactor from "./collab-rooms/CollabRoomReactor.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
+import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
 import * as ProjectProfiles from "./projectProfiles/ProjectProfiles.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as ThreadPlans from "./plans/ThreadPlans.ts";
@@ -993,7 +994,12 @@ const layerMakeRoutes = Layer.mergeAll(
   // Plan → execute → review loops share this layer: /mcp, the reactor and WebSocket use one.
   // Collaboration rooms do the same.
   Layer.provide(
-    Layer.mergeAll(SubSessionProposals.layer, OrchestrationLoops.layer, CollabRooms.layer),
+    Layer.mergeAll(
+      SubSessionProposals.layer,
+      OrchestrationLoops.layer,
+      CollabRooms.layer,
+      VibeLearning.layer,
+    ),
   ),
   // Each thread's plan: shown in the side panel, read and written by agents over /mcp.
   Layer.provide(layerThreadPlans),

@@ -19,6 +19,8 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
+import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
+import { makeVibeLearningRunner } from "./vibe-learning/runner.ts";
 import {
   executorPreflight,
   readAntigravityConfig,
@@ -1599,6 +1601,10 @@ export const layerWsRpc = (
       const collabRooms =
         Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
         (yield* CollabRooms.make);
+      const vibeLearning =
+        Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
+        (yield* VibeLearning.make);
+      yield* vibeLearning.setRunner(yield* makeVibeLearningRunner());
       // Antigravity's settings file, read only to warn before its executor starts.
       const loopFileSystem = yield* FileSystem.FileSystem;
       const loopPath = yield* Path.Path;
@@ -2830,6 +2836,15 @@ export const layerWsRpc = (
         [WS_METHODS.stopCollabRoom]: (input) => collabRooms.stop(input.roomId).pipe(Effect.as({})),
         [WS_METHODS.removeCollabRoom]: (input) =>
           collabRooms.remove(input.roomId).pipe(Effect.as({})),
+        [WS_METHODS.subscribeVibeLearning]: (_input) => vibeLearning.changes,
+        [WS_METHODS.startVibeLearning]: (input) => vibeLearning.start(input),
+        [WS_METHODS.askVibeLearning]: (input) => vibeLearning.ask(input),
+        [WS_METHODS.stopVibeLearning]: (input) =>
+          vibeLearning.stop(input.sessionId).pipe(Effect.as({})),
+        [WS_METHODS.toggleVibeLearningKept]: (input) =>
+          vibeLearning.toggleKept(input).pipe(Effect.as({})),
+        [WS_METHODS.removeVibeLearningSession]: (input) =>
+          vibeLearning.remove(input.sessionId).pipe(Effect.as({})),
         [WS_METHODS.preflightOrchestrationLoop]: Effect.fn("ws.preflightOrchestrationLoop")(
           function* (input) {
             const loop = yield* orchestrationLoops.activeFor(input.threadId);
@@ -3831,6 +3846,9 @@ export const layer = Layer.unwrap(
     const collabRooms =
       Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
       (yield* CollabRooms.make);
+    const vibeLearning =
+      Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
+      (yield* VibeLearning.make);
     const threadPlans =
       Option.getOrUndefined(yield* Effect.serviceOption(ThreadPlans.ThreadPlans)) ??
       ThreadPlans.unavailable;
@@ -3948,6 +3966,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(DailyNotes.DailyNotes, dailyNotes),
                   Layer.succeed(OrchestrationLoops.OrchestrationLoops, orchestrationLoops),
                   Layer.succeed(CollabRooms.CollabRooms, collabRooms),
+                  Layer.succeed(VibeLearning.VibeLearning, vibeLearning),
                 ),
               ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),

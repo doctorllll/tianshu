@@ -671,6 +671,10 @@
       "types": "./src/state/threadPlans.ts",
       "import": "./src/state/threadPlans.ts"
     },
+    "./state/vibe-learning": {
+      "types": "./src/state/vibeLearning.ts",
+      "import": "./src/state/vibeLearning.ts"
+    },
     "./state/daily-notes": {
       "types": "./src/state/dailyNotes.ts",
       "import": "./src/state/dailyNotes.ts"

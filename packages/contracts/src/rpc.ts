@@ -31,6 +31,17 @@ import {
   UpdateCollabRoomInput,
 } from "./collabRoom.ts";
 import {
+  AskVibeLearningInput,
+  AskVibeLearningResult,
+  StartVibeLearningInput,
+  StartVibeLearningResult,
+  ToggleVibeLearningKeptInput,
+  VibeLearningAckResult,
+  VibeLearningError,
+  VibeLearningSessionIdInput,
+  VibeLearningSnapshot,
+} from "./vibeLearning.ts";
+import {
   RespondSubSessionProposalInput,
   RespondSubSessionProposalResult,
   SubSessionProposalError,
@@ -787,6 +798,12 @@ export const WS_METHODS = {
   updateCollabRoom: "collabRoom.update",
   stopCollabRoom: "collabRoom.stop",
   removeCollabRoom: "collabRoom.remove",
+  subscribeVibeLearning: "subscribeVibeLearning",
+  startVibeLearning: "vibeLearning.start",
+  askVibeLearning: "vibeLearning.ask",
+  stopVibeLearning: "vibeLearning.stop",
+  toggleVibeLearningKept: "vibeLearning.toggleKept",
+  removeVibeLearningSession: "vibeLearning.remove",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2207,6 +2224,43 @@ const WsRemoveCollabRoomRpc = Rpc.make(WS_METHODS.removeCollabRoom, {
   error: Schema.Union([CollabRoomError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeVibeLearningRpc = Rpc.make(WS_METHODS.subscribeVibeLearning, {
+  payload: Schema.Struct({}),
+  success: VibeLearningSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsStartVibeLearningRpc = Rpc.make(WS_METHODS.startVibeLearning, {
+  payload: StartVibeLearningInput,
+  success: StartVibeLearningResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsAskVibeLearningRpc = Rpc.make(WS_METHODS.askVibeLearning, {
+  payload: AskVibeLearningInput,
+  success: AskVibeLearningResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsStopVibeLearningRpc = Rpc.make(WS_METHODS.stopVibeLearning, {
+  payload: VibeLearningSessionIdInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsToggleVibeLearningKeptRpc = Rpc.make(WS_METHODS.toggleVibeLearningKept, {
+  payload: ToggleVibeLearningKeptInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsRemoveVibeLearningSessionRpc = Rpc.make(WS_METHODS.removeVibeLearningSession, {
+  payload: VibeLearningSessionIdInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2834,6 +2888,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsUpdateCollabRoomRpc,
   WsStopCollabRoomRpc,
   WsRemoveCollabRoomRpc,
+  WsSubscribeVibeLearningRpc,
+  WsStartVibeLearningRpc,
+  WsAskVibeLearningRpc,
+  WsStopVibeLearningRpc,
+  WsToggleVibeLearningKeptRpc,
+  WsRemoveVibeLearningSessionRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,
