@@ -861,13 +861,40 @@
   white-space: nowrap;
 }
 
-/* Compact: one chip (the login with the least left) in place of the row, for crowded headers. */
+/* Compact bar: a ring per login with its service's logo in the middle, nothing else. The label is
+ * gone, so the capsule loses the room it kept for it, and no ring is dropped on a narrower header
+ * (the whole row only goes below 420px). */
 .quota-topbar[data-compact] {
   padding-left: 5px;
 }
-.quota-topbar[data-compact] .quota-chip-name {
-  max-width: 6rem;
+.quota-chip[data-ring-only] {
+  gap: 0;
+  padding: 2px;
+  min-height: 30px;
+}
+.quota-chip[data-ring-only]:nth-child(n + 3) {
+  display: flex;
+}
+/* A ring with little left keeps a warm track, so an empty one still reads as a warning. */
+.quota-chip[data-ring-only][data-low] .quota-ring {
+  background: conic-gradient(
+    from -90deg,
+    var(--warning-foreground) var(--quota-progress),
+    color-mix(in srgb, var(--warning-foreground) 32%, transparent) 0
+  );
 }
 :global(html[data-theme-id="apple"]) .quota-topbar[data-compact] {
   padding-left: 5px;
+}
+:global(html[data-theme-id="apple"]) .quota-chip[data-ring-only] {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 2px;
+}
+:global(html[data-theme-id="apple"]) .quota-chip[data-ring-only] .quota-ring[data-apple-low] {
+  background: conic-gradient(
+    from 0deg,
+    #ff9500 var(--quota-progress),
+    color-mix(in srgb, #ff9500 32%, transparent) 0
+  );
 }

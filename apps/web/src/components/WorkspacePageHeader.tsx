@@ -8,7 +8,6 @@ export function WorkspacePageHeader({
   electron = false,
   reserveNativeControls = electron,
   showQuota = true,
-  quotaCompact = false,
   className,
   children,
   ...props
@@ -16,8 +15,6 @@ export function WorkspacePageHeader({
   readonly electron?: boolean;
   readonly reserveNativeControls?: boolean;
   readonly showQuota?: boolean;
-  /** One small chip in place of the whole quota row, for headers with a lot in them. */
-  readonly quotaCompact?: boolean;
 }) {
   return (
     <header
@@ -32,7 +29,7 @@ export function WorkspacePageHeader({
       {...props}
     >
       {children}
-      {showQuota ? <QuotaTopbar compact={quotaCompact} /> : null}
+      {showQuota ? <QuotaTopbar /> : null}
     </header>
   );
 }

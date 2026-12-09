@@ -9,11 +9,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   DEFAULT_QUOTA_PREFERENCES,
   quotaAccounts,
+  createInstanceSettingsSelector,
   createQuotaAccountsSelector,
   quotaPins,
   quotaShownIds,
   quotaState,
   quotaWindow,
+  withQuotaIcons,
 } from "./quotaTopbarModel";
 
 const now = Date.parse("2026-10-24T12:00:00Z");
@@ -314,6 +316,59 @@ describe("quota topbar data", () => {
         },
       );
       expect(lone.map(limitPoolId)).toEqual(["claudeAgent"]);
+    });
+  });
+
+  describe("logos of ACP logins", () => {
+    const settings = (command: string) => ({
+      providerInstances: {
+        fastctx: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          config: { source: "local", commandPath: "/usr/bin/python3", commandArgs: [command] },
+        },
+        registry: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          config: { agentId: " some-agent ", registryIconUrl: "https://cdn.example.invalid/a.svg" },
+        },
+      },
+    });
+    const login = (instance: string) => ({
+      ...quotaAccounts(present([provider()]))[0]!,
+      instances: [
+        { environmentId: EnvironmentId.make("env"), instanceId: ProviderInstanceId.make(instance) },
+      ],
+    });
+
+    it("gives a local agent's login its app icon and a registry agent's its registry icon", () => {
+      const byEnvironment = new Map([["env", settings("/x/bin/fastctx-acp")]]);
+      const [local, registry, plain, unknown] = withQuotaIcons(
+        [login("fastctx"), login("registry"), login("codex"), login("ghost")],
+        byEnvironment as never,
+      );
+      expect(local!.icon).toEqual({ acpRegistryIconUrl: "/agents/fastctx.png" });
+      expect(registry!.icon).toEqual({
+        acpRegistryIconUrl: "https://cdn.example.invalid/a.svg",
+        acpRegistryAgentId: "some-agent",
+      });
+      // Logins with no instance settings, or whose command is not a known agent, keep their driver's.
+      expect(plain!.icon).toBeUndefined();
+      expect(unknown!.icon).toBeUndefined();
+      expect(
+        withQuotaIcons([login("fastctx")], new Map([["env", settings("/x/other")]]) as never)[0]!
+          .icon,
+      ).toBeUndefined();
+    });
+
+    it("keeps the same settings map until an instance setting changes", () => {
+      const select = createInstanceSettingsSelector();
+      const first = settings("/x/bin/fastctx-acp");
+      const configs = (value: typeof first) => new Map([["env", { settings: value }]]);
+      const a = select(configs(first) as never);
+      expect(select(configs(first) as never)).toBe(a);
+      // A config push that replaces the object but not the instance settings changes nothing.
+      expect(select(new Map([["env", { settings: { ...first } }]]) as never)).toBe(a);
+      const b = select(configs(settings("/x/bin/fastctx-acp")) as never);
+      expect(b).not.toBe(a);
     });
   });
 });

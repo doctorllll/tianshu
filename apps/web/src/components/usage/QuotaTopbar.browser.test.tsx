@@ -50,6 +50,8 @@ const accounts: readonly QuotaAccount[] = ["Codex", "Claude", "Gemini", "Cursor"
   }),
 );
 const noop = () => {};
+/** Most of these tests drive the full bar; the compact ring bar has its own. */
+const FULL_BAR_PREFERENCES: QuotaPreferences = { ...DEFAULT_QUOTA_PREFERENCES, compact: false };
 function Harness({
   refresh = noop,
   usage = noop,
@@ -61,7 +63,7 @@ function Harness({
   readonly fresh?: readonly QuotaAccount[];
   readonly compact?: boolean;
 }) {
-  const [prefs, set] = useState(DEFAULT_QUOTA_PREFERENCES);
+  const [prefs, set] = useState<QuotaPreferences>({ ...DEFAULT_QUOTA_PREFERENCES, compact });
   return (
     <div style={{ containerType: "inline-size", containerName: "quota-header", width: "100%" }}>
       <QuotaTopbarView
@@ -71,7 +73,6 @@ function Harness({
         onPreferences={set}
         onRefresh={refresh}
         onUsage={usage}
-        compact={compact}
       />
     </div>
   );
@@ -79,7 +80,7 @@ function Harness({
 function Persisted() {
   const [prefs, set] = useLocalStorage(
     QUOTA_PREFERENCES_KEY,
-    DEFAULT_QUOTA_PREFERENCES,
+    FULL_BAR_PREFERENCES,
     QuotaPreferencesSchema,
   );
   return (
@@ -117,7 +118,7 @@ function Following({
   readonly current: { environmentId: string; instanceId: string } | null;
 }) {
   const [prefs, set] = useState<QuotaPreferences>({
-    ...DEFAULT_QUOTA_PREFERENCES,
+    ...FULL_BAR_PREFERENCES,
     pinsEdited: true,
     pins: ["pro2"],
   });
@@ -157,39 +158,68 @@ describe("quota topbar interactions", () => {
     expect(screen.container.querySelector('[data-quota-id="0"]')?.textContent).toContain("5h");
     expect(screen.container.querySelector('[data-quota-id="1"]')?.textContent).toContain("wk");
   });
-  it("keeps one chip in the compact bar, the login with the least left, and lists the rest on hover", async () => {
+  it("shows a ring per login in the compact bar, each with its service's logo, and keeps the detail on hover and in the panel", async () => {
     await page.viewport(1440, 900);
-    const used = [10, 30, 95, 50, 20];
-    const fresh = accounts.map((account, index) => ({
-      ...account,
+    // The four logins of the reported screenshot; local ACP agents carry their app icon.
+    const fresh: readonly QuotaAccount[] = [
+      ["ZCode", "zcode", "acpRegistry", 20, "/agents/zcode.png"],
+      ["fastctx", "fastctx", "acpRegistry", 97, "/agents/fastctx.png"],
+      ["Cursor", "cursor", "cursor", 33, undefined],
+      ["Antigravity", "antigravity", "antigravity", 77, undefined],
+    ].map(([title, id, driver, used, icon]) => ({
+      ...accounts[0]!,
+      id: String(id),
+      label: String(title),
+      title: String(title),
+      driver: ProviderDriverKind.make(String(driver)),
+      instances: [{ environmentId: "env" as never, instanceId: String(id) as never }],
+      ...(icon ? { icon: { acpRegistryIconUrl: String(icon) } } : {}),
       limits: {
-        ...account.limits!,
-        windows: account.limits!.windows.map((w) => ({ ...w, usedPercent: used[index]! })),
+        ...accounts[0]!.limits!,
+        windows: accounts[0]!.limits!.windows.map((w) => ({ ...w, usedPercent: Number(used) })),
       },
     }));
     await using screen = await render(<Harness fresh={fresh} compact />);
-    const chips = screen.container.querySelectorAll<HTMLElement>("[data-quota-id]");
-    expect(chips).toHaveLength(1);
-    expect(chips[0]!.textContent).toContain("Gemini");
-    expect(chips[0]!.textContent).toContain("5%");
-    expect(chips[0]!.hasAttribute("data-low")).toBe(true);
-    expect(chips[0]!.getAttribute("aria-label")).toContain("Least left · Gemini");
-    expect(chips[0]!.querySelector("[class*='quota-chip-window']")).toBeNull();
-    expect(screen.container.querySelector("[class*='quota-summary']")).toBeNull();
+    const chips = [...screen.container.querySelectorAll<HTMLElement>("[data-quota-id]")];
+    expect(chips.map((chip) => chip.getAttribute("data-quota-id"))).toEqual([
+      "zcode",
+      "fastctx",
+      "antigravity",
+      "cursor",
+    ]);
     expect(screen.container.querySelector("[data-compact]")).not.toBeNull();
-    await userEvent.hover(chips[0]!);
-    for (const line of [
-      "Codex · wk · 90%",
-      "Claude · wk · 70%",
-      "Gemini · wk · 5%",
-      "Grok · wk · 80%",
-    ]) {
-      await expect.element(page.getByText(line, { exact: true })).toBeVisible();
-    }
-    await userEvent.unhover(chips[0]!);
-    chips[0]!.click();
+    // Nothing but the ring: no name, number, window or label beside it.
+    expect(screen.container.querySelector("[class*='quota-summary']")).toBeNull();
+    for (const chip of chips) expect(chip.textContent).toBe("");
+    // The arc is what is left (the default window is the week: 38% used in the first two), the
+    // low one is flagged, and the logo sits in the middle.
+    expect(
+      chips.map((chip) => chip.querySelector<HTMLElement>("[data-remaining]")!.dataset.remaining),
+    ).toEqual(["80", "3", "23", "67"]);
+    expect(chips.map((chip) => chip.hasAttribute("data-low"))).toEqual([false, true, false, false]);
+    expect(chips[0]!.querySelector("img")?.getAttribute("src")).toBe("/agents/zcode.png");
+    expect(chips[1]!.querySelector("img")?.getAttribute("src")).toBe("/agents/fastctx.png");
+    expect(chips[1]!.getAttribute("aria-label")).toContain("fastctx");
+    expect(chips[1]!.getAttribute("aria-label")).toContain("3%");
+    await userEvent.hover(chips[1]!);
+    await expect.element(page.getByText("Weekly · 3%", { exact: false })).toBeVisible();
+    await userEvent.unhover(chips[1]!);
+    chips[2]!.click();
     await expect
       .element(page.getByRole("button", { name: "Customize", exact: true }))
+      .toBeVisible();
+  });
+  it("switches between the compact ring bar and the full bar from Customize", async () => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<Harness compact />);
+    expect(screen.container.querySelectorAll("[data-ring-only]").length).toBe(4);
+    await screen.getByRole("button", { name: "View quotas" }).click();
+    await page.getByRole("button", { name: "Customize", exact: true }).click();
+    await page.getByRole("switch", { name: "Compact bar (icons only)" }).click();
+    expect(screen.container.querySelectorAll("[data-ring-only]").length).toBe(0);
+    expect(screen.container.querySelector('[data-quota-id="0"]')?.textContent).toContain("%");
+    await expect
+      .element(screen.getByRole("button", { name: "Weekly remaining", exact: true }))
       .toBeVisible();
   });
   it("grows the panel out of the chip that opened it", async () => {
@@ -355,7 +385,7 @@ it("uses remaining quota arcs and the Apple 30 percent threshold without changin
     <QuotaTopbarView
       accounts={fresh}
       now={now}
-      preferences={{ ...DEFAULT_QUOTA_PREFERENCES, pinsEdited: true, pins: ["0", "1", "2", "3"] }}
+      preferences={{ ...FULL_BAR_PREFERENCES, pinsEdited: true, pins: ["0", "1", "2", "3"] }}
       onPreferences={noop}
       onRefresh={noop}
       onUsage={noop}

@@ -35,13 +35,17 @@ import {
   DEFAULT_QUOTA_PREFERENCES,
   QUOTA_PREFERENCES_KEY,
   QuotaPreferencesSchema,
+  createInstanceSettingsSelector,
   createQuotaAccountsSelector,
+  isCompactQuotaBar,
   quotaPins,
   quotaShownIds,
   quotaState,
   quotaWindow,
   type QuotaAccount,
+  type QuotaDisplayAccount,
   type QuotaPreferences,
+  withQuotaIcons,
 } from "./quotaTopbarModel";
 import styles from "./quotaTopbar.module.css";
 import { quotaPlanLabel, quotaWindowLabel } from "./usageQuotaPresentation";
@@ -140,11 +144,14 @@ function QuotaIcon({
   remaining,
   dim = false,
   compact = false,
+  decorative = false,
 }: {
-  readonly account: QuotaAccount;
+  readonly account: QuotaDisplayAccount;
   readonly remaining: number | null;
   readonly dim?: boolean;
   readonly compact?: boolean;
+  /** The control around it already says what it is. */
+  readonly decorative?: boolean;
 }) {
   return (
     <span
@@ -154,13 +161,15 @@ function QuotaIcon({
       data-driver={account.driver}
       data-remaining={remaining ?? undefined}
       data-apple-low={remaining !== null && remaining <= 30 ? "" : undefined}
-      aria-hidden={compact || undefined}
+      aria-hidden={compact || decorative || undefined}
       style={{ "--quota-progress": `${remaining ?? 0}%` } as CSSProperties}
     >
       {!compact ? (
         <ProviderInstanceIcon
           driverKind={account.driver}
           displayName={account.title}
+          acpRegistryIconUrl={account.icon?.acpRegistryIconUrl}
+          acpRegistryAgentId={account.icon?.acpRegistryAgentId}
           className="size-5"
           iconClassName="size-3.5"
         />
@@ -201,9 +210,8 @@ export function QuotaTopbarView({
   onUsage,
   onOpenChange,
   current = null,
-  compact = false,
 }: {
-  readonly accounts: readonly QuotaAccount[];
+  readonly accounts: readonly QuotaDisplayAccount[];
   readonly now: number;
   readonly preferences: QuotaPreferences;
   readonly onPreferences: (preferences: QuotaPreferences) => void;
@@ -213,9 +221,10 @@ export function QuotaTopbarView({
   readonly onOpenChange?: (open: boolean) => void;
   /** The open thread's provider instance, whose login is shown first while following is on. */
   readonly current?: { readonly environmentId: string; readonly instanceId: string } | null;
-  /** For crowded headers: one chip, the login with the least left, and the rest on hover. */
-  readonly compact?: boolean;
 }) {
+  // The compact bar is a ring per login with its service's logo in the middle; names and numbers
+  // are in each ring's tooltip and the full panel behind it.
+  const compact = isCompactQuotaBar(preferences);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"overview" | "all" | "settings">("overview");
   // Which top-bar chip opened the panel (for aria-expanded); rows no longer collapse.
@@ -310,21 +319,6 @@ export function QuotaTopbarView({
   const windowLabels = [
     ...new Set(selectedWindows.flatMap((window) => (window ? [windowName(window)] : []))),
   ];
-  const readings = selected.map((account) => {
-    const window = quotaWindow(account, preferences);
-    return { account, window, status: quotaState(account, window, now) };
-  });
-  // Only a reading that still counts can be the least left; with none, the first login stands in.
-  const lead = compact
-    ? (readings
-        .filter(
-          (entry) =>
-            entry.status.remaining !== null &&
-            (entry.status.state === "current" || entry.status.state === "stale"),
-        )
-        .toSorted((a, b) => a.status.remaining! - b.status.remaining!)[0] ?? readings[0])
-    : undefined;
-  const chipAccounts = compact ? (lead ? [lead.account] : []) : selected;
   const sharedWindow = windowLabels.length === 1 ? windowLabels[0] : null;
   const remainingLabel = sharedWindow
     ? copy("{window} remaining", { window: sharedWindow })
@@ -348,7 +342,7 @@ export function QuotaTopbarView({
         </button>
       )}
       <div className={styles["quota-chips"]}>
-        {chipAccounts.map((account) => {
+        {selected.map((account) => {
           const window = quotaWindow(account, preferences),
             status = quotaState(account, window, now);
           const checkedAt = Date.parse(account.limits?.checkedAt ?? "");
@@ -372,7 +366,7 @@ export function QuotaTopbarView({
                       : copy("Unknown time"),
                   })
                 : null;
-          const detail = copy("{provider} · {plan} · {window} · {state}{time} · {remaining}%", {
+          const label = copy("{provider} · {plan} · {window} · {state}{time} · {remaining}%", {
             provider: fullName(account),
             plan: quotaPlanLabel(account.alias),
             window: window ? windowName(window) : "",
@@ -380,7 +374,7 @@ export function QuotaTopbarView({
             time: readTime,
             remaining: status.remaining === null ? "–" : status.remaining,
           });
-          const label = compact ? copy("Least left · {quota}", { quota: detail }) : detail;
+          const resetAt = resetLabel(window, now, true);
           return (
             <Tooltip key={account.id}>
               <TooltipTrigger
@@ -389,6 +383,7 @@ export function QuotaTopbarView({
                     type="button"
                     className={styles["quota-chip"]}
                     data-quota-id={account.id}
+                    data-ring-only={compact || undefined}
                     data-current={account.id === shown.followedId || undefined}
                     data-low={
                       (status.state === "current" && (status.remaining ?? 100) <= 20) || undefined
@@ -403,41 +398,55 @@ export function QuotaTopbarView({
                   />
                 }
               >
-                <QuotaIcon
-                  account={account}
-                  remaining={status.remaining}
-                  dim={status.state !== "current"}
-                  compact
-                />
-                {preferences.showNames ? (
-                  <span className={styles["quota-chip-name"]} data-quota-name="">
-                    {account.title}
-                  </span>
-                ) : null}
-                <span className={styles["quota-chip-value"]}>
-                  {status.remaining === null ? "–" : `${status.remaining}%`}
-                </span>
-                {!compact && !sharedWindow && window ? (
-                  <span className={styles["quota-chip-window"]}>{windowName(window, true)}</span>
-                ) : null}
-                {staleText ? (
-                  <small className={styles["quota-stale-note"]}>{staleText}</small>
-                ) : null}
-                {status.state === "unknown" || status.state === "reset" ? (
-                  <span className={styles["quota-chip-status"]}>{stateLabel(status.state)}</span>
-                ) : null}
+                {compact ? (
+                  <QuotaIcon
+                    account={account}
+                    remaining={status.remaining}
+                    dim={status.state !== "current"}
+                    decorative
+                  />
+                ) : (
+                  <>
+                    <QuotaIcon
+                      account={account}
+                      remaining={status.remaining}
+                      dim={status.state !== "current"}
+                      compact
+                    />
+                    {preferences.showNames ? (
+                      <span className={styles["quota-chip-name"]} data-quota-name="">
+                        {account.title}
+                      </span>
+                    ) : null}
+                    <span className={styles["quota-chip-value"]}>
+                      {status.remaining === null ? "–" : `${status.remaining}%`}
+                    </span>
+                    {!sharedWindow && window ? (
+                      <span className={styles["quota-chip-window"]}>
+                        {windowName(window, true)}
+                      </span>
+                    ) : null}
+                    {staleText ? (
+                      <small className={styles["quota-stale-note"]}>{staleText}</small>
+                    ) : null}
+                    {status.state === "unknown" || status.state === "reset" ? (
+                      <span className={styles["quota-chip-status"]}>
+                        {stateLabel(status.state)}
+                      </span>
+                    ) : null}
+                  </>
+                )}
               </TooltipTrigger>
               <TooltipPopup side="bottom">
                 {compact ? (
                   <div className="flex flex-col gap-0.5 tabular-nums">
-                    <span className="text-muted-foreground">{copy("Remaining quota")}</span>
-                    {readings.map((entry) => (
-                      <span key={entry.account.id}>
-                        {entry.account.title}
-                        {entry.window ? ` · ${windowName(entry.window, true)}` : ""}
-                        {` · ${entry.status.remaining === null ? "–" : `${entry.status.remaining}%`}`}
-                      </span>
-                    ))}
+                    <span className="font-medium">{fullName(account)}</span>
+                    <span>
+                      {window ? `${windowName(window)} · ` : ""}
+                      {status.remaining === null ? "–" : `${status.remaining}%`}
+                      {resetAt ? ` · ${resetAt}` : ""}
+                    </span>
+                    {staleText ? <span className="text-muted-foreground">{staleText}</span> : null}
                   </div>
                 ) : (
                   label
@@ -650,6 +659,15 @@ export function QuotaTopbarView({
                   ) : null}
                 </div>
                 <div className={styles["quota-name-setting"]}>
+                  <label htmlFor="quota-compact">{copy("Compact bar (icons only)")}</label>
+                  <Switch
+                    id="quota-compact"
+                    size="sm"
+                    checked={compact}
+                    onCheckedChange={(value) => update({ compact: value })}
+                  />
+                </div>
+                <div className={styles["quota-name-setting"]}>
                   <label htmlFor="quota-show-names">{copy("Show provider names")}</label>
                   <Switch
                     id="quota-show-names"
@@ -841,13 +859,18 @@ export function QuotaTopbarView({
     </div>
   );
 }
-export function QuotaTopbar({ compact = false }: { readonly compact?: boolean }) {
+export function QuotaTopbar() {
   useLocale();
   const [selectAccounts] = useState(createQuotaAccountsSelector);
-  const accounts = useAtomValue(
+  const loginAccounts = useAtomValue(
     environmentPresentations.presentationsWithProvidersAtom,
     selectAccounts,
   );
+  // A local ACP agent's logo comes from its instance settings, which this view of the
+  // presentations does not carry.
+  const [selectSettings] = useState(createInstanceSettingsSelector);
+  const instanceSettings = useAtomValue(environmentPresentations.serverConfigsAtom, selectSettings);
+  const accounts = withQuotaIcons(loginAccounts, instanceSettings);
   const [preferences, setPreferences] = useLocalStorage(
     QUOTA_PREFERENCES_KEY,
     DEFAULT_QUOTA_PREFERENCES,
@@ -942,7 +965,6 @@ export function QuotaTopbar({ compact = false }: { readonly compact?: boolean })
         onRefresh={(automatic) => void refresh(automatic)}
         refreshing={refreshing}
         onUsage={() => void navigate({ to: "/usage" })}
-        compact={compact}
       />
       {failed ? (
         <span className="sr-only" role="status">

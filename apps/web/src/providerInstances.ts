@@ -180,6 +180,35 @@ function localAgentIconUrl(command: string): string | undefined {
   return LOCAL_AGENT_ICONS.find(([pattern]) => pattern.test(command))?.[1];
 }
 
+/** The logo an ACP login's settings give it: a local agent's app icon, or its registry agent's. */
+export function acpInstanceIcon(
+  settings: Pick<ServerSettings, "providerInstances">,
+  instanceId: ProviderInstanceId,
+):
+  | { readonly acpRegistryIconUrl?: string | undefined; readonly acpRegistryAgentId?: string }
+  | undefined {
+  const explicit = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const config =
+    explicit?.config !== null && typeof explicit?.config === "object"
+      ? (explicit.config as Readonly<Record<string, unknown>>)
+      : null;
+  if (!config) return undefined;
+  if (config.source === "local") {
+    const acpRegistryIconUrl = localAgentIconUrl(localAgentCommand(config));
+    return acpRegistryIconUrl ? { acpRegistryIconUrl } : undefined;
+  }
+  const agentId = typeof config.agentId === "string" ? config.agentId.trim() : "";
+  const iconUrl = typeof config.registryIconUrl === "string" ? config.registryIconUrl.trim() : "";
+  return agentId || iconUrl
+    ? {
+        ...(iconUrl ? { acpRegistryIconUrl: iconUrl } : {}),
+        ...(agentId ? { acpRegistryAgentId: agentId } : {}),
+      }
+    : undefined;
+}
+
 function applyProviderInstanceBranding(
   entry: ProviderInstanceEntry,
   settings: Pick<ServerSettings, "providerInstances">,

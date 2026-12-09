@@ -10210,7 +10210,6 @@ export const zhCN: Readonly<Record<string, string>> = {
   "/path/to/obsidian/vibe-learning": "/path/to/obsidian/vibe-learning",
   "Sync now": "立即同步",
   "General knowledge": "通用知识",
-  "Least left · {quota}": "剩余最少 · {quota}",
   "Wiki Memory": "共享记忆库",
   "Wiki commit failed": "记忆写入失败",
   "Note changed externally; reloaded latest version": "条目已被外部修改，已重新加载最新版",
@@ -10269,4 +10268,5 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Backlinks ({count})": "反向引用 ({count})",
   "{size} · {hits} hits": "{size} · {hits} 次命中",
   "Verified via Wiki Memory Hub": "通过共享记忆库面板复核",
+  "Compact bar (icons only)": "精简条（只显示图标圆环）",
 };

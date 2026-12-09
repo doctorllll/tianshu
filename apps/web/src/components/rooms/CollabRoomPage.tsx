@@ -1706,7 +1706,6 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
         <WorkspacePageHeader
           electron={isElectron}
           reserveNativeControls={isElectron && (!panelOpen || narrow)}
-          quotaCompact
           className="gap-2 border-b"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">

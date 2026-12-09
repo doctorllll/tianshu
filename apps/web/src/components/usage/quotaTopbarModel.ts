@@ -3,6 +3,9 @@ import { quotaAccounts, type QuotaAccount } from "@t3tools/shared/usageLimits";
 export { quotaAccounts, type QuotaAccount } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 
+import type { ServerSettings } from "@t3tools/contracts";
+
+import { acpInstanceIcon } from "../../providerInstances";
 import { quotaReadingStale } from "./usageQuotaPresentation";
 
 export const QUOTA_PREFERENCES_KEY = "t3code:quota-topbar:v1";
@@ -12,6 +15,8 @@ export const QuotaPreferencesSchema = Schema.Struct({
   windows: Schema.Record(Schema.String, Schema.String),
   showNames: Schema.Boolean,
   followSession: Schema.optionalKey(Schema.Boolean),
+  /** A ring per login, its service's logo in the middle; absent from older saves, which mean on. */
+  compact: Schema.optionalKey(Schema.Boolean),
 });
 export type QuotaPreferences = typeof QuotaPreferencesSchema.Type;
 export const DEFAULT_QUOTA_PREFERENCES: QuotaPreferences = {
@@ -20,7 +25,46 @@ export const DEFAULT_QUOTA_PREFERENCES: QuotaPreferences = {
   windows: {},
   showNames: true,
   followSession: true,
+  compact: true,
 };
+export const isCompactQuotaBar = (preferences: QuotaPreferences) => preferences.compact !== false;
+
+/** What draws an ACP login's logo: its local agent's app icon, or its registry agent's. */
+export interface QuotaAccountIcon {
+  readonly acpRegistryIconUrl?: string | undefined;
+  readonly acpRegistryAgentId?: string | undefined;
+}
+export type QuotaDisplayAccount = QuotaAccount & { readonly icon?: QuotaAccountIcon | undefined };
+type InstanceSettings = Pick<ServerSettings, "providerInstances">;
+
+/** Local ACP agents have no driver logo; theirs comes from the instance settings, as in the sidebar. */
+export function withQuotaIcons(
+  accounts: readonly QuotaAccount[],
+  settingsByEnvironment: ReadonlyMap<string, InstanceSettings>,
+): readonly QuotaDisplayAccount[] {
+  return accounts.map((account) => {
+    const ref = account.instances[0];
+    const settings = ref ? settingsByEnvironment.get(ref.environmentId) : undefined;
+    const icon = ref && settings ? acpInstanceIcon(settings, ref.instanceId) : undefined;
+    return icon ? { ...account, icon } : account;
+  });
+}
+
+/** Each environment's instance settings, the same map until one of them changes. */
+export function createInstanceSettingsSelector() {
+  let previous: ReadonlyMap<string, InstanceSettings> = new Map();
+  return (
+    configs: ReadonlyMap<string, { readonly settings: InstanceSettings }>,
+  ): ReadonlyMap<string, InstanceSettings> => {
+    const next = new Map([...configs].map(([id, config]) => [id, config.settings] as const));
+    const same =
+      next.size === previous.size &&
+      [...next].every(([id, s]) => previous.get(id)?.providerInstances === s.providerInstances);
+    if (same) return previous;
+    previous = next;
+    return next;
+  };
+}
 export function quotaPins(
   preferences: QuotaPreferences,
   accounts: readonly QuotaAccount[],
