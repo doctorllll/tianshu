@@ -10,11 +10,16 @@ import * as NodeCrypto from "node:crypto";
 import {
   type AskVibeLearningInput,
   type AskVibeLearningResult,
+  type CommitWikiMemoryInput,
+  type CommitWikiMemoryResult,
   DEFAULT_MODEL_BY_PROVIDER,
   type ExtractVibeLearningHistoryResult,
+  type GetWikiMemoryOverviewInput,
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ReadWikiMemoryNoteInput,
+  type ReadWikiMemoryNoteResult,
   type SaveVibeLearningConceptInput,
   type SaveVibeLearningConceptResult,
   type StartVibeLearningInput,
@@ -38,6 +43,7 @@ import {
   type VibeLearningQa,
   type VibeLearningSession,
   VibeLearningSnapshot,
+  type WikiMemoryOverviewResult,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
@@ -68,6 +74,7 @@ import {
 import { syncVibeLearningMarkdownDirectory } from "./markdownSync.ts";
 import { buildDomainSynthesisPrompt, buildVibeLearningPrompt } from "./promptBuilder.ts";
 import type { VibeLearningRunner } from "./runner.ts";
+import { commitWikiMemory, getWikiMemoryOverview, readWikiMemoryNote } from "./wikiBridge.ts";
 
 const STREAM_EMIT_INTERVAL_MS = 120;
 
@@ -210,6 +217,15 @@ export class VibeLearning extends Context.Service<
     readonly syncMarkdown: (
       input: SyncVibeLearningMarkdownInput,
     ) => Effect.Effect<SyncVibeLearningMarkdownResult, VibeLearningError>;
+    readonly wikiOverview: (
+      input: GetWikiMemoryOverviewInput,
+    ) => Effect.Effect<WikiMemoryOverviewResult, VibeLearningError>;
+    readonly wikiRead: (
+      input: ReadWikiMemoryNoteInput,
+    ) => Effect.Effect<ReadWikiMemoryNoteResult, VibeLearningError>;
+    readonly wikiCommit: (
+      input: CommitWikiMemoryInput,
+    ) => Effect.Effect<CommitWikiMemoryResult, VibeLearningError>;
     readonly setRunner: (runner: VibeLearningRunner) => Effect.Effect<void>;
   }
 >()("t3/vibe-learning/VibeLearning") {}
@@ -1454,6 +1470,17 @@ const makeWith = Effect.fn("VibeLearning.make")(function* (options: {
     synthesizeDomain,
     extractHistory,
     syncMarkdown,
+    wikiOverview: Effect.fn("VibeLearning.wikiOverview")(function* (
+      input: GetWikiMemoryOverviewInput,
+    ) {
+      return yield* getWikiMemoryOverview(input);
+    }),
+    wikiRead: Effect.fn("VibeLearning.wikiRead")(function* (input: ReadWikiMemoryNoteInput) {
+      return yield* readWikiMemoryNote(input);
+    }),
+    wikiCommit: Effect.fn("VibeLearning.wikiCommit")(function* (input: CommitWikiMemoryInput) {
+      return yield* commitWikiMemory(input);
+    }),
     setRunner: Effect.fn("VibeLearning.setRunner")(function* (run: VibeLearningRunner) {
       yield* Ref.set(runnerRef, run);
     }),

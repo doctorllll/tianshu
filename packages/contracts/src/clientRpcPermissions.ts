@@ -68,6 +68,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.synthesizeVibeLearningDomain]: AuthOrchestrationOperateScope,
   [WS_METHODS.extractVibeLearningHistory]: AuthOrchestrationOperateScope,
   [WS_METHODS.syncVibeLearningMarkdown]: AuthOrchestrationOperateScope,
+  [WS_METHODS.commitWikiMemory]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,

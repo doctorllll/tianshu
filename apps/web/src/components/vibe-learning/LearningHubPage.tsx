@@ -11,6 +11,7 @@ import {
   ArrowRightIcon,
   BookmarkCheckIcon,
   CompassIcon,
+  DatabaseIcon,
   FolderSyncIcon,
   GraduationCapIcon,
   LayersIcon,
@@ -47,8 +48,9 @@ import { ConceptDetailDrawer } from "./ConceptDetailDrawer";
 import { KnowledgeGraphCanvas } from "./KnowledgeGraphCanvas";
 import { buildKnowledgeGraphAnalysis } from "./knowledgeGraphLayout";
 import { VibeLearningDiagram } from "./VibeLearningDiagram";
+import { WikiMemoryWorkspace } from "./WikiMemoryWorkspace";
 
-type HubTab = "graph" | "domains" | "health";
+type HubTab = "graph" | "domains" | "health" | "memory";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -381,41 +383,52 @@ function LearningHubContent({ environmentId }: { readonly environmentId: Environ
             <ActivityIcon className="size-3.5" />
             {uiText("Health & Gaps")}
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === "memory" ? "secondary" : "ghost"}
+            onClick={() => setTab("memory")}
+          >
+            <DatabaseIcon className="size-3.5" />
+            {uiText("Wiki Memory")}
+          </Button>
         </div>
 
-        <div className="ml-auto flex min-w-52 flex-1 items-center gap-2 sm:max-w-md">
-          <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <Input
-            size="sm"
-            value={query}
-            placeholder={uiText("Search concepts, aliases, sources...")}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-          />
-          {analysis.domains.length > 1 ? (
+        {tab === "memory" ? null : (
+          <div className="ml-auto flex min-w-52 flex-1 items-center gap-2 sm:max-w-md">
+            <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <Input
+              size="sm"
+              value={query}
+              placeholder={uiText("Search concepts, aliases, sources...")}
+              onChange={(e) => setQuery(e.currentTarget.value)}
+            />
+            {analysis.domains.length > 1 ? (
+              <select
+                value={domainFilter}
+                onChange={(e) => setDomainFilter(e.currentTarget.value)}
+                className="rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
+              >
+                <option value="all">{uiText("All domains")}</option>
+                {analysis.domains.map((domain) => (
+                  <option key={domain} value={domain}>
+                    {domain}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <select
-              value={domainFilter}
-              onChange={(e) => setDomainFilter(e.currentTarget.value)}
+              value={masteryFilter}
+              onChange={(e) => setMasteryFilter(e.currentTarget.value)}
               className="rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
             >
-              <option value="all">{uiText("All domains")}</option>
-              {analysis.domains.map((domain) => (
-                <option key={domain} value={domain}>
-                  {domain}
-                </option>
-              ))}
+              <option value="all">{uiText("All mastery")}</option>
+              <option value="introduced">{uiText("Introduced")}</option>
+              <option value="understood">{uiText("Understood")}</option>
+              <option value="mastered">{uiText("Feynman mastered")}</option>
             </select>
-          ) : null}
-          <select
-            value={masteryFilter}
-            onChange={(e) => setMasteryFilter(e.currentTarget.value)}
-            className="rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
-          >
-            <option value="all">{uiText("All mastery")}</option>
-            <option value="introduced">{uiText("Introduced")}</option>
-            <option value="understood">{uiText("Understood")}</option>
-            <option value="mastered">{uiText("Feynman mastered")}</option>
-          </select>
-        </div>
+          </div>
+        )}
       </div>
 
       {teachBackNode ? (
@@ -480,319 +493,325 @@ function LearningHubContent({ environmentId }: { readonly environmentId: Environ
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-hidden p-4">
-        <div
-          className={cn(
-            "grid h-full min-h-0 gap-4",
-            selectedNode ? "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]" : "grid-cols-1",
-          )}
-        >
-          <div className="min-h-0 overflow-y-auto scrollbar-gutter-both">
-            {tab === "graph" ? (
-              <div className="h-full min-h-[460px]">
-                <KnowledgeGraphCanvas
-                  nodes={filteredNodes}
-                  edges={filteredEdges}
-                  selectedNodeId={selectedNodeId}
-                  onSelectNode={selectNode}
-                />
-              </div>
-            ) : tab === "domains" ? (
-              domainGroups.size === 0 ? (
-                <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border/70 text-sm text-muted-foreground">
-                  {uiText("No matching concepts yet.")}
+      {tab === "memory" ? (
+        <WikiMemoryWorkspace environmentId={environmentId} />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-hidden p-4">
+          <div
+            className={cn(
+              "grid h-full min-h-0 gap-4",
+              selectedNode ? "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]" : "grid-cols-1",
+            )}
+          >
+            <div className="min-h-0 overflow-y-auto scrollbar-gutter-both">
+              {tab === "graph" ? (
+                <div className="h-full min-h-[460px]">
+                  <KnowledgeGraphCanvas
+                    nodes={filteredNodes}
+                    edges={filteredEdges}
+                    selectedNodeId={selectedNodeId}
+                    onSelectNode={selectNode}
+                  />
                 </div>
-              ) : (
-                <div className="space-y-6 pb-6">
-                  {Array.from(domainGroups.entries()).map(([domain, domainNodes]) => {
-                    const syn = syntheses.find((s) => s.domain === domain);
-                    return (
-                      <section
-                        key={domain}
-                        className="space-y-3 rounded-xl border border-border/75 bg-card/35 p-4"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <GraduationCapIcon className="size-4 text-primary" />
-                            <h2 className="text-sm font-semibold text-foreground">{domain}</h2>
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground tabular-nums">
-                              {uiText("{count} concepts", { count: domainNodes.length })}
-                            </span>
-                          </div>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={!environmentId || syn?.status === "streaming"}
-                            onClick={() =>
-                              environmentId
-                                ? void synthesizeDomainCmd({
-                                    environmentId,
-                                    input: { domain, modelSelection: fallbackModelSelection },
-                                  })
-                                : undefined
-                            }
-                          >
-                            {syn?.status === "streaming" ? (
-                              <Spinner className="size-3" />
-                            ) : (
-                              <CompassIcon className="size-3.5" />
-                            )}
-                            {syn ? uiText("Refresh domain map") : uiText("Synthesize domain map")}
-                          </Button>
-                        </div>
-
-                        {syn ? (
-                          <div className="space-y-3 rounded-lg border border-border/70 bg-background/70 p-3 text-xs">
-                            {syn.error ? <p className="text-destructive">{syn.error}</p> : null}
-                            {syn.summary ? (
-                              <p className="leading-relaxed text-foreground">{syn.summary}</p>
-                            ) : null}
-                            {keyedBlocks(syn.id, syn.blocks).map(({ key, block }) =>
-                              block.t === "text" ? (
-                                <ChatMarkdown
-                                  key={key}
-                                  text={block.md}
-                                  cwd={undefined}
-                                  environmentId={environmentId}
-                                  isStreaming={syn.status === "streaming"}
-                                />
+              ) : tab === "domains" ? (
+                domainGroups.size === 0 ? (
+                  <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border/70 text-sm text-muted-foreground">
+                    {uiText("No matching concepts yet.")}
+                  </div>
+                ) : (
+                  <div className="space-y-6 pb-6">
+                    {Array.from(domainGroups.entries()).map(([domain, domainNodes]) => {
+                      const syn = syntheses.find((s) => s.domain === domain);
+                      return (
+                        <section
+                          key={domain}
+                          className="space-y-3 rounded-xl border border-border/75 bg-card/35 p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <GraduationCapIcon className="size-4 text-primary" />
+                              <h2 className="text-sm font-semibold text-foreground">{domain}</h2>
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground tabular-nums">
+                                {uiText("{count} concepts", { count: domainNodes.length })}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={!environmentId || syn?.status === "streaming"}
+                              onClick={() =>
+                                environmentId
+                                  ? void synthesizeDomainCmd({
+                                      environmentId,
+                                      input: { domain, modelSelection: fallbackModelSelection },
+                                    })
+                                  : undefined
+                              }
+                            >
+                              {syn?.status === "streaming" ? (
+                                <Spinner className="size-3" />
                               ) : (
-                                <VibeLearningDiagram key={key} block={block} />
-                              ),
-                            )}
-                            {syn.learningPath.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-muted-foreground">
-                                  {uiText("Learning path:")}
-                                </span>
-                                {keyedStrings(`path:${syn.id}`, syn.learningPath).map(
-                                  ({ key, index, text }) => {
-                                    const targetNode = nodes.find(
-                                      (n) => n.title.toLowerCase() === text.toLowerCase(),
-                                    );
-                                    return (
-                                      <span key={key} className="inline-flex items-center gap-1">
-                                        {index > 0 ? (
-                                          <ArrowRightIcon className="size-3 text-muted-foreground" />
-                                        ) : null}
-                                        <button
-                                          type="button"
-                                          className="rounded border border-border/70 bg-card px-2 py-0.5 text-2xs hover:bg-accent"
-                                          onClick={() =>
-                                            targetNode ? selectNode(targetNode.id) : undefined
-                                          }
-                                        >
-                                          {text}
-                                        </button>
-                                      </span>
-                                    );
-                                  },
-                                )}
-                              </div>
-                            ) : null}
-                            {syn.gaps.length > 0 ? (
-                              <div className="space-y-1.5">
-                                <span className="font-medium text-muted-foreground">
-                                  {uiText("Detected knowledge gaps (click to learn):")}
-                                </span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {syn.gaps.map((gap) => (
-                                    <Button
-                                      key={`${gap.title}:${gap.prerequisiteOf ?? ""}`}
-                                      type="button"
-                                      size="xs"
-                                      variant="outline"
-                                      onClick={() => learnGap(domain, gap.title, gap.reason)}
-                                    >
-                                      <BookmarkCheckIcon className="size-3 text-primary" />
-                                      <span>{gap.title}</span>
-                                    </Button>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
+                                <CompassIcon className="size-3.5" />
+                              )}
+                              {syn ? uiText("Refresh domain map") : uiText("Synthesize domain map")}
+                            </Button>
                           </div>
-                        ) : null}
 
-                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-                          {domainNodes.map((node) => {
-                            const degree = edges.filter(
-                              (e) => e.fromId === node.id || e.toId === node.id,
-                            ).length;
-                            return (
-                              <button
-                                key={node.id}
-                                type="button"
-                                className={cn(
-                                  "flex flex-col gap-1.5 rounded-lg border p-3 text-left transition-colors",
-                                  selectedNodeId === node.id
-                                    ? "border-primary/60 bg-primary/8"
-                                    : "border-border/70 bg-background/60 hover:bg-accent/50",
-                                )}
-                                onClick={() => selectNode(node.id)}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="truncate text-xs font-semibold text-foreground">
-                                    {node.title}
+                          {syn ? (
+                            <div className="space-y-3 rounded-lg border border-border/70 bg-background/70 p-3 text-xs">
+                              {syn.error ? <p className="text-destructive">{syn.error}</p> : null}
+                              {syn.summary ? (
+                                <p className="leading-relaxed text-foreground">{syn.summary}</p>
+                              ) : null}
+                              {keyedBlocks(syn.id, syn.blocks).map(({ key, block }) =>
+                                block.t === "text" ? (
+                                  <ChatMarkdown
+                                    key={key}
+                                    text={block.md}
+                                    cwd={undefined}
+                                    environmentId={environmentId}
+                                    isStreaming={syn.status === "streaming"}
+                                  />
+                                ) : (
+                                  <VibeLearningDiagram key={key} block={block} />
+                                ),
+                              )}
+                              {syn.learningPath.length > 0 ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium text-muted-foreground">
+                                    {uiText("Learning path:")}
                                   </span>
-                                  <span
-                                    className={cn(
-                                      "shrink-0 rounded px-1.5 py-0.5 text-2xs",
-                                      node.mastery === "mastered"
-                                        ? "bg-success/15 text-success"
-                                        : node.mastery === "understood"
-                                          ? "bg-primary/15 text-primary"
-                                          : "bg-warning-surface text-foreground",
-                                    )}
-                                  >
-                                    {node.mastery === "mastered"
-                                      ? uiText("Feynman mastered")
-                                      : node.mastery === "understood"
-                                        ? uiText("Understood")
-                                        : uiText("Introduced")}
-                                  </span>
+                                  {keyedStrings(`path:${syn.id}`, syn.learningPath).map(
+                                    ({ key, index, text }) => {
+                                      const targetNode = nodes.find(
+                                        (n) => n.title.toLowerCase() === text.toLowerCase(),
+                                      );
+                                      return (
+                                        <span key={key} className="inline-flex items-center gap-1">
+                                          {index > 0 ? (
+                                            <ArrowRightIcon className="size-3 text-muted-foreground" />
+                                          ) : null}
+                                          <button
+                                            type="button"
+                                            className="rounded border border-border/70 bg-card px-2 py-0.5 text-2xs hover:bg-accent"
+                                            onClick={() =>
+                                              targetNode ? selectNode(targetNode.id) : undefined
+                                            }
+                                          >
+                                            {text}
+                                          </button>
+                                        </span>
+                                      );
+                                    },
+                                  )}
                                 </div>
-                                <p className="line-clamp-2 text-xs text-muted-foreground">
-                                  {node.summary}
-                                </p>
-                                <span className="mt-auto text-2xs text-muted-foreground tabular-nums">
-                                  {uiText("{links} links · {sources} sources", {
-                                    links: degree,
-                                    sources: node.sources.length,
-                                  })}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    );
-                  })}
-                </div>
-              )
-            ) : (
-              <div className="space-y-4 pb-6 text-xs">
-                <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {uiText("Orphan concepts ({count})", { count: analysis.orphanNodeIds.length })}
-                  </h3>
-                  <p className="text-muted-foreground">
-                    {uiText(
-                      "Concepts with no links yet. Click one to connect it to neighboring ideas.",
-                    )}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {analysis.orphanNodeIds.length === 0 ? (
-                      <span className="text-muted-foreground">
-                        {uiText("Every concept is connected.")}
-                      </span>
-                    ) : (
-                      analysis.orphanNodeIds.map((id) => {
-                        const node = nodes.find((n) => n.id === id);
-                        if (!node) return null;
-                        return (
+                              ) : null}
+                              {syn.gaps.length > 0 ? (
+                                <div className="space-y-1.5">
+                                  <span className="font-medium text-muted-foreground">
+                                    {uiText("Detected knowledge gaps (click to learn):")}
+                                  </span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {syn.gaps.map((gap) => (
+                                      <Button
+                                        key={`${gap.title}:${gap.prerequisiteOf ?? ""}`}
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() => learnGap(domain, gap.title, gap.reason)}
+                                      >
+                                        <BookmarkCheckIcon className="size-3 text-primary" />
+                                        <span>{gap.title}</span>
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+                            {domainNodes.map((node) => {
+                              const degree = edges.filter(
+                                (e) => e.fromId === node.id || e.toId === node.id,
+                              ).length;
+                              return (
+                                <button
+                                  key={node.id}
+                                  type="button"
+                                  className={cn(
+                                    "flex flex-col gap-1.5 rounded-lg border p-3 text-left transition-colors",
+                                    selectedNodeId === node.id
+                                      ? "border-primary/60 bg-primary/8"
+                                      : "border-border/70 bg-background/60 hover:bg-accent/50",
+                                  )}
+                                  onClick={() => selectNode(node.id)}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-xs font-semibold text-foreground">
+                                      {node.title}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        "shrink-0 rounded px-1.5 py-0.5 text-2xs",
+                                        node.mastery === "mastered"
+                                          ? "bg-success/15 text-success"
+                                          : node.mastery === "understood"
+                                            ? "bg-primary/15 text-primary"
+                                            : "bg-warning-surface text-foreground",
+                                      )}
+                                    >
+                                      {node.mastery === "mastered"
+                                        ? uiText("Feynman mastered")
+                                        : node.mastery === "understood"
+                                          ? uiText("Understood")
+                                          : uiText("Introduced")}
+                                    </span>
+                                  </div>
+                                  <p className="line-clamp-2 text-xs text-muted-foreground">
+                                    {node.summary}
+                                  </p>
+                                  <span className="mt-auto text-2xs text-muted-foreground tabular-nums">
+                                    {uiText("{links} links · {sources} sources", {
+                                      links: degree,
+                                      sources: node.sources.length,
+                                    })}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                )
+              ) : (
+                <div className="space-y-4 pb-6 text-xs">
+                  <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {uiText("Orphan concepts ({count})", {
+                        count: analysis.orphanNodeIds.length,
+                      })}
+                    </h3>
+                    <p className="text-muted-foreground">
+                      {uiText(
+                        "Concepts with no links yet. Click one to connect it to neighboring ideas.",
+                      )}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {analysis.orphanNodeIds.length === 0 ? (
+                        <span className="text-muted-foreground">
+                          {uiText("Every concept is connected.")}
+                        </span>
+                      ) : (
+                        analysis.orphanNodeIds.map((id) => {
+                          const node = nodes.find((n) => n.id === id);
+                          if (!node) return null;
+                          return (
+                            <Button
+                              key={id}
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() => selectNode(node.id)}
+                            >
+                              {node.title}
+                            </Button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {uiText("Needs Feynman teach-back ({count})", {
+                        count: unmasteredNodes.length,
+                      })}
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {unmasteredNodes.length === 0 ? (
+                        <span className="text-muted-foreground">
+                          {uiText("No unreviewed concepts right now.")}
+                        </span>
+                      ) : (
+                        unmasteredNodes.map((node) => (
                           <Button
-                            key={id}
+                            key={node.id}
                             type="button"
                             size="xs"
                             variant="outline"
-                            onClick={() => selectNode(node.id)}
+                            onClick={() => openTeachBackForNode(node)}
                           >
+                            <RepeatIcon className="size-3" />
                             {node.title}
                           </Button>
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
+                        ))
+                      )}
+                    </div>
+                  </section>
 
-                <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {uiText("Needs Feynman teach-back ({count})", {
-                      count: unmasteredNodes.length,
-                    })}
-                  </h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {unmasteredNodes.length === 0 ? (
+                  <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {uiText("Potential duplicates ({count})", {
+                        count: analysis.nearDuplicates.length,
+                      })}
+                    </h3>
+                    {analysis.nearDuplicates.length === 0 ? (
                       <span className="text-muted-foreground">
-                        {uiText("No unreviewed concepts right now.")}
+                        {uiText("No duplicate concept candidates detected.")}
                       </span>
                     ) : (
-                      unmasteredNodes.map((node) => (
-                        <Button
-                          key={node.id}
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => openTeachBackForNode(node)}
-                        >
-                          <RepeatIcon className="size-3" />
-                          {node.title}
-                        </Button>
-                      ))
-                    )}
-                  </div>
-                </section>
-
-                <section className="space-y-2 rounded-xl border border-border/75 bg-card/35 p-4">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {uiText("Potential duplicates ({count})", {
-                      count: analysis.nearDuplicates.length,
-                    })}
-                  </h3>
-                  {analysis.nearDuplicates.length === 0 ? (
-                    <span className="text-muted-foreground">
-                      {uiText("No duplicate concept candidates detected.")}
-                    </span>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {analysis.nearDuplicates.map((pair) => (
-                        <div
-                          key={`${pair.a.id}:${pair.b.id}`}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-3 py-2"
-                        >
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              className="font-medium hover:underline"
-                              onClick={() => selectNode(pair.a.id)}
-                            >
-                              {pair.a.title}
-                            </button>
-                            <span className="text-muted-foreground">vs</span>
-                            <button
-                              type="button"
-                              className="font-medium hover:underline"
-                              onClick={() => selectNode(pair.b.id)}
-                            >
-                              {pair.b.title}
-                            </button>
+                      <div className="space-y-1.5">
+                        {analysis.nearDuplicates.map((pair) => (
+                          <div
+                            key={`${pair.a.id}:${pair.b.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-3 py-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                className="font-medium hover:underline"
+                                onClick={() => selectNode(pair.a.id)}
+                              >
+                                {pair.a.title}
+                              </button>
+                              <span className="text-muted-foreground">vs</span>
+                              <button
+                                type="button"
+                                className="font-medium hover:underline"
+                                onClick={() => selectNode(pair.b.id)}
+                              >
+                                {pair.b.title}
+                              </button>
+                            </div>
+                            <span className="text-2xs text-muted-foreground tabular-nums">
+                              {Math.round(pair.score * 100)}%
+                            </span>
                           </div>
-                          <span className="text-2xs text-muted-foreground tabular-nums">
-                            {Math.round(pair.score * 100)}%
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+            </div>
 
-          {selectedNode && environmentId ? (
-            <ConceptDetailDrawer
-              environmentId={environmentId}
-              node={selectedNode}
-              allNodes={nodes}
-              edges={edges}
-              onSelectNode={selectNode}
-              onStartTeachBack={openTeachBackForNode}
-            />
-          ) : null}
+            {selectedNode && environmentId ? (
+              <ConceptDetailDrawer
+                environmentId={environmentId}
+                node={selectedNode}
+                allNodes={nodes}
+                edges={edges}
+                onSelectNode={selectNode}
+                onStartTeachBack={openTeachBackForNode}
+              />
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
     </SidebarInset>
   );
 }

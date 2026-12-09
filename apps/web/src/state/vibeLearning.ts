@@ -5,6 +5,7 @@ import type {
   VibeLearningKnowledgeEdge,
   VibeLearningKnowledgeNode,
   VibeLearningSession,
+  WikiMemoryVault,
 } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -47,4 +48,35 @@ export function useVibeLearningKnowledge(environmentId: EnvironmentId | null): {
       right.updatedAt.localeCompare(left.updatedAt),
     ),
   };
+}
+
+/** Shared ~/llm-wiki health, graph, and entity conflict overview via wiki-engine. */
+export function useWikiMemoryOverview(
+  environmentId: EnvironmentId | null,
+  vault: WikiMemoryVault = "memory",
+) {
+  return useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : vibeLearning.wikiOverview({
+          environmentId,
+          input: { vault, limit: 500, minConflictDocs: 2, conflictLimit: 25 },
+        }),
+  );
+}
+
+/** Full Markdown detail and backlinks for a single ~/llm-wiki note. */
+export function useWikiMemoryNote(
+  environmentId: EnvironmentId | null,
+  slug: string | null,
+  vault: WikiMemoryVault = "memory",
+) {
+  return useEnvironmentQuery(
+    environmentId === null || !slug
+      ? null
+      : vibeLearning.wikiRead({
+          environmentId,
+          input: { slug, vault },
+        }),
+  );
 }

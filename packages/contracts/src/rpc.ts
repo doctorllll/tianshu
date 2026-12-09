@@ -49,10 +49,16 @@ import {
   UpdateVibeLearningConceptInput,
   UpsertVibeLearningEdgeInput,
   UpsertVibeLearningEdgeResult,
+  CommitWikiMemoryInput,
+  CommitWikiMemoryResult,
+  GetWikiMemoryOverviewInput,
+  ReadWikiMemoryNoteInput,
+  ReadWikiMemoryNoteResult,
   VibeLearningAckResult,
   VibeLearningError,
   VibeLearningSessionIdInput,
   VibeLearningSnapshot,
+  WikiMemoryOverviewResult,
 } from "./vibeLearning.ts";
 import {
   RespondSubSessionProposalInput,
@@ -825,6 +831,9 @@ export const WS_METHODS = {
   synthesizeVibeLearningDomain: "vibeLearning.synthesizeDomain",
   extractVibeLearningHistory: "vibeLearning.extractHistory",
   syncVibeLearningMarkdown: "vibeLearning.syncMarkdown",
+  getWikiMemoryOverview: "vibeLearning.wikiOverview",
+  readWikiMemoryNote: "vibeLearning.wikiRead",
+  commitWikiMemory: "vibeLearning.wikiCommit",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2330,6 +2339,24 @@ const WsSyncVibeLearningMarkdownRpc = Rpc.make(WS_METHODS.syncVibeLearningMarkdo
   error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
 });
 
+const WsGetWikiMemoryOverviewRpc = Rpc.make(WS_METHODS.getWikiMemoryOverview, {
+  payload: GetWikiMemoryOverviewInput,
+  success: WikiMemoryOverviewResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsReadWikiMemoryNoteRpc = Rpc.make(WS_METHODS.readWikiMemoryNote, {
+  payload: ReadWikiMemoryNoteInput,
+  success: ReadWikiMemoryNoteResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsCommitWikiMemoryRpc = Rpc.make(WS_METHODS.commitWikiMemory, {
+  payload: CommitWikiMemoryInput,
+  success: CommitWikiMemoryResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2971,6 +2998,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSynthesizeVibeLearningDomainRpc,
   WsExtractVibeLearningHistoryRpc,
   WsSyncVibeLearningMarkdownRpc,
+  WsGetWikiMemoryOverviewRpc,
+  WsReadWikiMemoryNoteRpc,
+  WsCommitWikiMemoryRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,

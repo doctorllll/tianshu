@@ -4,6 +4,7 @@ import { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -67,6 +68,20 @@ export function createVibeLearningAtoms<R, E>(
     syncMarkdown: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vibe-learning:syncMarkdown",
       tag: WS_METHODS.syncVibeLearningMarkdown,
+    }),
+    wikiOverview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibe-learning:wikiOverview",
+      tag: WS_METHODS.getWikiMemoryOverview,
+      staleTimeMs: 30_000,
+    }),
+    wikiRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:vibe-learning:wikiRead",
+      tag: WS_METHODS.readWikiMemoryNote,
+      staleTimeMs: 15_000,
+    }),
+    wikiCommit: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:wikiCommit",
+      tag: WS_METHODS.commitWikiMemory,
     }),
   };
 }

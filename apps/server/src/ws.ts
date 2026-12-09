@@ -2856,6 +2856,9 @@ export const layerWsRpc = (
         [WS_METHODS.synthesizeVibeLearningDomain]: (input) => vibeLearning.synthesizeDomain(input),
         [WS_METHODS.extractVibeLearningHistory]: (_input) => vibeLearning.extractHistory,
         [WS_METHODS.syncVibeLearningMarkdown]: (input) => vibeLearning.syncMarkdown(input),
+        [WS_METHODS.getWikiMemoryOverview]: (input) => vibeLearning.wikiOverview(input),
+        [WS_METHODS.readWikiMemoryNote]: (input) => vibeLearning.wikiRead(input),
+        [WS_METHODS.commitWikiMemory]: (input) => vibeLearning.wikiCommit(input),
         [WS_METHODS.preflightOrchestrationLoop]: Effect.fn("ws.preflightOrchestrationLoop")(
           function* (input) {
             const loop = yield* orchestrationLoops.activeFor(input.threadId);

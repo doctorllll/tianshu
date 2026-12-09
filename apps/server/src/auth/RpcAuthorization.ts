@@ -251,6 +251,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.stopCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.removeCollabRoom]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeVibeLearning]: AuthOrchestrationReadScope,
+  [WS_METHODS.getWikiMemoryOverview]: AuthOrchestrationReadScope,
+  [WS_METHODS.readWikiMemoryNote]: AuthOrchestrationReadScope,
   [WS_METHODS.deviceConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.deviceTestHost]: AuthSettingsWriteScope,
   [WS_METHODS.deviceEasAccount]: AuthSettingsWriteScope,

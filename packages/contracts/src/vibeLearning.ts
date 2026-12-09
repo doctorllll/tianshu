@@ -404,3 +404,188 @@ export class VibeLearningError extends Schema.TaggedError<VibeLearningError>()(
     return this.detail;
   }
 }
+
+export const WikiMemoryVault = Schema.Literals(["memory", "learning"]);
+export type WikiMemoryVault = typeof WikiMemoryVault.Type;
+
+export const WikiMemoryGraphNode = Schema.Struct({
+  slug: Schema.String,
+  title: Schema.String,
+  description: Schema.String,
+  aliases: Schema.Array(Schema.String),
+  docType: Schema.String,
+  tier: Schema.String,
+  status: Schema.String,
+  indexBucket: Schema.String,
+  volatile: Schema.Boolean,
+  ttlDays: Schema.NullOr(Schema.Number),
+  verifiedAt: Schema.NullOr(Schema.String),
+  supersededBy: Schema.NullOr(Schema.String),
+  hits30d: NonNegativeInt,
+  sizeBytes: NonNegativeInt,
+  contentHash: Schema.String,
+  currentExcerpt: Schema.String,
+  entities: Schema.Array(Schema.String),
+  updatedAt: Schema.String,
+});
+export type WikiMemoryGraphNode = typeof WikiMemoryGraphNode.Type;
+
+export const WikiMemoryGraphEdge = Schema.Struct({
+  fromSlug: Schema.String,
+  toSlug: Schema.String,
+  kind: Schema.String,
+});
+export type WikiMemoryGraphEdge = typeof WikiMemoryGraphEdge.Type;
+
+export const WikiMemoryClusterDoc = Schema.Struct({
+  slug: Schema.String,
+  title: Schema.String,
+  verifiedAt: Schema.NullOr(Schema.String),
+  sizeBytes: NonNegativeInt,
+  currentExcerpt: Schema.String,
+});
+export type WikiMemoryClusterDoc = typeof WikiMemoryClusterDoc.Type;
+
+export const WikiMemoryEntityCluster = Schema.Struct({
+  entity: Schema.String,
+  docCount: NonNegativeInt,
+  docs: Schema.Array(WikiMemoryClusterDoc),
+});
+export type WikiMemoryEntityCluster = typeof WikiMemoryEntityCluster.Type;
+
+export const WikiMemoryFatFile = Schema.Struct({
+  slug: Schema.String,
+  vault: Schema.String,
+  sizeBytes: NonNegativeInt,
+  status: Schema.String,
+});
+export type WikiMemoryFatFile = typeof WikiMemoryFatFile.Type;
+
+export const WikiMemoryDanglingLink = Schema.Struct({
+  fromSlug: Schema.String,
+  toSlug: Schema.String,
+  supersededBy: Schema.NullOr(Schema.String),
+});
+export type WikiMemoryDanglingLink = typeof WikiMemoryDanglingLink.Type;
+
+export const WikiMemoryStaleDoc = Schema.Struct({
+  slug: Schema.String,
+  title: Schema.String,
+  verifiedAt: Schema.NullOr(Schema.String),
+  ttlDays: NonNegativeInt,
+  ageDays: Schema.NullOr(NonNegativeInt),
+});
+export type WikiMemoryStaleDoc = typeof WikiMemoryStaleDoc.Type;
+
+export const WikiMemoryHealthSummary = Schema.Struct({
+  wikiDir: Schema.String,
+  totalDocs: NonNegativeInt,
+  activeDocs: NonNegativeInt,
+  supersededDocs: NonNegativeInt,
+  archivedDocs: NonNegativeInt,
+  constitutionDocs: NonNegativeInt,
+  learningDocs: NonNegativeInt,
+  totalChunks: NonNegativeInt,
+  embeddedChunks: NonNegativeInt,
+  memoryMdLines: NonNegativeInt,
+  memoryMdBytes: NonNegativeInt,
+  memoryMdEntries: NonNegativeInt,
+  memoryMdFeedbackEntries: NonNegativeInt,
+  fatFiles: Schema.Array(WikiMemoryFatFile),
+  danglingSupersededLinks: Schema.Array(WikiMemoryDanglingLink),
+  staleVolatileDocs: Schema.Array(WikiMemoryStaleDoc),
+});
+export type WikiMemoryHealthSummary = typeof WikiMemoryHealthSummary.Type;
+
+export const GetWikiMemoryOverviewInput = Schema.Struct({
+  vault: Schema.optional(WikiMemoryVault),
+  limit: Schema.optional(NonNegativeInt),
+  minConflictDocs: Schema.optional(NonNegativeInt),
+  conflictLimit: Schema.optional(NonNegativeInt),
+});
+export type GetWikiMemoryOverviewInput = typeof GetWikiMemoryOverviewInput.Type;
+
+export const WikiMemoryOverviewResult = Schema.Struct({
+  available: Schema.Boolean,
+  vault: WikiMemoryVault,
+  health: Schema.NullOr(WikiMemoryHealthSummary),
+  nodes: Schema.Array(WikiMemoryGraphNode),
+  edges: Schema.Array(WikiMemoryGraphEdge),
+  clusters: Schema.Array(WikiMemoryEntityCluster),
+  errorDetail: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type WikiMemoryOverviewResult = typeof WikiMemoryOverviewResult.Type;
+
+export const ReadWikiMemoryNoteInput = Schema.Struct({
+  slug: TrimmedNonEmptyString,
+  vault: Schema.optional(WikiMemoryVault),
+});
+export type ReadWikiMemoryNoteInput = typeof ReadWikiMemoryNoteInput.Type;
+
+export const WikiMemoryOutgoingLink = Schema.Struct({
+  slug: Schema.String,
+  kind: Schema.String,
+});
+export type WikiMemoryOutgoingLink = typeof WikiMemoryOutgoingLink.Type;
+
+export const WikiMemoryBacklink = Schema.Struct({
+  slug: Schema.String,
+  kind: Schema.String,
+  title: Schema.String,
+  status: Schema.String,
+});
+export type WikiMemoryBacklink = typeof WikiMemoryBacklink.Type;
+
+export const ReadWikiMemoryNoteResult = Schema.Struct({
+  slug: Schema.String,
+  vault: WikiMemoryVault,
+  path: Schema.String,
+  title: Schema.String,
+  description: Schema.String,
+  aliases: Schema.Array(Schema.String),
+  docType: Schema.String,
+  tier: Schema.String,
+  status: Schema.String,
+  indexBucket: Schema.String,
+  volatile: Schema.Boolean,
+  ttlDays: Schema.NullOr(Schema.Number),
+  verifiedAt: Schema.NullOr(Schema.String),
+  supersededBy: Schema.NullOr(Schema.String),
+  hits30d: NonNegativeInt,
+  sizeBytes: NonNegativeInt,
+  contentHash: Schema.String,
+  updatedAt: Schema.String,
+  currentExcerpt: Schema.String,
+  entities: Schema.Array(Schema.String),
+  outgoing: Schema.Array(WikiMemoryOutgoingLink),
+  backlinks: Schema.Array(WikiMemoryBacklink),
+  content: Schema.String,
+});
+export type ReadWikiMemoryNoteResult = typeof ReadWikiMemoryNoteResult.Type;
+
+export const CommitWikiMemoryAction = Schema.Literals(["verify", "update_current", "supersede"]);
+export type CommitWikiMemoryAction = typeof CommitWikiMemoryAction.Type;
+
+export const CommitWikiMemoryInput = Schema.Struct({
+  action: CommitWikiMemoryAction,
+  slug: TrimmedNonEmptyString,
+  vault: Schema.optional(WikiMemoryVault),
+  expectedHash: Schema.optional(Schema.NullOr(Schema.String)),
+  summary: TrimmedNonEmptyString,
+  newClaims: Schema.optional(Schema.Array(Schema.String)),
+  replacedClaims: Schema.optional(Schema.Array(Schema.String)),
+  supersededBy: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type CommitWikiMemoryInput = typeof CommitWikiMemoryInput.Type;
+
+export const CommitWikiMemoryResult = Schema.Struct({
+  ok: Schema.Boolean,
+  action: Schema.String,
+  slug: Schema.String,
+  vault: Schema.String,
+  contentHash: Schema.optional(Schema.NullOr(Schema.String)),
+  conflict: Schema.optional(Schema.Boolean),
+  detail: Schema.optional(Schema.NullOr(Schema.String)),
+  backlinksToReview: Schema.optional(Schema.Array(Schema.String)),
+});
+export type CommitWikiMemoryResult = typeof CommitWikiMemoryResult.Type;
