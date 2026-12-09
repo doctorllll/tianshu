@@ -123,12 +123,32 @@ export function registerMistralVibeAcpExtensions(context: AcpAdapterV2ExtensionC
   );
 }
 
+/**
+ * Some agents answer a rejected prompt with a bare "Internal error" and keep the actual reason
+ * in the error's `data.details` (MiniMax Code: "Invalid model reasoning"). Without it the failure
+ * card cannot tell the user what to change.
+ */
+function acpRequestErrorDetail(error: EffectAcpErrors.AcpRequestError): string | undefined {
+  const data: unknown = error.data;
+  const detail =
+    typeof data === "string"
+      ? data
+      : typeof data === "object" && data !== null && !Array.isArray(data)
+        ? (data as Record<string, unknown>).details
+        : undefined;
+  if (typeof detail !== "string") return undefined;
+  const text = detail.trim();
+  return text === "" || error.errorMessage.includes(text) ? undefined : text.slice(0, 300);
+}
+
 export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause)
       ? {
-          message: cause.errorMessage,
+          message: [cause.errorMessage, acpRequestErrorDetail(cause)]
+            .filter((part) => part !== undefined)
+            .join(": "),
           code: String(cause.code),
           class:
             agentId === "mistral-vibe" && cause.code === MISTRAL_VIBE_RATE_LIMITED

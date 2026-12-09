@@ -670,6 +670,36 @@ describe("AcpRegistryAdapterV2", () => {
     assert.notInclude(rejected.message, "token=secret");
   });
 
+  it("carries the agent's own reason from the error data next to a bare Internal error", () => {
+    const failure = (data: unknown, errorMessage = "Internal error") =>
+      acpRegistryPromptFailure(
+        "any-agent",
+        new EffectAcpErrors.AcpRequestError({ code: -32603, errorMessage, data }),
+      );
+    assert.equal(
+      failure({ details: "Invalid model reasoning" }).message,
+      "Internal error: Invalid model reasoning",
+    );
+    assert.equal(
+      failure("model is not available").message,
+      "Internal error: model is not available",
+    );
+    // Nothing to add: no data, an unrelated shape, blank text, or text the message already says.
+    assert.equal(failure(undefined).message, "Internal error");
+    assert.equal(failure({ code: 7 }).message, "Internal error");
+    assert.equal(failure({ details: "  " }).message, "Internal error");
+    assert.equal(failure({ details: "Internal error" }).message, "Internal error");
+    assert.equal(
+      failure({ details: "Invalid model reasoning" }, "Bad request: Invalid model reasoning")
+        .message,
+      "Bad request: Invalid model reasoning",
+    );
+    // The detail goes through the same redaction as the message.
+    const secret = failure({ details: "denied api_key=private-key" });
+    assert.include(secret.message, "Internal error: denied");
+    assert.notInclude(secret.message, "private-key");
+  });
+
   describe("the agent's own pickers", () => {
     type Frame = Record<string, unknown>;
     const outbound = (method: string, params: unknown = "<any>"): Frame => ({
