@@ -532,17 +532,53 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
               ? current.lastSpeaker
               : null;
           const at = yield* now;
+          const base =
+            input.archived === true && current.status === "running"
+              ? step(current, { type: "stop", at })
+              : { room: current, actions: [] as ReadonlyArray<RoomAction> };
+          const nextPinnedAt =
+            input.archived === true
+              ? null
+              : input.pinned === true
+                ? (current.pinnedAt ?? at)
+                : input.pinned === false
+                  ? null
+                  : current.pinnedAt;
+          const nextArchivedAt =
+            input.archived === true
+              ? (current.archivedAt ?? at)
+              : input.archived === false
+                ? null
+                : current.archivedAt;
           yield* replace({
-            ...current,
+            ...base.room,
             title: nextTitle,
             // A name the user gives is kept.
             ...(input.title?.trim() && current.titleAuto === true ? { titleAuto: false } : {}),
+            ...(nextPinnedAt !== undefined ? { pinnedAt: nextPinnedAt } : {}),
+            ...(nextArchivedAt !== undefined ? { archivedAt: nextArchivedAt } : {}),
             members: nextMembers,
             maxHops: input.maxHops ?? current.maxHops,
-            queue: nextQueue,
+            queue: base.actions.length > 0 ? [] : nextQueue,
             lastSpeaker: nextLastSpeaker,
             updatedAt: at,
           });
+          if (base.actions.length > 0) {
+            yield* runActions(base.room, base.actions);
+          }
+          if (nextTitle !== current.title) {
+            const run = yield* Ref.get(runner);
+            if (run?.renameThread !== undefined) {
+              const renameThread = run.renameThread;
+              yield* Effect.forEach(
+                nextMembers.filter((member) =>
+                  member.threadId.startsWith(`thread:room:${current.id}:`),
+                ),
+                (member) => renameThread(member.threadId, `${nextTitle} · ${member.name}`),
+                { discard: true },
+              ).pipe(Effect.ignore);
+            }
+          }
         }),
       );
     },

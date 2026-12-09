@@ -111,6 +111,10 @@ export const CollabRoom = Schema.Struct({
   askers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   /** The user left the room unnamed: its first message names it, as a new thread is named. */
   titleAuto: Schema.optional(Schema.Boolean),
+  /** Pinned rooms float near the top of active room lists. */
+  pinnedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Archived rooms leave the active sidebar list but keep all history and sessions intact. */
+  archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -157,6 +161,8 @@ export const UpdateCollabRoomInput = Schema.Struct({
   roomId: TrimmedNonEmptyString,
   title: Schema.optional(TrimmedNonEmptyString),
   maxHops: Schema.optional(PositiveInt),
+  pinned: Schema.optional(Schema.Boolean),
+  archived: Schema.optional(Schema.Boolean),
   addMembers: Schema.optional(Schema.Array(CollabRoomMemberInput)),
   removeMemberNames: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });

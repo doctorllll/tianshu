@@ -350,7 +350,7 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
       // Without an @, the member who spoke last carries on; a new room starts with its first.
       const fallback = room.lastSpeaker ?? room.members[0]?.name;
       const to = named.length > 0 ? named : fallback === undefined ? [] : [fallback];
-      const posted = withMessage(room, {
+      const postedBase = withMessage(room, {
         at: event.at,
         author: "user",
         member: null,
@@ -361,6 +361,9 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         note: null,
         to,
       });
+      // Posting into an archived room restores it to the active list automatically.
+      const posted =
+        postedBase.archivedAt != null ? { ...postedBase, archivedAt: null } : postedBase;
       if (event.parallel === true && to.length > 1 && activeTurnsOf(posted).length === 0) {
         return startParallel({ ...posted, queue: [], hops: 0, askers: {} }, to, event.at);
       }

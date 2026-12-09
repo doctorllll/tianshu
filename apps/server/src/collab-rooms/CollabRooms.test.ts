@@ -484,7 +484,10 @@ it.effect(
       yield* settleDown;
       const room = yield* onlyRoom(racing.rooms);
       assert.strictEqual(room.title, "My own name");
-      assert.deepStrictEqual(racing.renamed, []);
+      assert.deepStrictEqual(racing.renamed, [
+        [`thread:room:${second.roomId}:0`, "My own name · Planner"],
+        [`thread:room:${second.roomId}:1`, "My own name · Writer"],
+      ]);
     }),
 );
 
@@ -548,4 +551,41 @@ it.effect(
       assert.strictEqual(stored.attachments?.[0]?.id, `${roomId}-claimed-0`);
       assert.strictEqual(calls.sent[0]?.attachments?.[0]?.id, `${roomId}-claimed-0`);
     }),
+);
+
+it.effect("pins, archives (stopping active turns), and auto-unarchives on post", () =>
+  Effect.gen(function* () {
+    const { rooms, calls } = yield* setup();
+    const { roomId } = yield* rooms.create(input);
+
+    yield* rooms.update({ roomId, pinned: true });
+    let room = yield* onlyRoom(rooms);
+    assert.strictEqual(typeof room.pinnedAt, "string");
+
+    yield* rooms.update({ roomId, pinned: false });
+    room = yield* onlyRoom(rooms);
+    assert.strictEqual(room.pinnedAt, null);
+
+    // Pin again, start a turn, then archive: should stop the active turn and clear pinnedAt.
+    yield* rooms.update({ roomId, pinned: true });
+    yield* rooms.post({ roomId, text: "@Planner start task" });
+    assert.strictEqual((yield* onlyRoom(rooms)).status, "running");
+
+    yield* rooms.update({ roomId, archived: true });
+    room = yield* onlyRoom(rooms);
+    assert.strictEqual(room.status, "idle");
+    assert.strictEqual(room.pinnedAt, null);
+    assert.strictEqual(typeof room.archivedAt, "string");
+    assert.deepStrictEqual(calls.stopped, ["thread-0"]);
+
+    // Posting into an archived room restores it automatically.
+    yield* rooms.post({ roomId, text: "@Writer resume this" });
+    room = yield* onlyRoom(rooms);
+    assert.strictEqual(room.archivedAt, null);
+
+    // Explicit unarchive also clears archivedAt.
+    yield* rooms.update({ roomId, archived: true });
+    yield* rooms.update({ roomId, archived: false });
+    assert.strictEqual((yield* onlyRoom(rooms)).archivedAt, null);
+  }),
 );
