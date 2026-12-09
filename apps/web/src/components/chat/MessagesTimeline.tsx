@@ -16,15 +16,20 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { m } from "../../i18n/messages";
+import { readLocalApi } from "~/localApi";
+import { extractVibeLearningContext } from "../vibe-learning/vibeLearningContext";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -76,7 +81,10 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantTextSelection,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -229,6 +237,11 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  onVibeLearnAssistantText?: (payload: {
+    readonly text: string;
+    readonly messageId: string;
+    readonly surroundingContext: string;
+  }) => void;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -353,6 +366,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  onVibeLearnAssistantText,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -425,6 +439,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   historyControls,
 }: MessagesTimelineProps) {
   const gt = useGT();
+  const uiText = useUiText();
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
@@ -1425,6 +1440,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
       </>
     );
   }
+  const handleViewportContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || (!onCiteAssistantText && !onVibeLearnAssistantText)) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("a[href], input, textarea, [contenteditable='true']")
+    ) {
+      return;
+    }
+    const viewport = timelineViewportElement;
+    if (!viewport) return;
+    const captured = captureAssistantTextSelection(viewport, window.getSelection());
+    const messageId = captured?.source.dataset.assistantCitationSource;
+    if (!captured || !messageId) return;
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    const canCite =
+      onCiteAssistantText !== undefined &&
+      citationThreadRef !== null &&
+      captured.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+    const items = [
+      ...(onVibeLearnAssistantText
+        ? [{ id: "vibe-learning" as const, label: m(uiText("Vibe Learning")) }]
+        : []),
+      ...(canCite ? [{ id: "cite" as const, label: m(uiText("Cite")) }] : []),
+      { id: "copy" as const, label: m(uiText("Copy")) },
+    ];
+    const source = contextMenuSourceOf(event);
+    const point = { x: event.clientX, y: event.clientY };
+    const selectedText = captured.selector.text;
+    const sourceText = captured.source.innerText;
+    void api.contextMenu.show(items, point, source).then((action) => {
+      if (action === "vibe-learning" && onVibeLearnAssistantText) {
+        onVibeLearnAssistantText({
+          text: selectedText,
+          messageId,
+          surroundingContext: extractVibeLearningContext(sourceText, selectedText),
+        });
+        window.getSelection()?.removeAllRanges();
+      } else if (action === "cite" && onCiteAssistantText && citationThreadRef) {
+        const inserted = onCiteAssistantText(
+          {
+            version: 1,
+            ...citationThreadRef,
+            messageId: MessageId.make(messageId),
+            ...captured.selector,
+          },
+          { source: captured.source, range: captured.range, viewport },
+        );
+        if (inserted) window.getSelection()?.removeAllRanges();
+      } else if (action === "copy") {
+        void navigator.clipboard?.writeText(selectedText);
+      }
+    });
+  };
   return (
     <>
       {activityAnnouncer}
@@ -1434,12 +1504,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0"
             data-assistant-citation-viewport="true"
+            onContextMenu={handleViewportContextMenu}
           >
-            {onCiteAssistantText && citationThreadRef ? (
+            {(onCiteAssistantText || onVibeLearnAssistantText) && citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
+                onCite={onCiteAssistantText ?? (() => false)}
+                onVibeLearn={onVibeLearnAssistantText}
               />
             ) : null}
             <LegendList<MessagesTimelineRow>

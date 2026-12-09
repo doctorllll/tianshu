@@ -3,6 +3,7 @@ import type {
   EditorId,
   EnvironmentId,
   IssueTrackerKind,
+  ModelSelection,
   PreviewAnnotationPayload,
   ProjectId,
   ResolvedKeybindingsConfig,
@@ -41,6 +42,11 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const VibeLearningPanel = lazy(() =>
+  import("../vibe-learning/VibeLearningPanel").then((module) => ({
+    default: module.VibeLearningPanel,
+  })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -89,6 +95,10 @@ export function RightPanelSurfaceContent(props: {
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
+  readonly vibeLearning?: {
+    readonly sourceTitle: string;
+    readonly defaultModelSelection: ModelSelection | null;
+  };
   readonly sideChatParentPanel: SideChatParentPanel;
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
@@ -108,6 +118,23 @@ export function RightPanelSurfaceContent(props: {
           threadId={threadRef.threadId}
           cwd={props.files.workspaceRoot}
         />
+      ) : null;
+    case "vibe-learning":
+      return visible ? (
+        <Suspense fallback={null}>
+          <VibeLearningPanel
+            environmentId={props.environmentId}
+            sourceKind="thread"
+            sourceId={threadRef.threadId}
+            sourceTitle={props.vibeLearning?.sourceTitle ?? ""}
+            defaultModelSelection={props.vibeLearning?.defaultModelSelection ?? null}
+            cwd={props.files.workspaceRoot}
+            activeSessionId={surface.activeSessionId ?? null}
+            onSelectSession={(sessionId) =>
+              useRightPanelStore.getState().openVibeLearning(threadRef, sessionId)
+            }
+          />
+        </Suspense>
       ) : null;
     case "preview":
       return (

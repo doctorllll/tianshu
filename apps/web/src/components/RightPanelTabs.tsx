@@ -49,6 +49,7 @@ import {
   FileDiff,
   Files,
   Globe2,
+  GraduationCap,
   ClipboardList,
   ListTodo,
   MessagesSquare,
@@ -624,6 +625,8 @@ function surfaceTitle(
       return resolve(msg("Tasks"));
     case "plan":
       return resolve(msg("Living plan"));
+    case "vibe-learning":
+      return resolve(msg("Vibe Learning"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -721,6 +724,8 @@ function SurfaceIcon({
       return <ListTodo className="size-3 shrink-0" />;
     case "plan":
       return <ClipboardList className="size-3 shrink-0" />;
+    case "vibe-learning":
+      return <GraduationCap className="size-3 shrink-0" />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
     case "files":

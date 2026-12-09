@@ -23,6 +23,7 @@ import type { ChatFileAttachment } from "./types";
 const RIGHT_PANEL_KINDS = [
   "tasks",
   "plan",
+  "vibe-learning",
   "diff",
   "files",
   "file",
@@ -49,6 +50,7 @@ export interface DeviceTabTarget {
 export type RightPanelSurface =
   | { id: "tasks"; kind: "tasks" }
   | { id: "plan"; kind: "plan" }
+  | { id: "vibe-learning"; kind: "vibe-learning"; activeSessionId?: string | null }
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
@@ -196,6 +198,7 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openVibeLearning: (ref: ScopedThreadRef, sessionId?: string | null) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -299,6 +302,8 @@ const singletonSurface = (
       return { id: "tasks", kind };
     case "plan":
       return { id: "plan", kind };
+    case "vibe-learning":
+      return { id: "vibe-learning", kind };
     case "diff":
       return { id: "diff", kind };
     case "files":
@@ -887,6 +892,27 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             : userAction(state, scopedThreadKey(ref), (current) =>
                 upsertSurface(current, threadSurface(threadId)),
               ),
+        ),
+      openVibeLearning: (ref, sessionId) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface: RightPanelSurface = {
+              id: "vibe-learning",
+              kind: "vibe-learning",
+              ...(sessionId !== undefined ? { activeSessionId: sessionId } : {}),
+            };
+            const next = upsertSurface(current, surface);
+            return sessionId !== undefined
+              ? {
+                  ...next,
+                  surfaces: next.surfaces.map((entry) =>
+                    entry.kind === "vibe-learning"
+                      ? { ...entry, activeSessionId: sessionId }
+                      : entry,
+                  ),
+                }
+              : next;
+          }),
         ),
       openLinkedThread: (ref, target) =>
         set((state) =>

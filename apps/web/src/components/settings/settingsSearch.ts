@@ -1010,6 +1010,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "vibe-learning-model",
+    title: msg("Vibe Learning model"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    searchTerms: [msg("vibe learning visual diagram explanation custom llm provider")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",

@@ -23,6 +23,7 @@ import {
   type CollabRoom,
   type CollabRoomMember,
   type EnvironmentId,
+  type ModelSelection,
   type RunId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -39,7 +40,7 @@ import {
   XIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useState } from "react";
 
 import { ArtifactWall } from "~/components/chat/ArtifactWall";
 import { ComposerPendingApprovalActions } from "~/components/chat/ComposerPendingApprovalActions";
@@ -75,7 +76,13 @@ import {
   type RoomChangedFile,
 } from "./collabRoomLive";
 
-const ROOM_PANEL_TABS = ["members", "changes", "plans", "artifacts"] as const;
+const VibeLearningPanel = lazy(() =>
+  import("~/components/vibe-learning/VibeLearningPanel").then((module) => ({
+    default: module.VibeLearningPanel,
+  })),
+);
+
+const ROOM_PANEL_TABS = ["members", "changes", "plans", "artifacts", "learn"] as const;
 export type RoomPanelTab = (typeof ROOM_PANEL_TABS)[number];
 const RoomPanelTabSchema = Schema.Literals(ROOM_PANEL_TABS);
 const TAB_STORAGE_KEY = "tianshu.collabRoom.panelTab.v1";
@@ -702,6 +709,11 @@ export function RoomSidePanel(props: {
   overlay: boolean;
   canRemoveMembers: boolean;
   canAddMember: boolean;
+  activeTab?: RoomPanelTab | undefined;
+  onTabChange?: ((tab: RoomPanelTab) => void) | undefined;
+  learnSessionId?: string | null | undefined;
+  onSelectLearnSession?: ((sessionId: string | null) => void) | undefined;
+  defaultLearnModelSelection?: ModelSelection | null | undefined;
   onAddMember: () => void;
   onAttachFiles?: (files: File[]) => void;
   onClose: () => void;
@@ -709,11 +721,16 @@ export function RoomSidePanel(props: {
   onRemoveMember: (name: string) => void;
 }) {
   const uiText = useUiText();
-  const [tab, setTab] = useLocalStorage<RoomPanelTab, RoomPanelTab>(
+  const [storedTab, setStoredTab] = useLocalStorage<RoomPanelTab, RoomPanelTab>(
     TAB_STORAGE_KEY,
     "members",
     RoomPanelTabSchema,
   );
+  const tab = props.activeTab ?? storedTab;
+  const setTab = (next: RoomPanelTab) => {
+    setStoredTab(next);
+    props.onTabChange?.(next);
+  };
   const { width, setWidth, handlers } = useResizableWidth({
     storageKey: WIDTH_STORAGE_KEY,
     defaultWidth: 360,
@@ -798,11 +815,18 @@ export function RoomSidePanel(props: {
           changes: label(uiText("Edits"), mergedChangedFiles.length),
           plans: uiText("Plans"),
           artifacts: uiText("Artifacts"),
+          learn: uiText("Vibe Learning"),
         }}
         value={tab}
         onChange={setTab}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto pt-2" data-collab-room-panel-tab={tab}>
+      <div
+        className={cn(
+          "min-h-0 flex-1",
+          tab === "learn" ? "overflow-hidden" : "overflow-y-auto pt-2 scrollbar-gutter-both",
+        )}
+        data-collab-room-panel-tab={tab}
+      >
         {tab === "members" ? (
           <div className="flex flex-col gap-2 px-3 pb-3">
             <div className="flex items-center gap-2">
@@ -860,6 +884,20 @@ export function RoomSidePanel(props: {
             defaultScope="project"
             scopeSwitchable={false}
           />
+        ) : null}
+        {tab === "learn" ? (
+          <Suspense fallback={null}>
+            <VibeLearningPanel
+              environmentId={props.environmentId}
+              sourceKind="room"
+              sourceId={props.room.id}
+              sourceTitle={props.room.title}
+              defaultModelSelection={props.defaultLearnModelSelection ?? null}
+              cwd={props.cwd}
+              activeSessionId={props.learnSessionId ?? null}
+              onSelectSession={props.onSelectLearnSession}
+            />
+          </Suspense>
         ) : null}
       </div>
     </aside>

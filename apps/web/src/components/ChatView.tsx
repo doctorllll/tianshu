@@ -79,6 +79,7 @@ import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
+import { vibeLearning } from "../state/vibeLearning";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
@@ -702,6 +703,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
+  const startVibeLearning = useAtomCommand(vibeLearning.start, { reportFailure: false });
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
@@ -1850,6 +1852,34 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
+  const vibeLearnAssistantTextStable = useStableCallback(
+    (payload: {
+      readonly text: string;
+      readonly messageId: string;
+      readonly surroundingContext: string;
+    }) => {
+      if (!activeThreadRef || !activeThread) return;
+      useRightPanelStore.getState().openVibeLearning(activeThreadRef, null);
+      const modelSelection = settings.vibeLearningModelSelection ?? activeThread.modelSelection;
+      void startVibeLearning({
+        environmentId: activeThread.environmentId,
+        input: {
+          sourceKind: "thread",
+          sourceId: activeThread.id,
+          sourceMessageId: payload.messageId,
+          sourceTitle: activeThread.title,
+          selectedText: payload.text,
+          surroundingContext: payload.surroundingContext,
+          modelSelection,
+          cwd: activeWorkspaceRoot ?? null,
+        },
+      }).then((result) => {
+        if (result._tag === "Success") {
+          useRightPanelStore.getState().openVibeLearning(activeThreadRef, result.value.sessionId);
+        }
+      });
+    },
+  );
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
   const liveIsGitRepo = gitStatusQuery.data?.isRepo;
@@ -3568,6 +3598,10 @@ export default function ChatView(props: ChatViewProps) {
       getShortcutContext={getShortcutContextStable}
       onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
+      vibeLearning={{
+        sourceTitle: activeThread.title,
+        defaultModelSelection: activeThread.modelSelection,
+      }}
       sideChatParentPanel={sideChatParentPanel}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
@@ -3773,6 +3807,7 @@ export default function ChatView(props: ChatViewProps) {
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
+                  onVibeLearnAssistantText={vibeLearnAssistantTextStable}
                   onReplyToResponse={replyToResponseStable}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }

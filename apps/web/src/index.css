@@ -1969,6 +1969,40 @@ code {
   --pele-critical: var(--destructive);
 }
 
+/* Vibe Learning whiteboards adapt automatically across Tianshu themes. */
+.vl-svg {
+  --vl-bg: var(--background);
+  --vl-fg: var(--foreground);
+  --vl-muted: var(--muted-foreground);
+  --vl-surface: var(--secondary);
+  --vl-border: color-mix(in srgb, var(--foreground) 26%, transparent);
+  --vl-accent: var(--primary);
+  --vl-accent-soft: color-mix(in srgb, var(--primary) 14%, transparent);
+  --vl-highlight: #eab308;
+  --vl-contrast: var(--destructive);
+  --vl-contrast-soft: color-mix(in srgb, var(--destructive) 14%, transparent);
+  --r-bg: var(--vl-bg);
+  --r-fg: var(--vl-fg);
+  --r-muted: var(--vl-muted);
+  --r-surface: var(--vl-surface);
+  --r-line: var(--vl-border);
+  --r-accent: var(--vl-accent);
+  --r-contrast: var(--vl-contrast);
+  --r-highlight: var(--vl-highlight);
+}
+
+.vl-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+}
+
+.vl-svg [data-step],
+.vl-svg [data-say] {
+  transition: opacity 260ms ease-out;
+}
+
 /* Window drag region (frameless titlebar) */
 .drag-region {
   -webkit-app-region: drag;

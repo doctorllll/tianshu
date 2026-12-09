@@ -1965,6 +1965,7 @@ export function ThreadsSettingsPanel() {
   const setting = useSearchableSetting();
   const messages = useMessages();
   const gt = useGT();
+  const uiText = useUiText();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const navigate = useNavigate();
@@ -2023,6 +2024,42 @@ export function ThreadsSettingsPanel() {
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
+  const mixedVibeLearningModel = useScopedSettingsMixed(["vibeLearningModelSelection"]);
+  const vibeLearningTargets = useTextGenerationTargets({
+    environmentId,
+    settings,
+    providers: serverProviders,
+    projectId: target?.projectId ?? null,
+    selections: [settings.vibeLearningModelSelection],
+  });
+  const vibeLearningProviders = vibeLearningTargets.providers;
+  const vibeLearningInstanceEntries = vibeLearningTargets.entries;
+  const hasVibeLearningProvider = vibeLearningInstanceEntries.some(
+    (entry) => entry.enabled && entry.isAvailable,
+  );
+  const usesDedicatedVibeLearningModel = settings.vibeLearningModelSelection !== null;
+  const vibeLearningEffectiveSelection = resolveAppModelSelectionState(
+    {
+      ...settings,
+      textGenerationModelSelection:
+        settings.vibeLearningModelSelection ?? settings.textGenerationModelSelection,
+    },
+    vibeLearningProviders,
+  );
+  const vibeLearningInstanceEntry = vibeLearningInstanceEntries.find(
+    (entry) => entry.instanceId === vibeLearningEffectiveSelection.instanceId,
+  );
+  const vibeLearningModelOptionsByInstance = getTextGenerationModelOptionsByInstance(
+    settings,
+    vibeLearningProviders,
+    vibeLearningEffectiveSelection.instanceId,
+    vibeLearningEffectiveSelection.model,
+  );
+  const vibeLearningModelDisabledReason = useScopedModelDisabledReason(
+    settings,
+    vibeLearningInstanceEntries,
+    true,
+  );
 
   return (
     <SettingsPageContainer>
@@ -2340,6 +2377,119 @@ export function ThreadsSettingsPanel() {
                     }}
                   />
                 ) : null}
+              </div>
+            )
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["vibeLearningModelSelection"]}
+          mixed={mixedVibeLearningModel}
+          {...setting("vibe-learning-model")}
+          description={uiText(
+            "Default follows the current conversation model. Turn on to pin any imported Agent model or custom Text Generator for sidebar explanations.",
+          )}
+          resetAction={
+            hasServerTargets && usesDedicatedVibeLearningModel ? (
+              <SettingResetButton
+                ariaLabel={uiText("Reset Vibe Learning model to follow conversation")}
+                onClick={() => updateSettings({ vibeLearningModelSelection: null })}
+              />
+            ) : null
+          }
+          control={
+            !hasServerTargets ? (
+              <span className="text-sm text-muted-foreground">
+                {uiText("Connect an environment to choose its Vibe Learning model.")}
+              </span>
+            ) : (
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                {usesDedicatedVibeLearningModel &&
+                (!hasVibeLearningProvider || !vibeLearningInstanceEntry) ? (
+                  <span className="text-sm text-muted-foreground">
+                    {uiText("No providers available.")}
+                  </span>
+                ) : null}
+                {usesDedicatedVibeLearningModel &&
+                hasVibeLearningProvider &&
+                vibeLearningInstanceEntry ? (
+                  <>
+                    <ProviderModelPicker
+                      environmentId={environmentId}
+                      activeInstanceId={vibeLearningEffectiveSelection.instanceId}
+                      model={vibeLearningEffectiveSelection.model}
+                      lockedProvider={null}
+                      instanceEntries={vibeLearningInstanceEntries}
+                      modelOptionsByInstance={vibeLearningModelOptionsByInstance}
+                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      getModelDisabledReason={vibeLearningModelDisabledReason}
+                      {...(environmentId
+                        ? {
+                            onOpenProviderSetup: (instanceId: ProviderInstanceId) => {
+                              void navigate({
+                                to: "/settings/providers",
+                                search: { environmentId, instanceId },
+                              });
+                            },
+                          }
+                        : {})}
+                      onInstanceModelChange={(instanceId, model) => {
+                        const reason = vibeLearningModelDisabledReason(instanceId, model);
+                        if (reason) {
+                          toastManager.add({
+                            type: "error",
+                            title: uiText("Vibe Learning model not saved"),
+                            description: reason,
+                          });
+                          return;
+                        }
+                        updateSettings({
+                          vibeLearningModelSelection: pickModelSelection(
+                            vibeLearningEffectiveSelection,
+                            instanceId,
+                            model,
+                          ),
+                        });
+                      }}
+                    />
+                    <TraitsPicker
+                      provider={vibeLearningInstanceEntry.driverKind}
+                      models={vibeLearningInstanceEntry.models}
+                      model={vibeLearningEffectiveSelection.model}
+                      modelOptions={vibeLearningEffectiveSelection.options ?? []}
+                      allowPromptInjectedEffort={false}
+                      includePlanAgent={selectsPlanAgent(
+                        vibeLearningEffectiveSelection.options ?? [],
+                      )}
+                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      onModelOptionsChange={(nextOptions) => {
+                        updateSettings({
+                          vibeLearningModelSelection: createModelSelection(
+                            vibeLearningEffectiveSelection.instanceId,
+                            vibeLearningEffectiveSelection.model,
+                            nextOptions,
+                          ),
+                        });
+                      }}
+                    />
+                  </>
+                ) : null}
+                <Switch
+                  checked={usesDedicatedVibeLearningModel}
+                  disabled={!usesDedicatedVibeLearningModel && !hasVibeLearningProvider}
+                  onCheckedChange={(checked) =>
+                    updateSettings({
+                      vibeLearningModelSelection: checked
+                        ? createModelSelection(
+                            vibeLearningEffectiveSelection.instanceId,
+                            vibeLearningEffectiveSelection.model,
+                            vibeLearningEffectiveSelection.options,
+                          )
+                        : null,
+                    })
+                  }
+                  aria-label={uiText("Use a dedicated Vibe Learning model")}
+                />
               </div>
             )
           }

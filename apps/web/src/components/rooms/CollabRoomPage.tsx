@@ -57,6 +57,12 @@ import {
 
 import { useAssetUrls } from "~/assets/assetUrls";
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { extractVibeLearningContext } from "~/components/vibe-learning/vibeLearningContext";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { m } from "~/i18n/messages";
+import { readLocalApi } from "~/localApi";
+import { vibeLearning } from "~/state/vibeLearning";
 import { shouldHandleComposerAttachmentPaste } from "~/components/chat/composerAttachmentFiles";
 import { GuestMessageAttachments } from "~/components/chat/GuestMessageAttachments";
 import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
@@ -131,7 +137,7 @@ import {
   releaseRoomPendingAttachment,
   uploadRoomAttachmentFile,
 } from "./roomAttachments";
-import { memberRequestsOf, RoomSidePanel } from "./RoomSidePanel";
+import { memberRequestsOf, type RoomPanelTab, RoomSidePanel } from "./RoomSidePanel";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const HOP_LIMIT_CHOICES = ["4", "8", "12", "20", "30"] as const;
@@ -331,6 +337,14 @@ function MessageRow(props: {
   continuing: boolean;
   onContinue: (targets: ReadonlyArray<string>) => void;
   onQuoteReply?: ((memberName: string, messageText: string) => void) | undefined;
+  onVibeLearnSelection?:
+    | ((payload: {
+        readonly memberName: string | null;
+        readonly text: string;
+        readonly surroundingContext: string;
+        readonly messageId: string;
+      }) => void)
+    | undefined;
 }) {
   const uiText = useUiText();
   const navigate = useNavigate();
@@ -448,6 +462,47 @@ function MessageRow(props: {
           className={`max-w-[min(100%,48rem)] min-w-0 rounded-xl px-3.5 py-2.5 text-sm ${
             fromUser ? "bg-primary/10 whitespace-pre-wrap" : "bg-muted/60"
           }`}
+          onContextMenu={(event) => {
+            if (fromUser || event.defaultPrevented || !props.onVibeLearnSelection) return;
+            if (
+              event.target instanceof Element &&
+              event.target.closest("a[href], input, textarea, [contenteditable='true']")
+            ) {
+              return;
+            }
+            const native = window.getSelection();
+            const selected = native?.toString().trim() ?? "";
+            if (!selected || !native || native.rangeCount === 0) return;
+            const range = native.getRangeAt(0);
+            if (!event.currentTarget.contains(range.commonAncestorContainer)) return;
+            const api = readLocalApi();
+            if (!api) return;
+            event.preventDefault();
+            const source = contextMenuSourceOf(event);
+            const point = { x: event.clientX, y: event.clientY };
+            void api.contextMenu
+              .show(
+                [
+                  { id: "vibe-learning", label: m(uiText("Vibe Learning")) },
+                  { id: "copy", label: m(uiText("Copy")) },
+                ],
+                point,
+                source,
+              )
+              .then((action) => {
+                if (action === "vibe-learning") {
+                  props.onVibeLearnSelection?.({
+                    memberName: message.member,
+                    text: selected,
+                    surroundingContext: extractVibeLearningContext(message.text, selected),
+                    messageId: String(message.seq),
+                  });
+                  window.getSelection()?.removeAllRanges();
+                } else if (action === "copy") {
+                  void navigator.clipboard?.writeText(selected);
+                }
+              });
+          }}
         >
           {fromUser ? (
             message.text
@@ -574,6 +629,14 @@ function Timeline(props: {
   continuing: boolean;
   onContinue: (targets: ReadonlyArray<string>) => void;
   onQuoteReply: (memberName: string, messageText: string) => void;
+  onVibeLearnSelection?:
+    | ((payload: {
+        readonly memberName: string | null;
+        readonly text: string;
+        readonly surroundingContext: string;
+        readonly messageId: string;
+      }) => void)
+    | undefined;
 }) {
   const uiText = useUiText();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -623,6 +686,7 @@ function Timeline(props: {
             continuing={props.continuing}
             onContinue={props.onContinue}
             onQuoteReply={props.onQuoteReply}
+            onVibeLearnSelection={props.onVibeLearnSelection}
           />
         ))}
         {activeTurns.map((turn) => {
@@ -1495,6 +1559,10 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const update = useAtomCommand(collabRooms.update, { reportFailure: false });
   const stop = useAtomCommand(collabRooms.stop, { reportFailure: false });
   const remove = useAtomCommand(collabRooms.remove, { reportFailure: false });
+  const startVibeLearning = useAtomCommand(vibeLearning.start, { reportFailure: false });
+  const envSettings = useEnvironmentSettings(props.environmentId);
+  const [forcedPanelTab, setForcedPanelTab] = useState<RoomPanelTab | undefined>(undefined);
+  const [selectedLearnSessionId, setSelectedLearnSessionId] = useState<string | null>(null);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const renameCancelledRef = useRef(false);
@@ -1567,6 +1635,45 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
       candidate.environmentId === props.environmentId && candidate.id === room.projectId,
   );
   const cwd = project?.workspaceRoot;
+  const firstMemberModelSelection =
+    structures.find((structure) => structure !== null)?.projection.thread.modelSelection ?? null;
+  const openRoomVibeLearn = (payload: {
+    readonly memberName: string | null;
+    readonly text: string;
+    readonly surroundingContext: string;
+    readonly messageId: string;
+  }) => {
+    if (narrow) setOverlayOpen(true);
+    else setPanelPreferred(true);
+    setForcedPanelTab("learn");
+    const memberIndex = payload.memberName
+      ? room.members.findIndex((member) => member.name === payload.memberName)
+      : -1;
+    const memberModelSelection =
+      (memberIndex >= 0 ? structures[memberIndex]?.projection.thread.modelSelection : null) ??
+      firstMemberModelSelection;
+    const modelSelection =
+      envSettings.vibeLearningModelSelection ??
+      memberModelSelection ??
+      envSettings.textGenerationModelSelection;
+    void startVibeLearning({
+      environmentId: props.environmentId,
+      input: {
+        sourceKind: "room",
+        sourceId: room.id,
+        sourceMessageId: payload.messageId,
+        sourceTitle: room.title,
+        selectedText: payload.text,
+        surroundingContext: payload.surroundingContext,
+        modelSelection,
+        cwd: cwd ?? null,
+      },
+    }).then((result) => {
+      if (result._tag === "Success") {
+        setSelectedLearnSessionId(result.value.sessionId);
+      }
+    });
+  };
   const archived = isRoomArchived(room);
   const pinned = isRoomPinned(room);
   const running = room.status === "running";
@@ -1903,6 +2010,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           onQuoteReply={(memberName, messageText) =>
             composerRef.current?.insertDraft(buildQuoteReplyDraft(memberName, messageText), false)
           }
+          onVibeLearnSelection={openRoomVibeLearn}
         />
         <RoomComposer
           key={room.id}
@@ -1957,6 +2065,11 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           overlay={narrow}
           canRemoveMembers={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
           canAddMember={room.members.length < COLLAB_ROOM_MAX_MEMBERS}
+          activeTab={forcedPanelTab}
+          onTabChange={setForcedPanelTab}
+          learnSessionId={selectedLearnSessionId}
+          onSelectLearnSession={setSelectedLearnSessionId}
+          defaultLearnModelSelection={firstMemberModelSelection}
           onAddMember={() => setAddingMember(true)}
           onAttachFiles={(files) => composerRef.current?.attachFiles(files)}
           onClose={togglePanel}

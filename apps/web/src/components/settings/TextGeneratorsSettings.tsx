@@ -16,6 +16,7 @@ import { useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { useUiText } from "~/i18n/useUiText";
 import {
   checkTextGeneratorConfig,
   rereadTextGeneratorModels,
@@ -256,6 +257,7 @@ const TASKS = [
     label: msg("Commit messages, pull requests, and branch names"),
   },
   { key: "speechPostProcessingModelSelection", label: msg("Voice transcript cleanup") },
+  { key: "vibeLearningModelSelection", label: msg("Vibe Learning visual explanations") },
 ] as const;
 
 /**
@@ -547,13 +549,17 @@ function TextGenerationTaskPicker({
 }) {
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const uiText = useUiText();
   const own = settings[settingKey];
   // Source control and voice follow the text generation model until they get their own.
   const selection = own ?? settings.textGenerationModelSelection;
   const targets = useTextGenerationTargets({
     environmentId,
     settings,
-    providers: providers.filter((provider) => provider.supportsTextGeneration !== false),
+    providers:
+      settingKey === "vibeLearningModelSelection"
+        ? providers
+        : providers.filter((provider) => provider.supportsTextGeneration !== false),
     projectId: null,
     selections: [selection],
   });
@@ -592,7 +598,11 @@ function TextGenerationTaskPicker({
           </span>
         ) : own === null ? (
           <span className="text-xs text-muted-foreground">
-            <T>Follows the text generation model</T>
+            {settingKey === "vibeLearningModelSelection" ? (
+              uiText("Follows the current conversation model")
+            ) : (
+              <T>Follows the text generation model</T>
+            )}
           </span>
         ) : null}
       </div>
