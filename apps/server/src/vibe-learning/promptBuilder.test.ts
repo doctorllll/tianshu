@@ -21,6 +21,8 @@ describe("buildVibeLearningPrompt", () => {
     });
     expect(prompt).toContain("var(--vl-fg)");
     expect(prompt).toContain("var(--vl-accent)");
+    expect(prompt).toContain(`data-step="3-3"`);
+    expect(prompt).toContain("自动隐藏");
     expect(prompt).toContain("Event-sourced orchestrator");
     expect(prompt).toContain("decides events without doing I/O");
     expect(prompt).toContain("本轮任务（系统化拆解 + 图解）");

@@ -38,17 +38,22 @@ function SvgCanvas(props: {
   readonly className?: string | undefined;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const mountedSvgRef = useRef<string | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts DOMPurify-sanitized SVG fragment and syncs step visibility directly on DOM elements
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const fragment = sanitizeVibeSvg(props.svg);
-    if (!fragment) {
-      host.replaceChildren();
-      return;
+    if (mountedSvgRef.current !== props.svg || host.childElementCount === 0) {
+      const fragment = sanitizeVibeSvg(props.svg);
+      if (!fragment) {
+        mountedSvgRef.current = null;
+        host.replaceChildren();
+        return;
+      }
+      host.replaceChildren(fragment);
+      mountedSvgRef.current = props.svg;
     }
-    host.replaceChildren(fragment);
     if (props.activeStep !== undefined) {
       applySvgStepState(host, props.activeStep);
     }
@@ -152,6 +157,8 @@ function StepsDiagram(props: {
   const currentItem = props.block.steps[clampedStep - 1];
   const currentSvg = currentItem?.svg ?? props.block.svg ?? "";
   const isSingleUnifiedSvg = currentItem?.svg === undefined && Boolean(props.block.svg);
+  const hasInlineSay = Boolean(currentSvg && /\bdata-say\s*=/i.test(currentSvg));
+  const stepCaption = currentItem?.md ?? (!hasInlineSay ? currentItem?.say : undefined);
 
   const controls = (
     <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/50 pt-2">
@@ -229,9 +236,9 @@ function StepsDiagram(props: {
           onToggleKeep={props.onToggleKeep}
           onZoom={() => setZoomed(true)}
         >
-          {currentItem?.md ? (
+          {stepCaption ? (
             <p className="mb-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-foreground">
-              {currentItem.md}
+              {stepCaption}
             </p>
           ) : null}
           {currentSvg ? (
@@ -250,9 +257,9 @@ function StepsDiagram(props: {
             <DialogTitle>{props.block.title ?? uiText("Diagram")}</DialogTitle>
           </DialogHeader>
           <div className="p-4 pt-2">
-            {currentItem?.md ? (
+            {stepCaption ? (
               <p className="mb-3 rounded-md bg-muted/50 px-3 py-2 text-sm text-foreground">
-                {currentItem.md}
+                {stepCaption}
               </p>
             ) : null}
             {currentSvg ? (
