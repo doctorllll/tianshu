@@ -36,5 +36,37 @@ export function createVibeLearningAtoms<R, E>(
       label: "environment-data:vibe-learning:remove",
       tag: WS_METHODS.removeVibeLearningSession,
     }),
+    saveConcept: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:saveConcept",
+      tag: WS_METHODS.saveVibeLearningConcept,
+    }),
+    updateConcept: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:updateConcept",
+      tag: WS_METHODS.updateVibeLearningConcept,
+    }),
+    removeConcept: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:removeConcept",
+      tag: WS_METHODS.removeVibeLearningConcept,
+    }),
+    upsertEdge: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:upsertEdge",
+      tag: WS_METHODS.upsertVibeLearningEdge,
+    }),
+    removeEdge: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:removeEdge",
+      tag: WS_METHODS.removeVibeLearningEdge,
+    }),
+    synthesizeDomain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:synthesizeDomain",
+      tag: WS_METHODS.synthesizeVibeLearningDomain,
+    }),
+    extractHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:extractHistory",
+      tag: WS_METHODS.extractVibeLearningHistory,
+    }),
+    syncMarkdown: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vibe-learning:syncMarkdown",
+      tag: WS_METHODS.syncVibeLearningMarkdown,
+    }),
   };
 }

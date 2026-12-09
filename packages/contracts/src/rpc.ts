@@ -33,9 +33,22 @@ import {
 import {
   AskVibeLearningInput,
   AskVibeLearningResult,
+  ExtractVibeLearningHistoryInput,
+  ExtractVibeLearningHistoryResult,
+  RemoveVibeLearningConceptInput,
+  RemoveVibeLearningEdgeInput,
+  SaveVibeLearningConceptInput,
+  SaveVibeLearningConceptResult,
   StartVibeLearningInput,
   StartVibeLearningResult,
+  SyncVibeLearningMarkdownInput,
+  SyncVibeLearningMarkdownResult,
+  SynthesizeVibeLearningDomainInput,
+  SynthesizeVibeLearningDomainResult,
   ToggleVibeLearningKeptInput,
+  UpdateVibeLearningConceptInput,
+  UpsertVibeLearningEdgeInput,
+  UpsertVibeLearningEdgeResult,
   VibeLearningAckResult,
   VibeLearningError,
   VibeLearningSessionIdInput,
@@ -804,6 +817,14 @@ export const WS_METHODS = {
   stopVibeLearning: "vibeLearning.stop",
   toggleVibeLearningKept: "vibeLearning.toggleKept",
   removeVibeLearningSession: "vibeLearning.remove",
+  saveVibeLearningConcept: "vibeLearning.saveConcept",
+  updateVibeLearningConcept: "vibeLearning.updateConcept",
+  removeVibeLearningConcept: "vibeLearning.removeConcept",
+  upsertVibeLearningEdge: "vibeLearning.upsertEdge",
+  removeVibeLearningEdge: "vibeLearning.removeEdge",
+  synthesizeVibeLearningDomain: "vibeLearning.synthesizeDomain",
+  extractVibeLearningHistory: "vibeLearning.extractHistory",
+  syncVibeLearningMarkdown: "vibeLearning.syncMarkdown",
   subscribeThreadPlan: "subscribeThreadPlan",
   writeThreadPlan: "threadPlan.write",
   dailyNotesList: "dailyNotes.list",
@@ -2261,6 +2282,54 @@ const WsRemoveVibeLearningSessionRpc = Rpc.make(WS_METHODS.removeVibeLearningSes
   error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
 });
 
+const WsSaveVibeLearningConceptRpc = Rpc.make(WS_METHODS.saveVibeLearningConcept, {
+  payload: SaveVibeLearningConceptInput,
+  success: SaveVibeLearningConceptResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsUpdateVibeLearningConceptRpc = Rpc.make(WS_METHODS.updateVibeLearningConcept, {
+  payload: UpdateVibeLearningConceptInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsRemoveVibeLearningConceptRpc = Rpc.make(WS_METHODS.removeVibeLearningConcept, {
+  payload: RemoveVibeLearningConceptInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsUpsertVibeLearningEdgeRpc = Rpc.make(WS_METHODS.upsertVibeLearningEdge, {
+  payload: UpsertVibeLearningEdgeInput,
+  success: UpsertVibeLearningEdgeResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsRemoveVibeLearningEdgeRpc = Rpc.make(WS_METHODS.removeVibeLearningEdge, {
+  payload: RemoveVibeLearningEdgeInput,
+  success: VibeLearningAckResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsSynthesizeVibeLearningDomainRpc = Rpc.make(WS_METHODS.synthesizeVibeLearningDomain, {
+  payload: SynthesizeVibeLearningDomainInput,
+  success: SynthesizeVibeLearningDomainResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsExtractVibeLearningHistoryRpc = Rpc.make(WS_METHODS.extractVibeLearningHistory, {
+  payload: ExtractVibeLearningHistoryInput,
+  success: ExtractVibeLearningHistoryResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
+const WsSyncVibeLearningMarkdownRpc = Rpc.make(WS_METHODS.syncVibeLearningMarkdown, {
+  payload: SyncVibeLearningMarkdownInput,
+  success: SyncVibeLearningMarkdownResult,
+  error: Schema.Union([VibeLearningError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeThreadPlanRpc = Rpc.make(WS_METHODS.subscribeThreadPlan, {
   payload: SubscribeThreadPlanInput,
   success: ThreadPlan,
@@ -2894,6 +2963,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsStopVibeLearningRpc,
   WsToggleVibeLearningKeptRpc,
   WsRemoveVibeLearningSessionRpc,
+  WsSaveVibeLearningConceptRpc,
+  WsUpdateVibeLearningConceptRpc,
+  WsRemoveVibeLearningConceptRpc,
+  WsUpsertVibeLearningEdgeRpc,
+  WsRemoveVibeLearningEdgeRpc,
+  WsSynthesizeVibeLearningDomainRpc,
+  WsExtractVibeLearningHistoryRpc,
+  WsSyncVibeLearningMarkdownRpc,
   WsSubscribeThreadPlanRpc,
   WsWriteThreadPlanRpc,
   WsDailyNotesListRpc,

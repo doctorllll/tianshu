@@ -57,4 +57,23 @@ describe("parseVibeLearningOutput", () => {
       { t: "text", md: "这里是一段直接用 Markdown 写的系统化解释。" },
     ]);
   });
+
+  it("extracts trailing knowledge draft and synthesis metadata without leaking them as blocks", () => {
+    const raw = [
+      `{"t":"text","md":"核心：先把事件写盘再执行副作用。"}`,
+      `{"t":"knowledge","title":"事件驱动编排","aliases":["Event Orchestration"],"domain":"分布式系统","summary":"纯决策与副作用分离","keyPoints":["事件先入库"],"pitfalls":["直接在事务内发请求"],"mergeIntoNodeId":null,"suggestedLinks":[{"targetNodeId":"n1","targetTitle":"Outbox 模式","kind":"extends","reason":"配合保障可靠投递"}],"retellPassed":true}`,
+      `{"t":"synthesis","summary":"整体围绕事务日志串联异步工作流。","learningPath":["事件驱动编排","Outbox 模式"],"gaps":[{"title":"幂等键设计","reason":"防止重试重复执行","prerequisiteOf":"Outbox 模式"}]}`,
+    ].join("\n");
+
+    const parsed = parseVibeLearningOutput(raw, { finalized: true });
+    expect(parsed.blocks).toHaveLength(1);
+    expect(parsed.knowledgeDraft).toMatchObject({
+      title: "事件驱动编排",
+      domain: "分布式系统",
+      retellPassed: true,
+    });
+    expect(parsed.knowledgeDraft?.suggestedLinks[0]?.kind).toBe("extends");
+    expect(parsed.synthesisMeta?.learningPath).toEqual(["事件驱动编排", "Outbox 模式"]);
+    expect(parsed.synthesisMeta?.gaps[0]?.title).toBe("幂等键设计");
+  });
 });

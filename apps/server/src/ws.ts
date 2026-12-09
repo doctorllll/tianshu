@@ -2845,6 +2845,17 @@ export const layerWsRpc = (
           vibeLearning.toggleKept(input).pipe(Effect.as({})),
         [WS_METHODS.removeVibeLearningSession]: (input) =>
           vibeLearning.remove(input.sessionId).pipe(Effect.as({})),
+        [WS_METHODS.saveVibeLearningConcept]: (input) => vibeLearning.saveConcept(input),
+        [WS_METHODS.updateVibeLearningConcept]: (input) =>
+          vibeLearning.updateConcept(input).pipe(Effect.as({})),
+        [WS_METHODS.removeVibeLearningConcept]: (input) =>
+          vibeLearning.removeConcept(input.nodeId).pipe(Effect.as({})),
+        [WS_METHODS.upsertVibeLearningEdge]: (input) => vibeLearning.upsertEdge(input),
+        [WS_METHODS.removeVibeLearningEdge]: (input) =>
+          vibeLearning.removeEdge(input.edgeId).pipe(Effect.as({})),
+        [WS_METHODS.synthesizeVibeLearningDomain]: (input) => vibeLearning.synthesizeDomain(input),
+        [WS_METHODS.extractVibeLearningHistory]: (_input) => vibeLearning.extractHistory,
+        [WS_METHODS.syncVibeLearningMarkdown]: (input) => vibeLearning.syncMarkdown(input),
         [WS_METHODS.preflightOrchestrationLoop]: Effect.fn("ws.preflightOrchestrationLoop")(
           function* (input) {
             const loop = yield* orchestrationLoops.activeFor(input.threadId);

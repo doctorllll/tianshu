@@ -576,6 +576,8 @@ const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "reviewGuideModelSelection",
   "textGenerationModelSelection",
   "vibeLearningModelSelection",
+  "vibeLearningAutoSaveKnowledge",
+  "vibeLearningMarkdownSyncDir",
   "fallbackModelSelection",
   "pullRequestMergeMethod",
   // Empty by default, these hold one whole value, which a managed policy can default.

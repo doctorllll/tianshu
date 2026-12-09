@@ -1,16 +1,28 @@
 import type {
   VibeLearningBlock,
   VibeLearningCompareBlock,
+  VibeLearningDomainGap,
   VibeLearningDrawBlock,
   VibeLearningFormulaBlock,
   VibeLearningInstanceBlock,
+  VibeLearningKnowledgeDraft,
+  VibeLearningKnowledgeLinkHint,
+  VibeLearningRelationKind,
   VibeLearningStepItem,
   VibeLearningStepsBlock,
 } from "@t3tools/contracts";
 
+export interface ParseVibeLearningSynthesisMeta {
+  readonly summary: string;
+  readonly learningPath: ReadonlyArray<string>;
+  readonly gaps: ReadonlyArray<VibeLearningDomainGap>;
+}
+
 export interface ParseVibeLearningResult {
   readonly blocks: ReadonlyArray<VibeLearningBlock>;
   readonly hasPendingPartial: boolean;
+  readonly knowledgeDraft?: VibeLearningKnowledgeDraft;
+  readonly synthesisMeta?: ParseVibeLearningSynthesisMeta;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -254,6 +266,85 @@ function scanJsonObjects(input: string): {
   };
 }
 
+const VALID_RELATION_KINDS: ReadonlySet<VibeLearningRelationKind> = new Set([
+  "prerequisite",
+  "extends",
+  "contrast",
+  "related",
+]);
+
+function normalizeStringArray(value: unknown, limit = 10): ReadonlyArray<string> {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed.length > 0) out.push(trimmed);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function normalizeKnowledgeDraft(obj: Record<string, unknown>): VibeLearningKnowledgeDraft | null {
+  const title = asString(obj.title)?.trim();
+  const summary = asString(obj.summary)?.trim() ?? asString(obj.essence)?.trim() ?? "";
+  if (!title && !summary) return null;
+  const domain = asString(obj.domain)?.trim() || "通用知识";
+  const aliases = normalizeStringArray(obj.aliases, 8);
+  const keyPoints = normalizeStringArray(obj.keyPoints, 6);
+  const pitfalls = normalizeStringArray(obj.pitfalls, 6);
+  const mergeIntoNodeId = asString(obj.mergeIntoNodeId)?.trim() ?? null;
+  const retellPassed = typeof obj.retellPassed === "boolean" ? obj.retellPassed : null;
+
+  const suggestedLinks: VibeLearningKnowledgeLinkHint[] = [];
+  if (Array.isArray(obj.suggestedLinks)) {
+    for (const item of obj.suggestedLinks) {
+      if (!isRecord(item)) continue;
+      const targetTitle = asString(item.targetTitle)?.trim();
+      if (!targetTitle) continue;
+      const rawKind = asString(item.kind)?.trim() as VibeLearningRelationKind | undefined;
+      const kind: VibeLearningRelationKind =
+        rawKind && VALID_RELATION_KINDS.has(rawKind) ? rawKind : "related";
+      const targetNodeId = asString(item.targetNodeId)?.trim() ?? null;
+      const reason = asRawString(item.reason)?.trim() ?? "";
+      suggestedLinks.push({ targetNodeId, targetTitle, kind, reason });
+    }
+  }
+
+  return {
+    title: title ?? summary.slice(0, 36),
+    aliases,
+    domain,
+    summary,
+    keyPoints,
+    pitfalls,
+    mergeIntoNodeId,
+    suggestedLinks,
+    retellPassed,
+    savedNodeId: null,
+  };
+}
+
+function normalizeSynthesisMeta(
+  obj: Record<string, unknown>,
+): ParseVibeLearningSynthesisMeta | null {
+  const summary = asRawString(obj.summary)?.trim() ?? "";
+  const learningPath = normalizeStringArray(obj.learningPath, 24);
+  const gaps: VibeLearningDomainGap[] = [];
+  if (Array.isArray(obj.gaps)) {
+    for (const item of obj.gaps) {
+      if (!isRecord(item)) continue;
+      const title = asString(item.title)?.trim();
+      if (!title) continue;
+      const reason = asRawString(item.reason)?.trim() ?? "";
+      const prerequisiteOf = asString(item.prerequisiteOf)?.trim() ?? null;
+      gaps.push({ title, reason, prerequisiteOf });
+    }
+  }
+  if (!summary && learningPath.length === 0 && gaps.length === 0) return null;
+  return { summary, learningPath, gaps };
+}
+
 /**
  * Incrementally parses JSONL output from a Vibe Learning model into structured blocks.
  * Falls back to a single Markdown block on finalize when a model ignored the JSONL format.
@@ -267,9 +358,22 @@ export function parseVibeLearningOutput(
 
   const scanned = scanJsonObjects(cleaned);
   const blocks: VibeLearningBlock[] = [];
+  let knowledgeDraft: VibeLearningKnowledgeDraft | undefined;
+  let synthesisMeta: ParseVibeLearningSynthesisMeta | undefined;
+
   for (const snippet of scanned.objects) {
     try {
       const parsed: unknown = JSON.parse(snippet);
+      if (isRecord(parsed) && parsed.t === "knowledge") {
+        const draft = normalizeKnowledgeDraft(parsed);
+        if (draft !== null) knowledgeDraft = draft;
+        continue;
+      }
+      if (isRecord(parsed) && parsed.t === "synthesis") {
+        const meta = normalizeSynthesisMeta(parsed);
+        if (meta !== null) synthesisMeta = meta;
+        continue;
+      }
       const block = normalizeBlock(parsed);
       if (block !== null) blocks.push(block);
     } catch {
@@ -277,7 +381,7 @@ export function parseVibeLearningOutput(
     }
   }
 
-  if (options.finalized && blocks.length === 0) {
+  if (options.finalized && blocks.length === 0 && !knowledgeDraft && !synthesisMeta) {
     return {
       blocks: [{ t: "text", md: cleaned }],
       hasPendingPartial: false,
@@ -287,5 +391,7 @@ export function parseVibeLearningOutput(
   return {
     blocks,
     hasPendingPartial: !options.finalized && scanned.trailingIncomplete,
+    ...(knowledgeDraft !== undefined ? { knowledgeDraft } : {}),
+    ...(synthesisMeta !== undefined ? { synthesisMeta } : {}),
   };
 }

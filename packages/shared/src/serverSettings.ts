@@ -612,6 +612,12 @@ export function applyServerSettingsPatch(
     ...(patch.vibeLearningModelSelection !== undefined
       ? { vibeLearningModelSelection: patch.vibeLearningModelSelection }
       : {}),
+    ...(patch.vibeLearningAutoSaveKnowledge !== undefined
+      ? { vibeLearningAutoSaveKnowledge: patch.vibeLearningAutoSaveKnowledge }
+      : {}),
+    ...(patch.vibeLearningMarkdownSyncDir !== undefined
+      ? { vibeLearningMarkdownSyncDir: patch.vibeLearningMarkdownSyncDir }
+      : {}),
     ...(patch.defaultProjectScripts !== undefined
       ? { defaultProjectScripts: patch.defaultProjectScripts }
       : {}),

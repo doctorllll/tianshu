@@ -1560,6 +1560,14 @@ export const ServerSettings = Schema.Struct({
   vibeLearningModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // When enabled, completed explain rounds are saved into the knowledge graph automatically.
+  vibeLearningAutoSaveKnowledge: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  // Optional directory where Vibe Learning concepts mirror as [[wikilinked]] Markdown notes.
+  vibeLearningMarkdownSyncDir: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2043,6 +2051,8 @@ export const ServerSettingsPatch = Schema.Struct({
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechPostProcessingModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   vibeLearningModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  vibeLearningAutoSaveKnowledge: Schema.optionalKey(Schema.Boolean),
+  vibeLearningMarkdownSyncDir: Schema.optionalKey(Schema.NullOr(Schema.String)),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),

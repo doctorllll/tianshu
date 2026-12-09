@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildVibeLearningPrompt } from "./promptBuilder.ts";
+import { buildDomainSynthesisPrompt, buildVibeLearningPrompt } from "./promptBuilder.ts";
 
 describe("buildVibeLearningPrompt", () => {
   const baseSession = {
@@ -78,5 +78,55 @@ describe("buildVibeLearningPrompt", () => {
     expect(prompt).toContain("你讲的模型");
     expect(prompt).toContain("var(--vl-contrast)");
     expect(prompt).toContain("outbox 驱动 EffectWorker");
+  });
+
+  it("injects known concepts into the prompt and formats domain synthesis prompts", () => {
+    const prompt = buildVibeLearningPrompt({
+      session: baseSession,
+      mode: "explain",
+      question: "讲讲 Outbox 模式",
+      knownConcepts: [
+        {
+          id: "n-es",
+          title: "事件溯源",
+          aliases: ["Event Sourcing"],
+          domain: "架构",
+          summary: "只追加事件，副作用异步跑",
+          keyPoints: [],
+          pitfalls: [],
+          mastery: "mastered",
+          sources: [],
+          reviewCount: 1,
+          createdAt: "2026-12-09T00:00:00.000Z",
+          updatedAt: "2026-12-09T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(prompt).toContain("你已学过的相关概念");
+    expect(prompt).toContain("id=n-es");
+    expect(prompt).toContain(`{"t":"knowledge"`);
+
+    const synthPrompt = buildDomainSynthesisPrompt({
+      domain: "架构",
+      nodes: [
+        {
+          id: "n-es",
+          title: "事件溯源",
+          aliases: [],
+          domain: "架构",
+          summary: "只追加事件，副作用异步跑",
+          keyPoints: ["纯决策"],
+          pitfalls: [],
+          mastery: "mastered",
+          sources: [],
+          reviewCount: 1,
+          createdAt: "2026-12-09T00:00:00.000Z",
+          updatedAt: "2026-12-09T00:00:00.000Z",
+        },
+      ],
+      edges: [],
+    });
+    expect(synthPrompt).toContain("生成领域知识全景图与盲区诊断");
+    expect(synthPrompt).toContain(`{"t":"synthesis"`);
   });
 });
