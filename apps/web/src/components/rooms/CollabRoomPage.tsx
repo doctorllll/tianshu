@@ -19,14 +19,21 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useLocale, useMessages } from "gt-react";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowUpRightIcon,
   CheckIcon,
   ClipboardListIcon,
   CopyIcon,
   FileIcon,
+  LayoutGridIcon,
   LoaderCircleIcon,
+  MoreHorizontalIcon,
   PanelRightIcon,
   PaperclipIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
   PlayIcon,
   ReplyIcon,
   SendIcon,
@@ -55,6 +62,7 @@ import { GuestMessageAttachments } from "~/components/chat/GuestMessageAttachmen
 import { AgentModelEffortPicker, toModelSelection } from "~/components/chat/OrchestrationControls";
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { useNavigateToMainApp } from "~/components/sidebar/mainAppLocation";
+import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -117,6 +125,7 @@ import {
   saveCustomPlaybooks,
 } from "./collabRoomLive";
 import { defaultTargetForSeat } from "./collabRoomPresets";
+import { isRoomArchived, isRoomPinned } from "./collabRoomManagement";
 import {
   prepareRoomAttachmentFile,
   releaseRoomPendingAttachment,
@@ -1480,12 +1489,15 @@ function AddMemberDialog(props: {
 function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const uiText = useUiText();
   const { room } = props;
+  const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const post = useAtomCommand(collabRooms.post, { reportFailure: false });
   const update = useAtomCommand(collabRooms.update, { reportFailure: false });
   const stop = useAtomCommand(collabRooms.stop, { reportFailure: false });
   const remove = useAtomCommand(collabRooms.remove, { reportFailure: false });
-  const [confirming, setConfirming] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const renameCancelledRef = useRef(false);
   const [continuing, setContinuing] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
@@ -1550,15 +1562,28 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
       window.setTimeout(() => setTranscriptCopied(false), 1500);
     });
   };
-  const cwd = useProjects().find(
-    (project) => project.environmentId === props.environmentId && project.id === room.projectId,
-  )?.workspaceRoot;
+  const project = useProjects().find(
+    (candidate) =>
+      candidate.environmentId === props.environmentId && candidate.id === room.projectId,
+  );
+  const cwd = project?.workspaceRoot;
+  const archived = isRoomArchived(room);
+  const pinned = isRoomPinned(room);
   const running = room.status === "running";
   const activeTurns = activeTurnsOf(room);
   const hopWarn = room.hops >= room.maxHops || (running && room.hops >= room.maxHops - 1);
   const hopChoices = Array.from(new Set([...HOP_LIMIT_CHOICES, String(room.maxHops)])).sort(
     (a, b) => Number(a) - Number(b),
   );
+  const commitTitle = (raw: string) => {
+    const trimmed = raw.trim();
+    setEditingTitle(null);
+    if (trimmed === "" || trimmed === room.title) return;
+    void update({
+      environmentId: props.environmentId,
+      input: { roomId: room.id, title: trimmed },
+    });
+  };
   const handleContinue = (targets: ReadonlyArray<string>) => {
     if (continuing || targets.length === 0) return;
     setContinuing(true);
@@ -1571,60 +1596,151 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex min-h-12 shrink-0 items-center gap-3 border-b ps-5 pe-3">
-          <h1 className="truncate text-sm font-medium" data-collab-room-title="">
-            {room.title}
-          </h1>
-          <span
-            className="text-muted-foreground shrink-0 text-xs"
-            data-collab-room-status={room.status}
-          >
-            {running
-              ? activeTurns.length > 1
-                ? uiText("{count} members are working", { count: activeTurns.length })
-                : uiText("{name} is working", { name: activeTurns[0]?.member ?? "" })
-              : uiText("Your move")}
-          </span>
-          <div
-            className={`shrink-0 rounded-md tabular-nums ${
-              hopWarn
-                ? "bg-warning-surface text-warning-foreground font-medium"
-                : "bg-muted text-muted-foreground"
-            }`}
-          >
-            <Select
-              value={String(room.maxHops)}
-              onValueChange={(value) => {
-                if (value === null) return;
-                const nextMaxHops = Number(value);
-                if (!Number.isFinite(nextMaxHops) || nextMaxHops === room.maxHops) return;
-                void update({
-                  environmentId: props.environmentId,
-                  input: { roomId: room.id, maxHops: nextMaxHops },
-                });
-              }}
-            >
-              <SelectTrigger
-                size="xs"
-                variant="ghost"
-                aria-label={uiText("Turns per chain")}
-                data-collab-room-max-hops=""
-                className="w-auto min-w-0"
+        <WorkspacePageHeader
+          electron={isElectron}
+          reserveNativeControls={isElectron && (!panelOpen || narrow)}
+          className="gap-2 border-b"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={uiText("All collaboration rooms")}
+                    data-collab-room-hub-link=""
+                    onClick={() => void navigate({ to: "/rooms" })}
+                  />
+                }
               >
-                <SelectValue data-collab-room-hops="">
-                  {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {hopChoices.map((choice) => (
-                  <SelectItem key={choice} value={choice}>
-                    {choice}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+                <LayoutGridIcon className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">{uiText("All collaboration rooms")}</TooltipPopup>
+            </Tooltip>
+            {project !== undefined ? (
+              <span className="bg-muted text-muted-foreground max-w-32 shrink-0 truncate rounded px-1.5 py-0.5 text-2xs">
+                {project.title}
+              </span>
+            ) : null}
+            {editingTitle !== null ? (
+              <input
+                autoFocus
+                aria-label={uiText("Room title")}
+                className="min-w-24 flex-1 rounded-sm bg-transparent px-1 text-sm font-medium outline-none ring-1 ring-inset ring-ring"
+                value={editingTitle}
+                onChange={(event) => setEditingTitle(event.currentTarget.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onBlur={() => {
+                  if (renameCancelledRef.current) {
+                    renameCancelledRef.current = false;
+                    setEditingTitle(null);
+                    return;
+                  }
+                  commitTitle(editingTitle);
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitTitle(event.currentTarget.value);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    renameCancelledRef.current = true;
+                    setEditingTitle(null);
+                  }
+                }}
+              />
+            ) : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="hover:text-foreground/80 min-w-0 truncate text-left text-sm font-medium"
+                      data-collab-room-title=""
+                      onClick={() => {
+                        renameCancelledRef.current = false;
+                        setEditingTitle(room.title);
+                      }}
+                    />
+                  }
+                >
+                  {room.title}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">{room.title}</TooltipPopup>
+              </Tooltip>
+            )}
+            <span
+              className={`shrink-0 text-xs ${
+                archived
+                  ? "bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-2xs"
+                  : "text-muted-foreground"
+              }`}
+              data-collab-room-status={room.status}
+            >
+              {archived
+                ? uiText("Archived")
+                : running
+                  ? activeTurns.length > 1
+                    ? uiText("{count} members are working", { count: activeTurns.length })
+                    : uiText("{name} is working", { name: activeTurns[0]?.member ?? "" })
+                  : uiText("Your move")}
+            </span>
+            <div
+              className={`shrink-0 rounded-md tabular-nums ${
+                hopWarn
+                  ? "bg-warning-surface text-warning-foreground font-medium"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              <Select
+                value={String(room.maxHops)}
+                onValueChange={(value) => {
+                  if (value === null) return;
+                  const nextMaxHops = Number(value);
+                  if (!Number.isFinite(nextMaxHops) || nextMaxHops === room.maxHops) return;
+                  void update({
+                    environmentId: props.environmentId,
+                    input: { roomId: room.id, maxHops: nextMaxHops },
+                  });
+                }}
+              >
+                <SelectTrigger
+                  size="xs"
+                  variant="ghost"
+                  aria-label={uiText("Turns per chain")}
+                  data-collab-room-max-hops=""
+                  className="w-auto min-w-0"
+                >
+                  <SelectValue data-collab-room-hops="">
+                    {uiText("{hops}/{maxHops} turns", { hops: room.hops, maxHops: room.maxHops })}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {hopChoices.map((choice) => (
+                    <SelectItem key={choice} value={choice}>
+                      {choice}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
           </div>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {running ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-collab-room-stop=""
+                onClick={() =>
+                  void stop({ environmentId: props.environmentId, input: { roomId: room.id } })
+                }
+              >
+                <SquareIcon />
+                {uiText("Stop")}
+              </Button>
+            ) : null}
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -1653,59 +1769,99 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
                   : uiText("Collaboration panel")}
               </TooltipPopup>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
+            <Menu>
+              <MenuTrigger
                 render={
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={room.messages.length === 0}
-                    aria-label={uiText("Copy transcript")}
-                    data-collab-room-copy-transcript=""
-                    onClick={copyTranscript}
+                    aria-label={uiText("More actions")}
+                    data-collab-room-more-actions=""
                   />
                 }
               >
-                {transcriptCopied ? <CheckIcon /> : <ClipboardListIcon />}
-              </TooltipTrigger>
-              <TooltipPopup side="bottom">
-                {transcriptCopied ? uiText("Transcript copied") : uiText("Copy transcript")}
-              </TooltipPopup>
-            </Tooltip>
-            {running ? (
-              <Button
-                variant="outline"
-                size="sm"
-                data-collab-room-stop=""
-                onClick={() =>
-                  void stop({ environmentId: props.environmentId, input: { roomId: room.id } })
-                }
-              >
-                <SquareIcon />
-                {uiText("Stop")}
-              </Button>
-            ) : null}
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {!archived ? (
+                  <MenuItem
+                    data-collab-room-pin-action=""
+                    onClick={() =>
+                      void update({
+                        environmentId: props.environmentId,
+                        input: { roomId: room.id, pinned: !pinned },
+                      })
+                    }
+                  >
+                    {pinned ? <PinOffIcon /> : <PinIcon />}
+                    {pinned ? uiText("Unpin room") : uiText("Pin room")}
+                  </MenuItem>
+                ) : null}
+                <MenuItem
+                  onClick={() => {
+                    renameCancelledRef.current = false;
+                    setEditingTitle(room.title);
+                  }}
+                >
+                  <PencilIcon />
+                  {uiText("Rename")}
+                </MenuItem>
+                <MenuItem
+                  disabled={room.messages.length === 0}
+                  data-collab-room-copy-transcript=""
+                  onClick={copyTranscript}
+                >
+                  {transcriptCopied ? <CheckIcon /> : <ClipboardListIcon />}
+                  {transcriptCopied ? uiText("Transcript copied") : uiText("Copy transcript")}
+                </MenuItem>
+                <MenuItem
+                  data-collab-room-archive-action=""
+                  onClick={() =>
+                    void update({
+                      environmentId: props.environmentId,
+                      input: { roomId: room.id, archived: !archived },
+                    })
+                  }
+                >
+                  {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                  {archived ? uiText("Restore room") : uiText("Archive room")}
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  variant="destructive"
+                  data-collab-room-remove=""
+                  onClick={() => setConfirmRemoveOpen(true)}
+                >
+                  <Trash2Icon />
+                  {uiText("Remove this room")}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          </div>
+        </WorkspacePageHeader>
+        {archived ? (
+          <div
+            className="bg-muted/50 flex shrink-0 items-center justify-between gap-3 border-b px-5 py-1.5 text-xs"
+            data-collab-room-archived-banner=""
+          >
+            <span className="text-muted-foreground">
+              {uiText("This room is archived. Send a message or restore it to bring it back.")}
+            </span>
             <Button
-              variant={confirming ? "destructive" : "ghost"}
-              size="sm"
-              aria-label={uiText("Remove this room")}
-              data-collab-room-remove=""
-              onClick={() => {
-                if (!confirming) return setConfirming(true);
-                void remove({
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void update({
                   environmentId: props.environmentId,
-                  input: { roomId: room.id },
-                }).then((result) => {
-                  if (result._tag === "Success") void navigateToMainApp();
-                });
-              }}
-              onBlur={() => setConfirming(false)}
+                  input: { roomId: room.id, archived: false },
+                })
+              }
             >
-              <Trash2Icon />
-              {confirming ? uiText("Remove? The sessions of the members stay.") : null}
+              <ArchiveRestoreIcon />
+              {uiText("Restore")}
             </Button>
           </div>
-        </header>
+        ) : null}
         {panelOpen && !narrow ? null : (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-5 py-2">
             {room.members.map((member) => (
@@ -1760,6 +1916,36 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           room={room}
           onOpenChange={setAddingMember}
         />
+        <Dialog open={confirmRemoveOpen} onOpenChange={setConfirmRemoveOpen}>
+          <DialogPopup>
+            <DialogHeader>
+              <DialogTitle>{uiText("Remove this room")}</DialogTitle>
+              <DialogDescription>
+                {uiText("Remove? The sessions of the members stay.")}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirmRemoveOpen(false)}>
+                {uiText("Cancel")}
+              </Button>
+              <Button
+                variant="destructive"
+                data-collab-room-confirm-remove=""
+                onClick={() => {
+                  setConfirmRemoveOpen(false);
+                  void remove({
+                    environmentId: props.environmentId,
+                    input: { roomId: room.id },
+                  }).then((result) => {
+                    if (result._tag === "Success") void navigateToMainApp();
+                  });
+                }}
+              >
+                {uiText("Remove")}
+              </Button>
+            </DialogFooter>
+          </DialogPopup>
+        </Dialog>
       </div>
       {panelOpen ? (
         <RoomSidePanel

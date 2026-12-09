@@ -1969,23 +1969,67 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
-  const collabRoomItems: CommandPaletteActionItem[] = rooms.map((room) => ({
-    kind: "action",
-    value: `collab-room:${room.id}`,
-    title: room.title,
-    description: room.members.map((member) => member.name).join(" · "),
-    searchTerms: [
-      "room",
-      "collab",
-      uiText("Rooms"),
-      room.title,
-      ...room.members.map((member) => member.name),
-    ],
-    icon: <UsersIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      await navigate({ to: "/rooms/$roomId", params: { roomId: room.id } });
-    },
-  }));
+  const sortedRooms = rooms.toSorted((left, right) => {
+    const leftArchived = left.archivedAt !== undefined && left.archivedAt !== null;
+    const rightArchived = right.archivedAt !== undefined && right.archivedAt !== null;
+    if (leftArchived !== rightArchived) return leftArchived ? 1 : -1;
+    const leftPinned = !leftArchived && left.pinnedAt !== undefined && left.pinnedAt !== null;
+    const rightPinned = !rightArchived && right.pinnedAt !== undefined && right.pinnedAt !== null;
+    if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
+    const leftAt = Date.parse(left.messages.at(-1)?.at ?? left.updatedAt) || 0;
+    const rightAt = Date.parse(right.messages.at(-1)?.at ?? right.updatedAt) || 0;
+    return rightAt - leftAt;
+  });
+  const collabRoomItems: CommandPaletteActionItem[] = [
+    ...(sortedRooms.length > 0
+      ? [
+          {
+            kind: "action" as const,
+            value: "collab-rooms:hub",
+            title: uiText("Manage collaboration rooms"),
+            description: uiText("{count} rooms", { count: sortedRooms.length }),
+            searchTerms: [
+              "room",
+              "rooms",
+              "collab",
+              uiText("Rooms"),
+              uiText("Collaboration rooms"),
+            ],
+            icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              await navigate({ to: "/rooms" });
+            },
+          },
+        ]
+      : []),
+    ...sortedRooms.map((room) => {
+      const projectTitle = projects.find((project) => project.id === room.projectId)?.title;
+      const archived = room.archivedAt !== undefined && room.archivedAt !== null;
+      const meta = [
+        archived ? uiText("Archived") : null,
+        projectTitle,
+        room.members.map((member) => member.name).join(" · "),
+      ].filter((part): part is string => Boolean(part));
+      return {
+        kind: "action" as const,
+        value: `collab-room:${room.id}`,
+        title: room.title,
+        description: meta.join(" · "),
+        searchTerms: [
+          "room",
+          "collab",
+          uiText("Rooms"),
+          room.title,
+          ...(projectTitle ? [projectTitle] : []),
+          ...room.members.map((member) => member.name),
+        ],
+        icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({ to: "/rooms/$roomId", params: { roomId: room.id } });
+        },
+      };
+    }),
+  ];
   const rootGroups = [
     {
       value: "recent-projects",
