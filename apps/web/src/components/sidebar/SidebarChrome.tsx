@@ -5,6 +5,7 @@ import { useMemoryProposalNotification } from "../settings/useMemoryProposalNoti
 import {
   ArrowLeftIcon,
   ChartNoAxesColumnIcon,
+  GraduationCapIcon,
   SettingsIcon,
   EllipsisIcon,
   ArrowRightIcon,
@@ -261,6 +262,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     }
     void navigate({ to: "/usage" });
   };
+  const handleLearningClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/learning" });
+  };
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -301,6 +306,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}
             onClick={handleUsageClick}
+          />
+          <SidebarUtilityItem
+            icon={<GraduationCapIcon />}
+            label={uiText("Knowledge Graph")}
+            onClick={handleLearningClick}
           />
           {archiveSlot}
         </>

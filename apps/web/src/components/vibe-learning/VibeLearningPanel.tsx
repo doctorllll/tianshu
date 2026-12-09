@@ -12,10 +12,13 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   BookmarkCheckIcon,
   BookmarkIcon,
+  CheckIcon,
   ChevronRightIcon,
+  ExternalLinkIcon,
   GraduationCapIcon,
   HistoryIcon,
   MessageSquarePlusIcon,
+  NetworkIcon,
   RefreshCwIcon,
   RepeatIcon,
   SendIcon,
@@ -43,7 +46,11 @@ import {
 } from "~/modelSelection";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useVibeLearningSessions, vibeLearning } from "~/state/vibeLearning";
+import {
+  useVibeLearningKnowledge,
+  useVibeLearningSessions,
+  vibeLearning,
+} from "~/state/vibeLearning";
 import { useTextGenerationTargets } from "~/textGenerators";
 
 import { VibeLearningDiagram } from "./VibeLearningDiagram";
@@ -91,12 +98,14 @@ export function VibeLearningPanel(props: {
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
   const providers = useEnvironmentProviders().get(props.environmentId) ?? NO_PROVIDERS;
   const sessions = useVibeLearningSessions(props.environmentId);
+  const { nodes: knowledgeNodes } = useVibeLearningKnowledge(props.environmentId);
 
   const startCmd = useAtomCommand(vibeLearning.start, { reportFailure: false });
   const askCmd = useAtomCommand(vibeLearning.ask, { reportFailure: false });
   const stopCmd = useAtomCommand(vibeLearning.stop, { reportFailure: false });
   const toggleKeptCmd = useAtomCommand(vibeLearning.toggleKept, { reportFailure: false });
   const removeCmd = useAtomCommand(vibeLearning.remove, { reportFailure: false });
+  const saveConceptCmd = useAtomCommand(vibeLearning.saveConcept, { reportFailure: false });
 
   const targets = useTextGenerationTargets({
     environmentId: props.environmentId,
@@ -133,6 +142,10 @@ export function VibeLearningPanel(props: {
   const [selectionPrompt, setSelectionPrompt] = useState<string | null>(null);
   const [retellTargetQaId, setRetellTargetQaId] = useState<string | null>(null);
   const [retellInput, setRetellInput] = useState("");
+  const [editingDraftQaId, setEditingDraftQaId] = useState<string | null>(null);
+  const [draftTitleInput, setDraftTitleInput] = useState("");
+  const [draftDomainInput, setDraftDomainInput] = useState("");
+  const [draftSummaryInput, setDraftSummaryInput] = useState("");
   const [historyFilter, setHistoryFilter] = useState("");
   const [showAllSources, setShowAllSources] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
@@ -353,6 +366,131 @@ export function VibeLearningPanel(props: {
           </div>
         ) : null}
 
+        {qa.status === "completed" && qa.knowledgeDraft ? (
+          <div
+            className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-background/60 p-2.5 text-xs"
+            data-vl-knowledge-capture={qa.id}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 rounded bg-primary/12 px-1.5 py-0.5 text-2xs font-medium text-primary">
+                  {qa.knowledgeDraft.domain}
+                </span>
+                <span className="truncate font-medium text-foreground">
+                  {qa.knowledgeDraft.title}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {qa.knowledgeDraft.savedNodeId ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={() =>
+                      void navigate({
+                        to: "/learning",
+                        search: { node: qa.knowledgeDraft!.savedNodeId! },
+                      })
+                    }
+                  >
+                    <CheckIcon className="size-3 text-success" />
+                    {uiText("Saved · View in graph")}
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        if (editingDraftQaId === qa.id) {
+                          setEditingDraftQaId(null);
+                          return;
+                        }
+                        setDraftTitleInput(qa.knowledgeDraft!.title);
+                        setDraftDomainInput(qa.knowledgeDraft!.domain);
+                        setDraftSummaryInput(qa.knowledgeDraft!.summary);
+                        setEditingDraftQaId(qa.id);
+                      }}
+                    >
+                      {editingDraftQaId === qa.id ? uiText("Cancel") : uiText("Edit")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        void saveConceptCmd({
+                          environmentId: props.environmentId,
+                          input: {
+                            sessionId: session.id,
+                            qaId: qa.id,
+                            ...(editingDraftQaId === qa.id
+                              ? {
+                                  ...(draftTitleInput.trim()
+                                    ? { title: draftTitleInput.trim() }
+                                    : {}),
+                                  domain: draftDomainInput.trim() || uiText("General knowledge"),
+                                  summary: draftSummaryInput.trim(),
+                                }
+                              : {}),
+                          },
+                        }).then((result) => {
+                          if (result._tag === "Success") {
+                            setEditingDraftQaId(null);
+                          }
+                        })
+                      }
+                    >
+                      <BookmarkCheckIcon className="size-3" />
+                      {qa.knowledgeDraft.mergeIntoNodeId
+                        ? uiText("Merge into graph")
+                        : uiText("Save to graph")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+            {editingDraftQaId === qa.id ? (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <Input
+                  size="sm"
+                  value={draftTitleInput}
+                  placeholder={uiText("Concept title")}
+                  onChange={(e) => setDraftTitleInput(e.currentTarget.value)}
+                />
+                <Input
+                  size="sm"
+                  value={draftDomainInput}
+                  placeholder={uiText("Domain")}
+                  onChange={(e) => setDraftDomainInput(e.currentTarget.value)}
+                />
+                <Input
+                  size="sm"
+                  value={draftSummaryInput}
+                  placeholder={uiText("One-line essence...")}
+                  onChange={(e) => setDraftSummaryInput(e.currentTarget.value)}
+                />
+              </div>
+            ) : (
+              <>
+                <p className="line-clamp-2 text-2xs text-muted-foreground">
+                  {qa.knowledgeDraft.summary}
+                </p>
+                {qa.knowledgeDraft.suggestedLinks.length > 0 ? (
+                  <p className="truncate text-2xs text-muted-foreground">
+                    {uiText("Links: {targets}", {
+                      targets: qa.knowledgeDraft.suggestedLinks
+                        .map((link) => link.targetTitle)
+                        .join(" · "),
+                    })}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+
         {retellTargetQaId === qa.id ? (
           <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background/70 p-2.5">
             <p className="text-2xs text-muted-foreground">
@@ -438,6 +576,28 @@ export function VibeLearningPanel(props: {
         </div>
 
         <div className="ml-auto flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  data-vl-open-hub=""
+                  onClick={() => void navigate({ to: "/learning" })}
+                >
+                  <NetworkIcon className="size-3" />
+                  <ExternalLinkIcon className="size-2.5" />
+                  {knowledgeNodes.length > 0 ? (
+                    <span className="rounded-full bg-muted px-1.5 text-2xs tabular-nums">
+                      {knowledgeNodes.length}
+                    </span>
+                  ) : null}
+                </Button>
+              }
+            />
+            <TooltipPopup>{uiText("Open Knowledge Graph")}</TooltipPopup>
+          </Tooltip>
           <div className="relative">
             <Button
               type="button"

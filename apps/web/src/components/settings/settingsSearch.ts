@@ -1017,6 +1017,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("vibe learning visual diagram explanation custom llm provider")],
   },
   {
+    id: "vibe-learning-auto-save",
+    title: msg("Auto-save Vibe Learning concepts"),
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: [msg("vibe learning knowledge graph auto save concepts")],
+  },
+  {
+    id: "vibe-learning-markdown-sync",
+    title: msg("Markdown wikilink sync folder"),
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: [msg("vibe learning markdown obsidian wikilink export sync folder")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",

@@ -1,4 +1,6 @@
 import { useUiText } from "~/i18n/useUiText";
+import { vibeLearning } from "~/state/vibeLearning";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { SidebarCategorySettingsSection } from "./SidebarCategorySettings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
@@ -2025,6 +2027,9 @@ export function ThreadsSettingsPanel() {
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
   const mixedVibeLearningModel = useScopedSettingsMixed(["vibeLearningModelSelection"]);
+  const mixedVibeLearningAutoSave = useScopedSettingsMixed(["vibeLearningAutoSaveKnowledge"]);
+  const mixedVibeLearningMarkdownSync = useScopedSettingsMixed(["vibeLearningMarkdownSyncDir"]);
+  const syncMarkdownCmd = useAtomCommand(vibeLearning.syncMarkdown, { reportFailure: false });
   const vibeLearningTargets = useTextGenerationTargets({
     environmentId,
     settings,
@@ -2492,6 +2497,75 @@ export function ThreadsSettingsPanel() {
                 />
               </div>
             )
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["vibeLearningAutoSaveKnowledge"]}
+          mixed={mixedVibeLearningAutoSave}
+          {...setting("vibe-learning-auto-save")}
+          description={uiText(
+            "Automatically save or merge completed Vibe Learning concepts into your personal Knowledge Graph.",
+          )}
+          control={
+            <Switch
+              checked={settings.vibeLearningAutoSaveKnowledge}
+              disabled={!hasServerTargets}
+              onCheckedChange={(checked) =>
+                updateSettings({ vibeLearningAutoSaveKnowledge: checked })
+              }
+              aria-label={uiText("Auto-save Vibe Learning concepts")}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["vibeLearningMarkdownSyncDir"]}
+          mixed={mixedVibeLearningMarkdownSync}
+          {...setting("vibe-learning-markdown-sync")}
+          description={uiText(
+            "Mirror Knowledge Graph concepts and domain maps as Obsidian-compatible [[wikilink]] Markdown files.",
+          )}
+          control={
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                size="sm"
+                className="w-56"
+                value={settings.vibeLearningMarkdownSyncDir ?? ""}
+                placeholder={uiText("/path/to/obsidian/vibe-learning")}
+                disabled={!hasServerTargets}
+                onChange={(event) => {
+                  const value = event.currentTarget.value.trim();
+                  updateSettings({ vibeLearningMarkdownSyncDir: value ? value : null });
+                }}
+              />
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={!hasServerTargets || !settings.vibeLearningMarkdownSyncDir?.trim()}
+                onClick={() => {
+                  if (!environmentId || !settings.vibeLearningMarkdownSyncDir?.trim()) return;
+                  void syncMarkdownCmd({
+                    environmentId,
+                    input: { directory: settings.vibeLearningMarkdownSyncDir },
+                  }).then((result) => {
+                    if (result._tag === "Success") {
+                      toastManager.add({
+                        type: "success",
+                        title: uiText("Synced Markdown [[wikilinks]]"),
+                        description: uiText("{count} files written to {dir}", {
+                          count: result.value.writtenFiles,
+                          dir: result.value.directory,
+                        }),
+                      });
+                    }
+                  });
+                }}
+              >
+                {uiText("Sync now")}
+              </Button>
+            </div>
           }
         />
         <AdvancedSettings

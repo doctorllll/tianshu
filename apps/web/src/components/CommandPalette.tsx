@@ -89,6 +89,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  GraduationCapIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -144,6 +145,7 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
+import { useVibeLearningKnowledge } from "../state/vibeLearning";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -521,6 +523,7 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const rooms = useCollabRooms(primaryEnvironmentId);
+  const vibeLearningKnowledge = useVibeLearningKnowledge(primaryEnvironmentId);
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
@@ -1872,6 +1875,38 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:vibe-learning-hub",
+    searchTerms: [
+      "vibe learning",
+      "knowledge graph",
+      "learning",
+      "concepts",
+      uiText("Knowledge Graph"),
+    ],
+    title: uiText("Open Knowledge Graph"),
+    icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/learning" });
+    },
+  });
+
+  for (const node of vibeLearningKnowledge.nodes) {
+    actionItems.push({
+      kind: "action",
+      value: `vibe-learning:node:${node.id}`,
+      secondary: true,
+      searchTerms: [node.title, node.domain, node.summary, ...node.aliases],
+      title: node.title,
+      description: `${node.domain} · ${node.summary}`,
+      icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/learning", search: { node: node.id } });
+      },
+    });
+  }
 
   if (dailyNotesEnabled) {
     actionItems.push({
