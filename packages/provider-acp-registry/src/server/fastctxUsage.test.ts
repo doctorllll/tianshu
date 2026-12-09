@@ -10,7 +10,7 @@ import {
 } from "./fastctxUsage.ts";
 
 const NOW = Date.parse("2026-11-22T16:40:00Z");
-const HUB = "w-fabc2274bc359abd";
+const HUB = "w-0123456789abcdef";
 
 const logins = {
   machines: [
