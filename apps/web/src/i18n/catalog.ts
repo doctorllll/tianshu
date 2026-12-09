@@ -10210,4 +10210,5 @@ export const zhCN: Readonly<Record<string, string>> = {
   "/path/to/obsidian/vibe-learning": "/path/to/obsidian/vibe-learning",
   "Sync now": "立即同步",
   "General knowledge": "通用知识",
+  "Least left · {quota}": "剩余最少 · {quota}",
 };

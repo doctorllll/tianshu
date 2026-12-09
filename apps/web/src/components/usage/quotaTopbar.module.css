@@ -582,11 +582,7 @@
     );
   }
   .quota-ring[data-remaining][data-apple-low] {
-    background: conic-gradient(
-      from 0deg,
-      #ff9500 var(--quota-progress),
-      var(--apple-fill-hover) 0
-    );
+    background: conic-gradient(from 0deg, #ff9500 var(--quota-progress), var(--apple-fill-hover) 0);
   }
   .quota-panel-heading {
     margin-bottom: 10px;
@@ -769,11 +765,7 @@
     color: #ff9f0a;
   }
   .quota-ring[data-remaining][data-apple-low] {
-    background: conic-gradient(
-      from 0deg,
-      #ff9f0a var(--quota-progress),
-      var(--apple-fill-hover) 0
-    );
+    background: conic-gradient(from 0deg, #ff9f0a var(--quota-progress), var(--apple-fill-hover) 0);
   }
   .quota-track i {
     background: #30d158;
@@ -867,4 +859,15 @@
   color: var(--muted-foreground);
   font-weight: 400;
   white-space: nowrap;
+}
+
+/* Compact: one chip (the login with the least left) in place of the row, for crowded headers. */
+.quota-topbar[data-compact] {
+  padding-left: 5px;
+}
+.quota-topbar[data-compact] .quota-chip-name {
+  max-width: 6rem;
+}
+:global(html[data-theme-id="apple"]) .quota-topbar[data-compact] {
+  padding-left: 5px;
 }

@@ -54,10 +54,12 @@ function Harness({
   refresh = noop,
   usage = noop,
   fresh = accounts,
+  compact = false,
 }: {
   readonly refresh?: (automatic: boolean) => void;
   readonly usage?: () => void;
   readonly fresh?: readonly QuotaAccount[];
+  readonly compact?: boolean;
 }) {
   const [prefs, set] = useState(DEFAULT_QUOTA_PREFERENCES);
   return (
@@ -69,6 +71,7 @@ function Harness({
         onPreferences={set}
         onRefresh={refresh}
         onUsage={usage}
+        compact={compact}
       />
     </div>
   );
@@ -153,6 +156,41 @@ describe("quota topbar interactions", () => {
       .toBeVisible();
     expect(screen.container.querySelector('[data-quota-id="0"]')?.textContent).toContain("5h");
     expect(screen.container.querySelector('[data-quota-id="1"]')?.textContent).toContain("wk");
+  });
+  it("keeps one chip in the compact bar, the login with the least left, and lists the rest on hover", async () => {
+    await page.viewport(1440, 900);
+    const used = [10, 30, 95, 50, 20];
+    const fresh = accounts.map((account, index) => ({
+      ...account,
+      limits: {
+        ...account.limits!,
+        windows: account.limits!.windows.map((w) => ({ ...w, usedPercent: used[index]! })),
+      },
+    }));
+    await using screen = await render(<Harness fresh={fresh} compact />);
+    const chips = screen.container.querySelectorAll<HTMLElement>("[data-quota-id]");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]!.textContent).toContain("Gemini");
+    expect(chips[0]!.textContent).toContain("5%");
+    expect(chips[0]!.hasAttribute("data-low")).toBe(true);
+    expect(chips[0]!.getAttribute("aria-label")).toContain("Least left · Gemini");
+    expect(chips[0]!.querySelector("[class*='quota-chip-window']")).toBeNull();
+    expect(screen.container.querySelector("[class*='quota-summary']")).toBeNull();
+    expect(screen.container.querySelector("[data-compact]")).not.toBeNull();
+    await userEvent.hover(chips[0]!);
+    for (const line of [
+      "Codex · wk · 90%",
+      "Claude · wk · 70%",
+      "Gemini · wk · 5%",
+      "Grok · wk · 80%",
+    ]) {
+      await expect.element(page.getByText(line, { exact: true })).toBeVisible();
+    }
+    await userEvent.unhover(chips[0]!);
+    chips[0]!.click();
+    await expect
+      .element(page.getByRole("button", { name: "Customize", exact: true }))
+      .toBeVisible();
   });
   it("grows the panel out of the chip that opened it", async () => {
     await page.viewport(1440, 900);

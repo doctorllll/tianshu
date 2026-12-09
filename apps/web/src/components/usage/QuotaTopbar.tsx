@@ -201,6 +201,7 @@ export function QuotaTopbarView({
   onUsage,
   onOpenChange,
   current = null,
+  compact = false,
 }: {
   readonly accounts: readonly QuotaAccount[];
   readonly now: number;
@@ -212,6 +213,8 @@ export function QuotaTopbarView({
   readonly onOpenChange?: (open: boolean) => void;
   /** The open thread's provider instance, whose login is shown first while following is on. */
   readonly current?: { readonly environmentId: string; readonly instanceId: string } | null;
+  /** For crowded headers: one chip, the login with the least left, and the rest on hover. */
+  readonly compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"overview" | "all" | "settings">("overview");
@@ -307,6 +310,21 @@ export function QuotaTopbarView({
   const windowLabels = [
     ...new Set(selectedWindows.flatMap((window) => (window ? [windowName(window)] : []))),
   ];
+  const readings = selected.map((account) => {
+    const window = quotaWindow(account, preferences);
+    return { account, window, status: quotaState(account, window, now) };
+  });
+  // Only a reading that still counts can be the least left; with none, the first login stands in.
+  const lead = compact
+    ? (readings
+        .filter(
+          (entry) =>
+            entry.status.remaining !== null &&
+            (entry.status.state === "current" || entry.status.state === "stale"),
+        )
+        .toSorted((a, b) => a.status.remaining! - b.status.remaining!)[0] ?? readings[0])
+    : undefined;
+  const chipAccounts = compact ? (lead ? [lead.account] : []) : selected;
   const sharedWindow = windowLabels.length === 1 ? windowLabels[0] : null;
   const remainingLabel = sharedWindow
     ? copy("{window} remaining", { window: sharedWindow })
@@ -318,16 +336,19 @@ export function QuotaTopbarView({
       data-quota-topbar=""
       data-names={preferences.showNames}
       data-has-chips={selected.length > 0 || undefined}
+      data-compact={compact || undefined}
     >
-      <button
-        type="button"
-        className={styles["quota-summary"]}
-        onClick={(event) => show(null, event.currentTarget)}
-      >
-        {remainingLabel}
-      </button>
+      {compact ? null : (
+        <button
+          type="button"
+          className={styles["quota-summary"]}
+          onClick={(event) => show(null, event.currentTarget)}
+        >
+          {remainingLabel}
+        </button>
+      )}
       <div className={styles["quota-chips"]}>
-        {selected.map((account) => {
+        {chipAccounts.map((account) => {
           const window = quotaWindow(account, preferences),
             status = quotaState(account, window, now);
           const checkedAt = Date.parse(account.limits?.checkedAt ?? "");
@@ -351,7 +372,7 @@ export function QuotaTopbarView({
                       : copy("Unknown time"),
                   })
                 : null;
-          const label = copy("{provider} · {plan} · {window} · {state}{time} · {remaining}%", {
+          const detail = copy("{provider} · {plan} · {window} · {state}{time} · {remaining}%", {
             provider: fullName(account),
             plan: quotaPlanLabel(account.alias),
             window: window ? windowName(window) : "",
@@ -359,6 +380,7 @@ export function QuotaTopbarView({
             time: readTime,
             remaining: status.remaining === null ? "–" : status.remaining,
           });
+          const label = compact ? copy("Least left · {quota}", { quota: detail }) : detail;
           return (
             <Tooltip key={account.id}>
               <TooltipTrigger
@@ -395,7 +417,7 @@ export function QuotaTopbarView({
                 <span className={styles["quota-chip-value"]}>
                   {status.remaining === null ? "–" : `${status.remaining}%`}
                 </span>
-                {!sharedWindow && window ? (
+                {!compact && !sharedWindow && window ? (
                   <span className={styles["quota-chip-window"]}>{windowName(window, true)}</span>
                 ) : null}
                 {staleText ? (
@@ -405,7 +427,22 @@ export function QuotaTopbarView({
                   <span className={styles["quota-chip-status"]}>{stateLabel(status.state)}</span>
                 ) : null}
               </TooltipTrigger>
-              <TooltipPopup side="bottom">{label}</TooltipPopup>
+              <TooltipPopup side="bottom">
+                {compact ? (
+                  <div className="flex flex-col gap-0.5 tabular-nums">
+                    <span className="text-muted-foreground">{copy("Remaining quota")}</span>
+                    {readings.map((entry) => (
+                      <span key={entry.account.id}>
+                        {entry.account.title}
+                        {entry.window ? ` · ${windowName(entry.window, true)}` : ""}
+                        {` · ${entry.status.remaining === null ? "–" : `${entry.status.remaining}%`}`}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  label
+                )}
+              </TooltipPopup>
             </Tooltip>
           );
         })}
@@ -804,7 +841,7 @@ export function QuotaTopbarView({
     </div>
   );
 }
-export function QuotaTopbar() {
+export function QuotaTopbar({ compact = false }: { readonly compact?: boolean }) {
   useLocale();
   const [selectAccounts] = useState(createQuotaAccountsSelector);
   const accounts = useAtomValue(
@@ -905,6 +942,7 @@ export function QuotaTopbar() {
         onRefresh={(automatic) => void refresh(automatic)}
         refreshing={refreshing}
         onUsage={() => void navigate({ to: "/usage" })}
+        compact={compact}
       />
       {failed ? (
         <span className="sr-only" role="status">
