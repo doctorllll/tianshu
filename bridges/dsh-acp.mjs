@@ -229,9 +229,22 @@ async function quitForeignApp() {
 }
 
 /**
+ * `open` hands its environment to the App. Tianshu's server passes ELECTRON_RUN_AS_NODE=1 down, which makes the
+ * App's Electron run as plain Node and exit at once (dropped as in externalLauncher.ts); its per-thread T3CODE_* /
+ * T3_* wiring is no business of the long-lived App.
+ */
+function appEnv() {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("T3CODE_") || name.startsWith("T3_")) delete env[name];
+  }
+  return env;
+}
+
+/**
  * Open the App with its stdout in our state directory; several bridge processes share one launch.
- * An instance can quit at once (seen after a restart of the Mac: the App refused its single-instance
- * lock and exited within half a second), so one that is gone before printing its address is opened again.
+ * One that is gone before printing its address is opened again, a few times.
  * `foreign` names the App processes found running without an address we can use: those are quit first,
  * unless another bridge process has already replaced them.
  */
@@ -251,7 +264,9 @@ async function launchApp(foreign = "") {
     }
     for (let attempt = 1; attempt <= LAUNCH_TRIES; attempt++) {
       fs.writeFileSync(APP_LOG, "", { mode: 0o600 });
-      const r = spawnSync("open", ["-g", "-a", APP, "--stdout", APP_LOG, "--stderr", APP_LOG]);
+      const r = spawnSync("open", ["-g", "-a", APP, "--stdout", APP_LOG, "--stderr", APP_LOG], {
+        env: appEnv(),
+      });
       if (r.status !== 0) throw new UserError(`没能打开 DSH App：${String(r.stderr).trim()}`);
       log(`opened the DSH App (attempt ${attempt})`);
       const opened = Date.now();

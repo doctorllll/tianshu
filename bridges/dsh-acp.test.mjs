@@ -69,11 +69,18 @@ async function startApp() {
   };
 }
 
-/** Start the bridge on stdio; collect what it says. Its `open` fails: the fake App is opened by the tests alone. */
-function startBridge() {
+/**
+ * Start the bridge on stdio; collect what it says. Its `open` fails: the fake App is opened by the tests alone.
+ * `open` notes in `<home>/open.env` whether it was given ELECTRON_RUN_AS_NODE and Tianshu's thread wiring.
+ */
+function startBridge(env = {}) {
   const bin = path.join(home, "bin");
   fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, "open"), "#!/bin/sh\necho 'no App to open in tests' >&2\nexit 1\n", { mode: 0o755 });
+  fs.writeFileSync(
+    path.join(bin, "open"),
+    `#!/bin/sh\necho "\${ELECTRON_RUN_AS_NODE-unset} \${T3CODE_THREAD_ID-unset} \${T3_ACP_MCP_AUTHORIZATION-unset} \${DSH_ACP_RESUME_DELAY_MS-unset}" > '${path.join(home, "open.env")}'\necho 'no App to open in tests' >&2\nexit 1\n`,
+    { mode: 0o755 },
+  );
   const proc = spawn(process.execPath, [BRIDGE], {
     stdio: ["pipe", "pipe", "pipe"],
     env: {
@@ -82,6 +89,7 @@ function startBridge() {
       PATH: `${bin}:${process.env.PATH}`,
       DSH_APP: appDir,
       DSH_ACP_RESUME_DELAY_MS: "100",
+      ...env,
     },
   });
   procs.push(proc);
@@ -485,5 +493,21 @@ describe("a message the App cannot be reached for", { timeout: 60_000 }, () => {
     const done = await send(bridge);
     // Nothing that is the App is running: the bridge tries to open it (the fake path is no App, so that fails).
     assert.match(done.error.message, /没能打开 DSH App：no App to open in tests/);
+  });
+
+  it("opens the App without ELECTRON_RUN_AS_NODE or Tianshu's thread wiring", async () => {
+    // Tianshu's server runs the bridge with them; the App opened with ELECTRON_RUN_AS_NODE runs as Node and exits.
+    const bridge = startBridge({
+      ELECTRON_RUN_AS_NODE: "1",
+      T3CODE_THREAD_ID: "t-1",
+      T3_ACP_MCP_AUTHORIZATION: "x",
+    });
+    const done = await send(bridge);
+    assert.match(done.error.message, /没能打开 DSH App：no App to open in tests/);
+    // The rest of the environment still reaches the App.
+    assert.equal(
+      fs.readFileSync(path.join(home, "open.env"), "utf8").trim(),
+      "unset unset unset 100",
+    );
   });
 });
