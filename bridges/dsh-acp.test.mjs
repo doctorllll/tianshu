@@ -95,6 +95,7 @@ function startBridge(env = {}) {
   procs.push(proc);
   const waiting = new Map();
   const texts = [];
+  const commands = [];
   let stderr = "";
   proc.stderr.on("data", (d) => (stderr += d));
   readline.createInterface({ input: proc.stdout }).on("line", (line) => {
@@ -104,10 +105,18 @@ function startBridge(env = {}) {
     if (msg.method === "session/update" && u?.sessionUpdate === "agent_message_chunk") {
       texts.push(u.content.text);
     }
+    if (msg.method === "session/update" && u?.sessionUpdate === "available_commands_update") {
+      commands.push({
+        sessionId: msg.params.sessionId,
+        names: u.availableCommands.map((c) => c.name),
+        all: u.availableCommands,
+      });
+    }
   });
   let n = 0;
   return {
     texts,
+    commands,
     text: () => texts.join(""),
     stderr: () => stderr,
     request: (method, params) =>
@@ -509,5 +518,46 @@ describe("a message the App cannot be reached for", { timeout: 60_000 }, () => {
       fs.readFileSync(path.join(home, "open.env"), "utf8").trim(),
       "unset unset unset 100",
     );
+  });
+});
+
+describe("skills", { timeout: 60_000 }, () => {
+  const skill = (root, name, front) => {
+    fs.mkdirSync(path.join(home, root, name), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, root, name, "SKILL.md"),
+      `---\nname: ${name}\n${front}\n---\n\nbody\n`,
+    );
+  };
+
+  it("are offered as $name commands once a session is opened", { timeout: 15_000 }, async () => {
+    skill(".dsh/skills", "brief", "description: 写一份案情简报\ndisable-model-invocation: true");
+    skill(".dsh/skills", "plumbing", "description: worker only\nuser-invocable: false");
+    skill(".agents/skills", "plumbing", "description: shadowed by the hidden one above");
+    skill(".agents/skills", "notes", "description: >\n  folded\n  text");
+    const bridge = startBridge();
+    const created = await bridge.request("session/new", { cwd: home, mcpServers: [] });
+    await until(() => bridge.commands.length > 0, "the skill commands");
+    const offer = bridge.commands[0];
+    assert.equal(offer.sessionId, created.result.sessionId);
+    assert.deepEqual(offer.names, ["$brief", "$notes"]);
+    assert.equal(offer.all[0].description, "写一份案情简报");
+    assert.equal(offer.all[1].description, "folded text");
+  });
+
+  it("named as $name reach the App as /name; other $words stay", { timeout: 15_000 }, async () => {
+    skill(".dsh/skills", "brief", "description: brief");
+    const app = await startApp();
+    const bridge = startBridge();
+    const result = bridge.request("session/prompt", {
+      sessionId: "acp-1",
+      prompt: [{ type: "text", text: "$brief 这件事 costs $5, $unknown stays" }],
+    });
+    await until(async () => (await app.admin("noop")).lastPrompt, "the prompt to reach the App");
+    const sent = (await app.admin("noop")).lastPrompt.find((b) => b.type === "text").text;
+    assert.equal(sent, "/brief 这件事 costs $5, $unknown stays");
+    await app.push("assistant/message", answer("ok"));
+    await app.push("turn/end", { turn: 1, reason: { kind: "completed" } });
+    assert.equal((await result).result.stopReason, "end_turn");
   });
 });

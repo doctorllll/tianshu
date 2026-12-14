@@ -1110,6 +1110,90 @@ function dshVersion() {
   return r.status === 0 && /^\d+\.\d+\.\d+/.test(v) ? v : "0.2.0";
 }
 
+// ------------------------------------------------------------------ skills
+// ACP clients take a command named `$name` for a skill: Tianshu lists them in its skill menu and sends
+// `$name …` when one is picked. The App runs a skill only from a `/name` token in the user's own message
+// (dsh-tool-skill README), so `$name` tokens for skills it has become `/name` on the way in.
+// User-level roots as dsh-skill-filesystem ranks them: ~/.dsh/skills before ~/.agents/skills.
+// Skills marked disable-model-invocation are listed too: the App keeps them out of the model's catalog
+// and offers them in its own menu as well. `user-invocable: false` hides one from both menus.
+const SKILL_ROOTS = [path.join(DSH_HOME, "skills"), path.join(os.homedir(), ".agents", "skills")];
+const SKILL_MENTION = /(^|\s)\p{Sc}([a-z0-9][a-z0-9_-]*)(?=\s|$)/gu;
+
+function skillMeta(file) {
+  let head;
+  try {
+    head = fs.readFileSync(file, "utf8").slice(0, 16_384);
+  } catch {
+    return null;
+  }
+  const m = /^\ufeff?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(head);
+  const lines = m ? m[1].split(/\r?\n/) : [];
+  const field = (key) => {
+    const i = lines.findIndex((l) => l.startsWith(`${key}:`));
+    if (i < 0) return "";
+    let v = lines[i].slice(key.length + 1).trim();
+    if (!v || v[0] === ">" || v[0] === "|") {
+      const block = [];
+      for (const l of lines.slice(i + 1)) {
+        if (l.trim() && !/^\s/.test(l)) break;
+        block.push(l.trim());
+      }
+      v = block.filter(Boolean).join(" ");
+    } else if (v.length >= 2 && v[0] === v.at(-1) && (v[0] === '"' || v[0] === "'")) {
+      v = v.slice(1, -1);
+    }
+    return v.replace(/\s+/g, " ").trim();
+  };
+  return { description: field("description"), userInvocable: field("user-invocable") !== "false" };
+}
+
+function skillList() {
+  const seen = new Set();
+  const out = [];
+  for (const root of SKILL_ROOTS) {
+    let names;
+    try {
+      names = fs.readdirSync(root).sort();
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (name.startsWith(".") || seen.has(name)) continue;
+      const meta = skillMeta(path.join(root, name, "SKILL.md"));
+      if (!meta) continue;
+      seen.add(name); // the higher root's skill stands for the name, shown or not
+      if (meta.userInvocable) out.push({ name, description: meta.description.slice(0, 300) || name });
+    }
+  }
+  return out;
+}
+
+/** Offer the skills as `$name` commands. A menu is a convenience: unreadable folders cost nothing else. */
+function advertiseSkills(acpId) {
+  if (!acpId) return;
+  try {
+    const skills = skillList();
+    if (!skills.length) return;
+    update(acpId, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: skills.map((s) => ({ name: `$${s.name}`, description: s.description })),
+    });
+  } catch (e) {
+    log("skills:", e.message);
+  }
+}
+
+/** `$name` (any currency sign, as Tianshu's composer takes) → `/name`, for the skills the App has. */
+function slashSkills(content) {
+  const known = new Set(skillList().map((s) => s.name));
+  if (!known.size) return content;
+  const swap = (all, pre, name) => (known.has(name) ? `${pre}/${name}` : all);
+  return content.map((b) =>
+    b.type === "text" ? { ...b, text: b.text.replace(SKILL_MENTION, swap) } : b,
+  );
+}
+
 function hInitialize() {
   return {
     protocolVersion: 1,
@@ -1172,7 +1256,7 @@ async function ensureSession(acpId, s) {
 async function hPrompt(p) {
   const acpId = p.sessionId;
   const s = resolve(acpId);
-  const content = promptContent(p.prompt);
+  const content = slashSkills(promptContent(p.prompt));
   if (!content.length) return { stopReason: "end_turn" };
   // Before the turn reaches the App (it is not running, will not open, or will not take us), the prompt fails:
   // Tianshu then shows a failed turn the user can send again, rather than an answer that reads as DSH's own.
@@ -1302,7 +1386,7 @@ async function hSetModel(p) {
 
 async function hSteer(p) {
   const s = resolve(p.sessionId);
-  const content = promptContent(p.prompt);
+  const content = slashSkills(promptContent(p.prompt));
   if (!content.length) return { outcome: "injected" };
   if (!s.dsh || !s.turn) return { outcome: "promptRequired", reason: "noRunningTurn" };
   await app.call("session/prompt", {
@@ -1375,12 +1459,18 @@ async function handle(msg) {
       id,
       error: { code: -32601, message: `Method not found: ${method}` },
     });
+  let result;
   try {
-    send({ jsonrpc: "2.0", id, result: await fn(params || {}) });
+    result = await fn(params || {});
   } catch (e) {
     log(`${method} failed:`, e.stack || e.message);
     send({ jsonrpc: "2.0", id, error: { code: -32603, message: e.message } });
+    return;
   }
+  send({ jsonrpc: "2.0", id, result });
+  // After the answer, so the client knows the session the commands are for.
+  if (method === "session/new" || method === "session/load")
+    advertiseSkills(result?.sessionId || params?.sessionId);
 }
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {

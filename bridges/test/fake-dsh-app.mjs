@@ -18,6 +18,7 @@ const clients = new Set(); // { socket, follows: Set<streamId>, buffer }
 let refuse = false;
 let busy = null; // { target }: a turn is running, so a prompt is only queued in the inbox
 let lastCreate = null; // the request of the last session/create
+let lastPrompt = null; // the content of the last session/prompt
 
 const encode = (text) => {
   const p = Buffer.from(text);
@@ -135,7 +136,7 @@ const server = http.createServer(async (req, res) => {
     else if (what === "busy")
       busy = arg.on === false ? null : { target: arg.target || "next-turn" };
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ seq, clients: clients.size, lastCreate }));
+    res.end(JSON.stringify({ seq, clients: clients.size, lastCreate, lastPrompt }));
     return;
   }
   if (!/peer=/.test(req.headers.cookie || "")) {
@@ -144,6 +145,7 @@ const server = http.createServer(async (req, res) => {
   }
   const method = url.pathname.replace(/^\/api\//, "");
   const args = body ? JSON.parse(body)?.payload?.args : {};
+  if (method === "session/prompt") lastPrompt = args?.request?.content ?? null;
   if (method === "session/prompt") {
     const inserted = [{ source: { kind: "user", rpcId: args?.request?.requestId } }];
     if (busy) {
