@@ -11,7 +11,6 @@ import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "~/components/ui/
 import { Toggle } from "~/components/ui/toggle";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/components/ui/tooltip";
 import { useUiText } from "~/i18n/useUiText";
-import { readThreadShell } from "~/state/entities";
 import { cn } from "~/lib/utils";
 
 import { TodayEditorContext, useTodayEditor } from "../editor/today-editor-context";
@@ -38,7 +37,7 @@ import { TodayLiveThreadPicker } from "./MentionPicker";
 import { TodayMentionStatusMenuHost } from "./MentionStatusMenu";
 import { TodayNodeActions } from "./NodeActions";
 import { TodayOutlineSurface } from "./OutlineSurface";
-import { threadMentionRef } from "./threadMentionState";
+import { readThreadMentionTitle, threadMentionRef } from "./threadMentionState";
 
 export type TodayViewTarget = TodaySearch;
 
@@ -386,5 +385,5 @@ export function TodayView(props: {
 /** The title a mention's thread has now, for the plain-text form of a copy. */
 function threadMentionTitle(mention: { kind: string; id: string }): string | null {
   const ref = mention.kind === THREAD_MENTION_KIND ? threadMentionRef(mention.id) : null;
-  return ref ? (readThreadShell(ref)?.title ?? null) : null;
+  return ref ? readThreadMentionTitle(ref) : null;
 }

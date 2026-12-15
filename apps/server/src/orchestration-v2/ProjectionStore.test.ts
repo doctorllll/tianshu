@@ -2125,7 +2125,10 @@ const restartCancelledWorkSurvivesStaleRunUpdate = Effect.gen(function* () {
 const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
-  const create = (id: string, input: { worktreePath: string | null; archived?: boolean }) => {
+  const create = (
+    id: string,
+    input: { worktreePath: string | null; archived?: boolean; settled?: boolean },
+  ) => {
     const threadId = ThreadId.make(id);
     const thread = {
       createdBy: "user" as const,
@@ -2145,8 +2148,8 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       createdAt: now,
       updatedAt: now,
       archivedAt: input.archived === true ? now : null,
-      settledOverride: null,
-      settledAt: null,
+      settledOverride: input.settled === true ? ("settled" as const) : null,
+      settledAt: input.settled === true ? now : null,
       lastVisitedAt: null,
       deletedAt: null,
     };
@@ -2162,6 +2165,7 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   };
   yield* create("thread:active", { worktreePath: "/worktrees/active" });
   yield* create("thread:archived", { worktreePath: "/worktrees/archived", archived: true });
+  yield* create("thread:settled", { worktreePath: null, settled: true });
   yield* create("thread:local", { worktreePath: null });
   const deleted = yield* create("thread:deleted", { worktreePath: "/worktrees/deleted" });
   yield* store.apply({
@@ -2184,16 +2188,27 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       deleted.id,
       ThreadId.make("thread:active"),
       ThreadId.make("thread:archived"),
+      ThreadId.make("thread:settled"),
       ThreadId.make("unknown"),
     ]),
     {
       [ThreadId.make("thread:active")]: {
         title: "Title for thread:active",
         projectId: ProjectId.make("project:worktree-paths"),
+        archived: false,
+        settled: false,
       },
       [ThreadId.make("thread:archived")]: {
         title: "Title for thread:archived",
         projectId: ProjectId.make("project:worktree-paths"),
+        archived: true,
+        settled: false,
+      },
+      [ThreadId.make("thread:settled")]: {
+        title: "Title for thread:settled",
+        projectId: ProjectId.make("project:worktree-paths"),
+        archived: false,
+        settled: true,
       },
     },
   );

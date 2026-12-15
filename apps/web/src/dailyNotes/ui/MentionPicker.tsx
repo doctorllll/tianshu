@@ -8,6 +8,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useUiText } from "~/i18n/useUiText";
 import { cn, normalizeSearchText } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
+import { useConnectedEnvironmentIds } from "~/state/environments";
+import { useThreadSearch } from "~/state/queries";
 
 import { useTodayEditorState } from "../editor/today-editor-context";
 import type { TodayEditorController } from "../editor/today-editor-controller";
@@ -35,11 +37,14 @@ function ThreadPicker() {
   const uiText = useUiText();
   const { controller, version } = useTodayEditorState();
   const threads = useVisibleThreadShells();
+  const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [above, setAbove] = useState(false);
   const picker = readPicker(version, controller);
   const root = readEditorRoot(version, controller);
   const query = picker?.query ?? null;
+  // Mounts older settled threads matching the query, which shells may leave out.
+  useThreadSearch(connectedEnvironmentIds, query ?? "", { titlesOnly: true });
   const needle = normalizeSearchText(query ?? "");
   const rows =
     query === null
