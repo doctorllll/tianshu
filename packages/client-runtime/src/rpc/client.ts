@@ -77,6 +77,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
   | typeof WS_METHODS.subscribeSubSessionProposals
+  | typeof WS_METHODS.subscribeDynamicWorkflows
   | typeof WS_METHODS.subscribeOrchestrationLoops
   | typeof WS_METHODS.subscribeCollabRooms
   | typeof WS_METHODS.subscribeVibeLearning

@@ -48,6 +48,7 @@ export * from "./orchestrationLoop.ts";
 export * from "./collabRoom.ts";
 export * from "./vibeLearning.ts";
 export * from "./subSessionProposal.ts";
+export * from "./dynamicWorkflow.ts";
 export * from "./threadPlan.ts";
 export * from "./dailyNotes.ts";
 export * from "./peerLink.ts";

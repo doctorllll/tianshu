@@ -258,6 +258,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
 import { useCollabRoomThreadKeys } from "../state/collabRooms";
+import { useDynamicWorkflowThreadKeys } from "../state/dynamicWorkflows";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { useDailyNotesPrefs } from "../dailyNotes/state/dailyNotesPrefs";
@@ -1118,15 +1119,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const allThreads = useQuietThreadShells();
-  // A room's members are reached from the room, not from the thread list.
-  const roomThreadKeys = useCollabRoomThreadKeys(usePrimaryEnvironmentId());
-  const threads =
-    roomThreadKeys.size === 0
-      ? allThreads
-      : allThreads.filter(
-          (thread) =>
-            !roomThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
-        );
+  // A room's members and workflow worker steps are reached from their cards, not the thread list.
+  const primaryEnvId = usePrimaryEnvironmentId();
+  const roomThreadKeys = useCollabRoomThreadKeys(primaryEnvId);
+  const workflowThreadKeys = useDynamicWorkflowThreadKeys(primaryEnvId);
+  const threads = allThreads.filter((thread) => {
+    if (thread.id.startsWith("thread:wf:")) return false;
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key);
+  });
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0

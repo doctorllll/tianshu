@@ -667,6 +667,10 @@
       "types": "./src/state/subSessionProposals.ts",
       "import": "./src/state/subSessionProposals.ts"
     },
+    "./state/dynamic-workflows": {
+      "types": "./src/state/dynamicWorkflows.ts",
+      "import": "./src/state/dynamicWorkflows.ts"
+    },
     "./state/thread-plans": {
       "types": "./src/state/threadPlans.ts",
       "import": "./src/state/threadPlans.ts"

@@ -22,6 +22,11 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
   OrchestratorMcpListScheduledTasksResult,
+  OrchestratorMcpListWorkflowsResult,
+  OrchestratorMcpProposeWorkflowInput,
+  OrchestratorMcpProposeWorkflowResult,
+  OrchestratorMcpWorkflowStatusInput,
+  OrchestratorMcpWorkflowStatusResult,
   OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpScheduleTaskResult,
   OrchestratorMcpTaskCancelInput,
@@ -380,6 +385,46 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
+const ProposeWorkflowTool = Tool.make("propose_workflow", {
+  description:
+    "Propose an async Python workflow script that fans out work across role slots (`phase`, `agent(prompt, slot, schema, role)`, `parallel`, `pipeline`, `log`, `args`, `WORKSPACES`) and asks the user to review/edit roles, models, and concurrency before running.",
+  parameters: OrchestratorMcpProposeWorkflowInput,
+  success: OrchestratorMcpProposeWorkflowResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Propose a dynamic workflow")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const ListWorkflowsTool = Tool.make("list_workflows", {
+  description: "List saved reusable dynamic workflows and their declared role slots.",
+  success: OrchestratorMcpListWorkflowsResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List saved workflows")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const WorkflowStatusTool = Tool.make("workflow_status", {
+  description:
+    "Read the live or final status, steps, logs, and output of a dynamic workflow run by `runId`.",
+  parameters: OrchestratorMcpWorkflowStatusInput,
+  success: OrchestratorMcpWorkflowStatusResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Get workflow run status")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   UsageLimitsTool,
@@ -387,6 +432,9 @@ export const OrchestratorToolkit = Toolkit.make(
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,
+  ProposeWorkflowTool,
+  ListWorkflowsTool,
+  WorkflowStatusTool,
   BackgroundWaitTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,

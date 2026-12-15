@@ -19,6 +19,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
+import * as DynamicWorkflows from "./dynamic-workflows/DynamicWorkflows.ts";
 import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
 import { makeVibeLearningRunner } from "./vibe-learning/runner.ts";
 import {
@@ -1601,6 +1602,9 @@ export const layerWsRpc = (
       const collabRooms =
         Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
         (yield* CollabRooms.make);
+      const dynamicWorkflows =
+        Option.getOrUndefined(yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows)) ??
+        (yield* DynamicWorkflows.make);
       const vibeLearning =
         Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
         (yield* VibeLearning.make);
@@ -2823,6 +2827,12 @@ export const layerWsRpc = (
           peerClientPairing.requestForLink(input, currentSession),
         [WS_METHODS.subscribeSubSessionProposals]: (_input) => subSessionProposals.changes,
         [WS_METHODS.respondSubSessionProposal]: (input) => subSessionProposals.respond(input),
+        [WS_METHODS.subscribeDynamicWorkflows]: (_input) => dynamicWorkflows.changes,
+        [WS_METHODS.respondWorkflowProposal]: (input) => dynamicWorkflows.respondProposal(input),
+        [WS_METHODS.startDynamicWorkflow]: (input) => dynamicWorkflows.start(input),
+        [WS_METHODS.stopDynamicWorkflow]: (input) => dynamicWorkflows.stop(input),
+        [WS_METHODS.saveDynamicWorkflow]: (input) => dynamicWorkflows.saveWorkflow(input),
+        [WS_METHODS.deleteDynamicWorkflow]: (input) => dynamicWorkflows.deleteWorkflow(input),
         [WS_METHODS.subscribeOrchestrationLoops]: (_input) => orchestrationLoops.changes,
         [WS_METHODS.startOrchestrationLoop]: (input) => orchestrationLoops.start(input),
         [WS_METHODS.confirmOrchestrationLoop]: (input) =>
@@ -3862,6 +3872,9 @@ export const layer = Layer.unwrap(
     const collabRooms =
       Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms)) ??
       (yield* CollabRooms.make);
+    const dynamicWorkflows =
+      Option.getOrUndefined(yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows)) ??
+      (yield* DynamicWorkflows.make);
     const vibeLearning =
       Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
       (yield* VibeLearning.make);
@@ -3982,6 +3995,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(DailyNotes.DailyNotes, dailyNotes),
                   Layer.succeed(OrchestrationLoops.OrchestrationLoops, orchestrationLoops),
                   Layer.succeed(CollabRooms.CollabRooms, collabRooms),
+                  Layer.succeed(DynamicWorkflows.DynamicWorkflows, dynamicWorkflows),
                   Layer.succeed(VibeLearning.VibeLearning, vibeLearning),
                 ),
               ),

@@ -165,6 +165,7 @@ import { threadEnvironment, useEnvironmentThread } from "../state/threads";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { useCollabRoomThreadKeys } from "../state/collabRooms";
+import { useDynamicWorkflowThreadKeys } from "../state/dynamicWorkflows";
 import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
 import {
   buildThreadRouteParams,
@@ -4023,15 +4024,15 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
   // SidebarThreadRow), not the whole sidebar with its grouping and categories.
   // Activity order and counts catch up at the thread's next real change.
   const allLiveThreads = useQuietThreadShells();
-  // A room's members are reached from the room, not from the thread list.
-  const roomThreadKeys = useCollabRoomThreadKeys(usePrimaryEnvironmentId());
-  const liveSidebarThreads =
-    roomThreadKeys.size === 0
-      ? allLiveThreads
-      : allLiveThreads.filter(
-          (thread) =>
-            !roomThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
-        );
+  // A room's members and workflow worker steps are reached from their cards, not the thread list.
+  const primaryEnvId = usePrimaryEnvironmentId();
+  const roomThreadKeys = useCollabRoomThreadKeys(primaryEnvId);
+  const workflowThreadKeys = useDynamicWorkflowThreadKeys(primaryEnvId);
+  const liveSidebarThreads = allLiveThreads.filter((thread) => {
+    if (thread.id.startsWith("thread:wf:")) return false;
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key);
+  });
   const archiveEnvironmentIds = (() => [
     ...new Set(liveSidebarThreads.map((thread) => thread.environmentId)),
   ])();

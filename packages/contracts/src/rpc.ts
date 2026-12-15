@@ -68,6 +68,19 @@ import {
   SubSessionProposalList,
 } from "./subSessionProposal.ts";
 import {
+  DeleteDynamicWorkflowInput,
+  DynamicWorkflowAckResult,
+  DynamicWorkflowError,
+  DynamicWorkflowSnapshot,
+  RespondWorkflowProposalInput,
+  RespondWorkflowProposalResult,
+  SaveDynamicWorkflowInput,
+  SavedDynamicWorkflow,
+  StartDynamicWorkflowInput,
+  StartDynamicWorkflowResult,
+  StopDynamicWorkflowInput,
+} from "./dynamicWorkflow.ts";
+import {
   SubscribeThreadPlanInput,
   ThreadPlan,
   ThreadPlanError,
@@ -807,6 +820,12 @@ export const WS_METHODS = {
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   subscribeSubSessionProposals: "subscribeSubSessionProposals",
   respondSubSessionProposal: "subSessionProposal.respond",
+  subscribeDynamicWorkflows: "subscribeDynamicWorkflows",
+  respondWorkflowProposal: "dynamicWorkflow.respondProposal",
+  startDynamicWorkflow: "dynamicWorkflow.start",
+  stopDynamicWorkflow: "dynamicWorkflow.stop",
+  saveDynamicWorkflow: "dynamicWorkflow.save",
+  deleteDynamicWorkflow: "dynamicWorkflow.delete",
   subscribeOrchestrationLoops: "subscribeOrchestrationLoops",
   startOrchestrationLoop: "orchestrationLoop.start",
   confirmOrchestrationLoop: "orchestrationLoop.confirm",
@@ -2188,6 +2207,43 @@ const WsRespondSubSessionProposalRpc = Rpc.make(WS_METHODS.respondSubSessionProp
   error: Schema.Union([SubSessionProposalError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeDynamicWorkflowsRpc = Rpc.make(WS_METHODS.subscribeDynamicWorkflows, {
+  payload: Schema.Struct({}),
+  success: DynamicWorkflowSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsRespondWorkflowProposalRpc = Rpc.make(WS_METHODS.respondWorkflowProposal, {
+  payload: RespondWorkflowProposalInput,
+  success: RespondWorkflowProposalResult,
+  error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
+});
+
+const WsStartDynamicWorkflowRpc = Rpc.make(WS_METHODS.startDynamicWorkflow, {
+  payload: StartDynamicWorkflowInput,
+  success: StartDynamicWorkflowResult,
+  error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
+});
+
+const WsStopDynamicWorkflowRpc = Rpc.make(WS_METHODS.stopDynamicWorkflow, {
+  payload: StopDynamicWorkflowInput,
+  success: DynamicWorkflowAckResult,
+  error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
+});
+
+const WsSaveDynamicWorkflowRpc = Rpc.make(WS_METHODS.saveDynamicWorkflow, {
+  payload: SaveDynamicWorkflowInput,
+  success: SavedDynamicWorkflow,
+  error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
+});
+
+const WsDeleteDynamicWorkflowRpc = Rpc.make(WS_METHODS.deleteDynamicWorkflow, {
+  payload: DeleteDynamicWorkflowInput,
+  success: DynamicWorkflowAckResult,
+  error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeOrchestrationLoopsRpc = Rpc.make(WS_METHODS.subscribeOrchestrationLoops, {
   payload: Schema.Struct({}),
   success: OrchestrationLoopList,
@@ -2981,6 +3037,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDiscoveredLocalServersRpc,
   WsSubscribeSubSessionProposalsRpc,
   WsRespondSubSessionProposalRpc,
+  WsSubscribeDynamicWorkflowsRpc,
+  WsRespondWorkflowProposalRpc,
+  WsStartDynamicWorkflowRpc,
+  WsStopDynamicWorkflowRpc,
+  WsSaveDynamicWorkflowRpc,
+  WsDeleteDynamicWorkflowRpc,
   WsSubscribeOrchestrationLoopsRpc,
   WsStartOrchestrationLoopRpc,
   WsConfirmOrchestrationLoopRpc,

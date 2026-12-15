@@ -236,6 +236,10 @@ import {
   useThreadOrchestrationLoop,
 } from "./OrchestrationControls";
 import { SubSessionProposalCards } from "./SubSessionProposalCards";
+import { ComposerWorkflowsButton, SavedWorkflowsDialog } from "../workflows/SavedWorkflowsDialog";
+import { WorkflowProposalCards } from "../workflows/WorkflowProposalCards";
+import { WorkflowRunCards } from "../workflows/WorkflowRunCards";
+import { useDynamicWorkflowSnapshot } from "~/state/dynamicWorkflows";
 import {
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
@@ -1086,6 +1090,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     readonly title?: string;
     readonly message: string;
   } | null>(null);
+  const [workflowsDialogOpen, setWorkflowsDialogOpen] = useState(false);
+  const dynamicWorkflowSnapshot = useDynamicWorkflowSnapshot(environmentId);
+  const activeWorkflowRunCount = dynamicWorkflowSnapshot.runs.filter(
+    (run) => run.parentThreadId === activeThreadId && run.status === "running",
+  ).length;
   const handleOrchestrationEnabled = (planner: OrchestrationLoopTarget) => {
     const pick = toModelSelection(planner);
     if (providerInstanceEntries.some((entry) => entry.instanceId === pick.instanceId)) {
@@ -3782,6 +3791,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         />
       ) : null}
       {activeThreadId ? (
+        <WorkflowProposalCards
+          environmentId={environmentId}
+          threadId={activeThreadId}
+          providers={providerStatuses}
+        />
+      ) : null}
+      {activeThreadId ? (
+        <WorkflowRunCards
+          environmentId={environmentId}
+          threadId={activeThreadId}
+          providers={providerStatuses}
+        />
+      ) : null}
+      {activeThreadId ? (
         <OrchestrationLoopBar
           environmentId={environmentId}
           threadId={activeThreadId}
@@ -3809,6 +3832,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onOpenChange={(open) => {
           if (!open) setPlanRoomPrompt(null);
         }}
+      />
+      <SavedWorkflowsDialog
+        open={workflowsDialogOpen}
+        onOpenChange={setWorkflowsDialogOpen}
+        environmentId={environmentId}
+        threadId={activeThreadId ?? null}
+        projectId={activeProjectId ?? null}
+        providers={providerStatuses}
+        onInsertPrompt={insertSubSessionRequest}
       />
       <DraftPersistenceNotice />
       <ComposerBanner.Dock>
@@ -4254,6 +4286,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     ) : null}
                     {planModeAvailable ? (
                       <ComposerOrchestrationToggle composerKey={composerDraftTargetKey} />
+                    ) : null}
+                    {activeThreadId ? (
+                      <ComposerWorkflowsButton
+                        activeCount={activeWorkflowRunCount}
+                        onClick={() => setWorkflowsDialogOpen(true)}
+                      />
                     ) : null}
                     {planModeAvailable && interactionMode === "plan" && !orchestrationActive ? (
                       <ComposerImplementPlanButton

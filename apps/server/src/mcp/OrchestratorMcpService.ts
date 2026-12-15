@@ -25,6 +25,11 @@ import {
   type OrchestratorMcpCreatedThread,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpListWorkflowsResult,
+  type OrchestratorMcpProposeWorkflowInput,
+  type OrchestratorMcpProposeWorkflowResult,
+  type OrchestratorMcpWorkflowStatusInput,
+  type OrchestratorMcpWorkflowStatusResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
@@ -89,6 +94,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -136,6 +142,7 @@ import { subSessionPromptApproves } from "@t3tools/shared/subSessionPrompt";
 import * as SubSessionProposals from "./SubSessionProposals.ts";
 import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
 import * as CollabRooms from "../collab-rooms/CollabRooms.ts";
+import * as DynamicWorkflows from "../dynamic-workflows/DynamicWorkflows.ts";
 import type { LoopAction } from "../orchestration-loops/loopMachine.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { withParentPlan } from "../plans/planHandoff.ts";
@@ -262,6 +269,17 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadInterruptInput,
   ) => Effect.Effect<OrchestratorMcpThreadInterruptResult, OrchestratorMcpFailure>;
+  readonly proposeWorkflow: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpProposeWorkflowInput,
+  ) => Effect.Effect<OrchestratorMcpProposeWorkflowResult, OrchestratorMcpFailure>;
+  readonly listWorkflows: (
+    scope: McpInvocationScope,
+  ) => Effect.Effect<OrchestratorMcpListWorkflowsResult, OrchestratorMcpFailure>;
+  readonly workflowStatus: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpWorkflowStatusInput,
+  ) => Effect.Effect<OrchestratorMcpWorkflowStatusResult, OrchestratorMcpFailure>;
 }
 
 export class OrchestratorMcpService extends Context.Service<
@@ -427,6 +445,8 @@ const advertisedModel = (provider: ServerProvider, model: string) =>
   provider.models.find((candidate) =>
     candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
   );
+
+const encodeWorkflowJson = (value: unknown): string => JSON.stringify(value);
 
 /** Antigravity 1.3 IDs append the thinking level (`gemini-3.8-flash-high`); the agent still accepts them. */
 function antigravitySuffixedModel(provider: ServerProvider, model: string) {
@@ -1361,6 +1381,9 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(OrchestrationLoops.OrchestrationLoops),
   );
   const collabRooms = Option.getOrUndefined(yield* Effect.serviceOption(CollabRooms.CollabRooms));
+  const dynamicWorkflows = Option.getOrUndefined(
+    yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows),
+  );
   const serverConfig = Option.getOrUndefined(
     yield* Effect.serviceOption(ServerConfig.ServerConfig),
   );
@@ -3097,6 +3120,186 @@ const make = Effect.gen(function* () {
     yield* collabRooms.setRunner(collabRoomRunner);
   }
 
+  const wfPath = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
+  const dynamicWorkflowRunner: DynamicWorkflows.DynamicWorkflowRunner = {
+    getWorkspaceRoot: (projectId) =>
+      requireProject(projectId).pipe(
+        Effect.map((project) => project.workspaceRoot),
+        Effect.orElseSucceed(() => ""),
+      ),
+    runStep: Effect.fn("OrchestratorMcpService.dynamicWorkflowRunStep")(
+      function* ({
+        runId,
+        stepIndex,
+        projectId,
+        existingThreadId,
+        title,
+        prompt,
+        slot,
+        outputSchema,
+      }) {
+        const threadId = existingThreadId ?? ThreadId.make(`thread:wf:${runId}:${stepIndex}`);
+        const commandId = CommandId.make(`server:wf:${runId}:step:${stepIndex}`);
+        if (existingThreadId === null) {
+          yield* threadManagement.assertProviderInstanceEnabled({
+            projectId,
+            commandId,
+            instanceId: slot.providerInstanceId,
+          });
+          let resolvedModel = slot.model;
+          if (resolvedModel === null) {
+            const providers = yield* loadProviders;
+            const provider = providers.find((p) => p.instanceId === slot.providerInstanceId);
+            resolvedModel =
+              provider?.models.find((m) => m.isDefault)?.slug ??
+              provider?.models[0]?.slug ??
+              "default";
+          }
+          let branch: string | null = null;
+          let worktreePath: string | null = null;
+          if (slot.workspace === "worktree" && serverConfig !== undefined && wfPath !== undefined) {
+            const project = yield* requireProject(projectId);
+            const resolved = yield* gitDriver
+              .resolveCommit({ cwd: project.workspaceRoot, revision: "HEAD" })
+              .pipe(Effect.option);
+            if (Option.isSome(resolved)) {
+              const targetPath = wfPath.join(
+                serverConfig.stateDir,
+                "workflow-worktrees",
+                `${runId}-${stepIndex}`,
+              );
+              const branchName = `tianshu/wf-${runId.replace(/[^a-zA-Z0-9-]/gu, "")}-${stepIndex}`;
+              const created = yield* gitDriver
+                .createWorktree({
+                  cwd: project.workspaceRoot,
+                  path: targetPath,
+                  refName: resolved.value.commitSha,
+                  newRefName: branchName,
+                })
+                .pipe(Effect.option);
+              if (Option.isSome(created)) {
+                branch = branchName;
+                worktreePath = targetPath;
+              }
+            }
+          }
+          yield* threadManagement.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId,
+            threadId,
+            projectId,
+            title,
+            titleRenamed: true,
+            modelSelection: {
+              instanceId: slot.providerInstanceId,
+              model: resolvedModel,
+              ...(slot.options.length > 0 ? { options: slot.options } : {}),
+            },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch,
+            worktreePath,
+          });
+        }
+
+        const needsJsonPrompt = outputSchema !== null && outputSchema.type !== "string";
+        const fullPrompt = needsJsonPrompt
+          ? `${prompt}\n\nReturn your final response ONLY as valid JSON matching this JSON schema:\n${encodeWorkflowJson(outputSchema)}`
+          : prompt;
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const messageId = MessageId.make(`msg:wf:${runId}:${stepIndex}:${nowMs}`);
+        const sent = yield* threadManagement.sendToThread({
+          projectId,
+          commandId: CommandId.make(`server:wf:${runId}:send:${stepIndex}:${nowMs}`),
+          threadId,
+          messageId,
+          text: fullPrompt,
+          attachments: [],
+          mode: "queue",
+          ...(outputSchema !== null ? { outputSchema } : {}),
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const waited = yield* threadManagement.waitForThread({
+          projectId,
+          threadId,
+          runId: sent.run.id,
+          timeoutMs: 30 * 60 * 1000,
+        });
+        const settledRun = waited.run;
+        if (settledRun === null || settledRun.status !== "completed") {
+          return {
+            threadId,
+            text: "",
+            ok: false,
+            error: settledRun
+              ? `Step thread ended with status "${settledRun.status}".`
+              : "Step thread run disappeared.",
+          };
+        }
+        if (settledRun.output !== undefined && settledRun.output !== null) {
+          const text =
+            typeof settledRun.output === "string"
+              ? settledRun.output
+              : encodeWorkflowJson(settledRun.output);
+          return { threadId, text, ok: true, error: null };
+        }
+        const records = yield* threadManagement.getThreadRecords(threadId, ["messages"], {
+          messageRunIds: [settledRun.id],
+        });
+        const reply = records.messages
+          .filter(
+            (m) => m.role === "assistant" && m.runId === settledRun.id && m.text.trim() !== "",
+          )
+          .at(-1);
+        return {
+          threadId,
+          text: reply?.text ?? "",
+          ok: true,
+          error: null,
+        };
+      },
+      Effect.mapError((error) => ({ message: errorMessage(error) })),
+    ),
+    stopThread: (threadId) =>
+      DateTime.now.pipe(
+        Effect.flatMap((at) =>
+          threadManagement.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`server:wf:stop:${threadId}:${DateTime.toEpochMillis(at)}`),
+            threadId,
+            reason: "Stopped with workflow.",
+          }),
+        ),
+        Effect.ignore,
+      ),
+    wakeParent: ({ parentThreadId, projectId, reportText }) =>
+      DateTime.now.pipe(
+        Effect.flatMap((at) =>
+          threadManagement.sendToThread({
+            projectId,
+            commandId: CommandId.make(
+              `server:wf:wake:${parentThreadId}:${DateTime.toEpochMillis(at)}`,
+            ),
+            threadId: parentThreadId,
+            messageId: MessageId.make(`msg:wf:wake:${DateTime.toEpochMillis(at)}`),
+            text: reportText,
+            attachments: [],
+            mode: "queue",
+            createdBy: "user",
+            creationSource: "web",
+          }),
+        ),
+        Effect.ignore,
+      ),
+  };
+  if (dynamicWorkflows !== undefined) {
+    yield* dynamicWorkflows.setRunner(dynamicWorkflowRunner);
+  }
+
   // Requests that waited through a restart start here too, once this service is up.
   if (subSessionProposals !== undefined) {
     yield* subSessionProposals.setStarter(startConfirmedSubSession);
@@ -4387,6 +4590,91 @@ const make = Effect.gen(function* () {
         status: result.run.status,
         delivery: result.delivery,
       } satisfies OrchestratorMcpThreadSendResult;
+    }),
+    proposeWorkflow: Effect.fn("OrchestratorMcpService.proposeWorkflow")(function* (scope, input) {
+      if (dynamicWorkflows === undefined) {
+        return yield* failure("orchestration_error", "Dynamic workflows are unavailable here.");
+      }
+      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "propose_workflow");
+      const providers = yield* loadProviders;
+      const defaultProvider =
+        providers.find(
+          (p) => p.enabled && p.instanceId === threadScope.thread.providerInstanceId,
+        ) ??
+        providers.find((p) => p.enabled && isProviderAvailable(p)) ??
+        providers.find((p) => p.enabled) ??
+        providers[0];
+      const normalizedRoles = (input.roles ?? []).map((role) => {
+        const provider =
+          (role.providerInstanceId
+            ? providers.find((p) => p.instanceId === role.providerInstanceId)
+            : undefined) ?? defaultProvider;
+        const instanceId =
+          role.providerInstanceId ?? provider?.instanceId ?? threadScope.thread.providerInstanceId;
+        const model =
+          role.model !== undefined
+            ? role.model
+            : (provider?.models.find((m) => m.isDefault)?.slug ??
+              provider?.models[0]?.slug ??
+              null);
+        return {
+          id: role.id,
+          label: role.label,
+          purpose: role.purpose ?? "",
+          providerInstanceId: instanceId,
+          model,
+          options: [],
+          maxConcurrency: Math.max(1, Math.min(12, role.maxConcurrency ?? 4)),
+          workspace: role.workspace ?? ("inherit" as const),
+        };
+      });
+      const result = yield* dynamicWorkflows
+        .propose({
+          parentThreadId: threadScope.thread.threadId,
+          projectId: parent.thread.projectId,
+          proposedBy: threadScope.thread.providerInstanceId,
+          title: input.title,
+          description: input.description ?? "",
+          script: input.script ?? "",
+          roles: normalizedRoles,
+          args: input.args ?? {},
+          savedWorkflowId: input.savedWorkflowId ?? null,
+        })
+        .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      return result;
+    }),
+    listWorkflows: Effect.fn("OrchestratorMcpService.listWorkflows")(function* (scope) {
+      yield* loadCaller(scope, []);
+      if (dynamicWorkflows === undefined) {
+        return { workflows: [] } satisfies OrchestratorMcpListWorkflowsResult;
+      }
+      const saved = yield* dynamicWorkflows.listSaved();
+      return {
+        workflows: saved.map((w) => ({
+          id: w.id,
+          title: w.title,
+          description: w.description,
+          roles: w.roles.map((r) => ({
+            id: r.id,
+            label: r.label,
+            providerInstanceId: r.providerInstanceId,
+            model: r.model,
+            maxConcurrency: r.maxConcurrency,
+          })),
+          autoApprove: w.autoApprove,
+        })),
+      } satisfies OrchestratorMcpListWorkflowsResult;
+    }),
+    workflowStatus: Effect.fn("OrchestratorMcpService.workflowStatus")(function* (scope, input) {
+      yield* loadCaller(scope, []);
+      if (dynamicWorkflows === undefined) {
+        return yield* failure("orchestration_error", "Dynamic workflows are unavailable here.");
+      }
+      const run = yield* dynamicWorkflows.getRun(input.runId);
+      if (run === undefined) {
+        return yield* failure("run_not_found", `Workflow run "${input.runId}" was not found.`);
+      }
+      return { run } satisfies OrchestratorMcpWorkflowStatusResult;
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);

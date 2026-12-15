@@ -115,6 +115,7 @@ import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLoopReactor.ts";
 import * as CollabRoomReactor from "./collab-rooms/CollabRoomReactor.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
+import * as DynamicWorkflows from "./dynamic-workflows/DynamicWorkflows.ts";
 import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
 import * as ProjectProfiles from "./projectProfiles/ProjectProfiles.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
@@ -998,6 +999,7 @@ const layerMakeRoutes = Layer.mergeAll(
       SubSessionProposals.layer,
       OrchestrationLoops.layer,
       CollabRooms.layer,
+      DynamicWorkflows.layer,
       VibeLearning.layer,
     ),
   ),
