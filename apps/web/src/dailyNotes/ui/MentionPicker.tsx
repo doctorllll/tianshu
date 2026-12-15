@@ -2,18 +2,24 @@
  * Adapted from LodyAI/Lody (Apache License 2.0): packages/components/src/components/today/today-mention-picker.tsx.
  * Modified for Tianshu (Tailwind, threads only: one local author has no people to mention).
  */
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, UsersIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useUiText } from "~/i18n/useUiText";
 import { cn, normalizeSearchText } from "~/lib/utils";
+import { useCollabRooms } from "~/state/collabRooms";
 import { useVisibleThreadShells } from "~/state/entities";
-import { useConnectedEnvironmentIds } from "~/state/environments";
+import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 import { useThreadSearch } from "~/state/queries";
 
 import { useTodayEditorState } from "../editor/today-editor-context";
 import type { TodayEditorController } from "../editor/today-editor-controller";
-import { encodeThreadMentionId, THREAD_MENTION_KIND } from "../thread-mention";
+import {
+  ROOM_MENTION_KIND,
+  THREAD_MENTION_KIND,
+  encodeRoomMentionId,
+  encodeThreadMentionId,
+} from "../thread-mention";
 
 const PICKER_LIMIT = 8;
 
@@ -37,6 +43,8 @@ function ThreadPicker() {
   const uiText = useUiText();
   const { controller, version } = useTodayEditorState();
   const threads = useVisibleThreadShells();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const rooms = useCollabRooms(primaryEnvironmentId);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [above, setAbove] = useState(false);
@@ -46,15 +54,15 @@ function ThreadPicker() {
   // Mounts older settled threads matching the query, which shells may leave out.
   useThreadSearch(connectedEnvironmentIds, query ?? "", { titlesOnly: true });
   const needle = normalizeSearchText(query ?? "");
-  const rows =
+  const threadRows =
     query === null
       ? []
       : threads
           .filter((thread) => thread.archivedAt === null)
           .filter((thread) => !needle || normalizeSearchText(thread.title).includes(needle))
-          .toSorted((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-          .slice(0, PICKER_LIMIT)
           .map((thread) => ({
+            kind: "thread" as const,
+            updatedAt: thread.updatedAt,
             title: thread.title.trim(),
             target: {
               kind: THREAD_MENTION_KIND,
@@ -64,6 +72,27 @@ function ThreadPicker() {
               }),
             },
           }));
+  const roomRows =
+    query === null || primaryEnvironmentId === null
+      ? []
+      : rooms
+          .filter((room) => room.archivedAt == null)
+          .filter((room) => !needle || normalizeSearchText(room.title).includes(needle))
+          .map((room) => ({
+            kind: "room" as const,
+            updatedAt: room.updatedAt,
+            title: room.title.trim(),
+            target: {
+              kind: ROOM_MENTION_KIND,
+              id: encodeRoomMentionId({
+                environmentId: primaryEnvironmentId,
+                roomId: room.id,
+              }),
+            },
+          }));
+  const rows = [...threadRows, ...roomRows]
+    .toSorted((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+    .slice(0, PICKER_LIMIT);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the visible rows to the controller's key handler
   useLayoutEffect(() => {
     controller?.setHooks({ pickerItems: rows.map((row) => row.target) });
@@ -119,9 +148,15 @@ function ThreadPicker() {
               onClick={() => controller.acceptPicker(row.target)}
             >
               <span className="inline-flex w-4 shrink-0 justify-center text-muted-foreground">
-                <MessageSquareIcon className="size-3.5" strokeWidth={1.75} />
+                {row.kind === "room" ? (
+                  <UsersIcon className="size-3.5" strokeWidth={1.75} />
+                ) : (
+                  <MessageSquareIcon className="size-3.5" strokeWidth={1.75} />
+                )}
               </span>
-              <span className="min-w-0 truncate">{row.title || uiText("Untitled thread")}</span>
+              <span className="min-w-0 truncate">
+                {row.title || uiText(row.kind === "room" ? "Untitled room" : "Untitled thread")}
+              </span>
             </button>
           ))
         )}

@@ -922,7 +922,14 @@ function RoomComposer(props: {
           { key: "all", label: "all", description: uiText("Ask every member in order") },
         ]
       : memberOptions;
-  const routing = resolveDraftRecipients(text, props.room.members, props.room.lastSpeaker);
+  const activeMemberNames = activeTurnsOf(props.room).map((turn) => turn.member);
+  const activeMemberSet = new Set(activeMemberNames);
+  const routing = resolveDraftRecipients(
+    text,
+    props.room.members,
+    props.room.lastSpeaker,
+    activeMemberNames,
+  );
   const effectiveParallel = parallel && routing.recipients.length > 1;
   const readyAttachments = staged.flatMap((item) =>
     item.status === "ready" && item.attachment !== undefined ? [item.attachment] : [],
@@ -1152,20 +1159,35 @@ function RoomComposer(props: {
     }
   };
 
+  const liveTargets = routing.recipients.filter((name) => activeMemberSet.has(name));
+  const queuedTargets = routing.recipients.filter((name) => !activeMemberSet.has(name));
   const routingText =
     routing.recipients.length === 0
       ? null
-      : routing.isDefault
-        ? uiText("Default to {targets}", { targets: `@${routing.recipients[0]}` })
-        : routing.recipients.length === 1
-          ? uiText("Hand to {targets}", { targets: `@${routing.recipients[0]}` })
-          : effectiveParallel
-            ? uiText("Ask in parallel: {targets}", {
-                targets: routing.recipients.map((name) => `@${name}`).join(" · "),
+      : props.room.status === "running"
+        ? liveTargets.length === routing.recipients.length
+          ? uiText("Steer live: {targets}", {
+              targets: liveTargets.map((name) => `@${name}`).join(" · "),
+            })
+          : liveTargets.length > 0
+            ? uiText("Steer {live}, then {next}", {
+                live: liveTargets.map((name) => `@${name}`).join(" · "),
+                next: queuedTargets.map((name) => `@${name}`).join(" → "),
               })
-            : uiText("Hand in order: {targets}", {
-                targets: routing.recipients.map((name) => `@${name}`).join(" → "),
-              });
+            : uiText("Queue next: {targets}", {
+                targets: queuedTargets.map((name) => `@${name}`).join(" → "),
+              })
+        : routing.isDefault
+          ? uiText("Default to {targets}", { targets: `@${routing.recipients[0]}` })
+          : routing.recipients.length === 1
+            ? uiText("Hand to {targets}", { targets: `@${routing.recipients[0]}` })
+            : effectiveParallel
+              ? uiText("Ask in parallel: {targets}", {
+                  targets: routing.recipients.map((name) => `@${name}`).join(" · "),
+                })
+              : uiText("Hand in order: {targets}", {
+                  targets: routing.recipients.map((name) => `@${name}`).join(" → "),
+                });
 
   const applyPlaybook = (id: CollabPlaybookId) => {
     const draft = buildCollabPlaybookDraft(id, props.room.members, props.room.lastSpeaker, {
@@ -1708,7 +1730,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           reserveNativeControls={isElectron && (!panelOpen || narrow)}
           className="gap-2 border-b"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -1726,7 +1748,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
               <TooltipPopup side="bottom">{uiText("All collaboration rooms")}</TooltipPopup>
             </Tooltip>
             {project !== undefined ? (
-              <span className="bg-muted text-muted-foreground max-w-32 shrink-0 truncate rounded px-1.5 py-0.5 text-2xs">
+              <span className="hidden @[520px]/quota-header:inline-block bg-muted text-muted-foreground max-w-28 shrink-0 truncate rounded px-1.5 py-0.5 text-2xs">
                 {project.title}
               </span>
             ) : null}
@@ -1779,7 +1801,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
               </Tooltip>
             )}
             <span
-              className={`shrink-0 text-xs ${
+              className={`hidden @[440px]/quota-header:inline-block min-w-0 max-w-32 truncate text-xs ${
                 archived
                   ? "bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-2xs"
                   : "text-muted-foreground"
@@ -1838,7 +1860,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
             {running ? (
               <Button
                 variant="outline"
-                size="sm"
+                size="xs"
                 data-collab-room-stop=""
                 onClick={() =>
                   void stop({ environmentId: props.environmentId, input: { roomId: room.id } })

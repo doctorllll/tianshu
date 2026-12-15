@@ -28,6 +28,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useUiText } from "~/i18n/useUiText";
 import { cn } from "~/lib/utils";
+import {
+  ROOM_MENTION_DRAG_TYPE,
+  buildRoomLink,
+  encodeRoomMentionId,
+} from "~/dailyNotes/thread-mention";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -198,6 +203,14 @@ export function CollabRoomsSidebarSection() {
               >
                 <button
                   type="button"
+                  draggable
+                  onDragStart={(event) => {
+                    event.stopPropagation();
+                    const ref = { environmentId, roomId: room.id };
+                    event.dataTransfer.setData(ROOM_MENTION_DRAG_TYPE, encodeRoomMentionId(ref));
+                    event.dataTransfer.setData("text/plain", buildRoomLink(ref));
+                    event.dataTransfer.effectAllowed = "copyMove";
+                  }}
                   className="flex min-w-0 flex-1 items-start gap-2 text-left"
                   data-collab-rooms-item={room.id}
                   data-state={needsAttention ? "attention" : room.status}

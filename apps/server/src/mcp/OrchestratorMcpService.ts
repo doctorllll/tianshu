@@ -116,6 +116,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { providerTurnCapabilities } from "../orchestration-v2/CommandPolicy.ts";
 import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
 import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -2747,6 +2748,31 @@ const make = Effect.gen(function* () {
         return {};
       }
       const parent = yield* loadCallerRecords(loop.threadId, ["runs"]);
+      if (action.type === "steer_executor") {
+        if (loop.childThreadId === null) {
+          return yield* failure("task_not_found", "The loop has no running executor to steer.");
+        }
+        const steerId = yield* random.uuidV4();
+        yield* threadManagement
+          .sendToThread({
+            projectId: parent.thread.projectId,
+            commandId: CommandId.make(`server:loop:${loop.id}:steer:${steerId}`),
+            threadId: loop.childThreadId,
+            senderThreadId: loop.threadId,
+            messageId: MessageId.make(`message:loop:${loop.id}:steer:${steerId}`),
+            text: action.text,
+            attachments: [],
+            mode: "auto",
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              orchestrationError("Unable to send the interjection to the executor", error),
+            ),
+          );
+        return {};
+      }
       if (action.type === "send_feedback") {
         if (loop.childThreadId === null) {
           return yield* failure("task_not_found", "The loop has no executor to send findings to.");
@@ -2966,6 +2992,51 @@ const make = Effect.gen(function* () {
         createdBy: "user",
         creationSource: "web",
       });
+    }, Effect.mapError(roomFailure)),
+    steerTurn: Effect.fn("OrchestratorMcpService.collabRoomSteerTurn")(function* ({
+      roomId,
+      projectId,
+      member,
+      messageId,
+      text,
+      attachments,
+    }) {
+      const records = yield* threadManagement.getThreadRecords(member.threadId, [
+        "runs",
+        "providerThreads",
+        "providerSessions",
+        "providerTurns",
+      ]);
+      const activeRun = records.runs.findLast(
+        (candidate) =>
+          candidate.status === "running" &&
+          records.providerTurns.some(
+            (turn) => turn.runAttemptId === candidate.activeAttemptId && turn.status === "running",
+          ),
+      );
+      if (activeRun === undefined) return false;
+      const capabilities = providerTurnCapabilities(records, activeRun);
+      if (capabilities?.supportsActiveSteering !== true) return false;
+      if (
+        (attachments?.length ?? 0) > 0 &&
+        capabilities.activeSteeringAcceptsAttachments === false
+      ) {
+        return false;
+      }
+      const sent = yield* threadManagement
+        .sendToThread({
+          projectId,
+          commandId: CommandId.make(`server:room:${roomId}:${messageId}`),
+          threadId: member.threadId,
+          messageId,
+          text,
+          attachments: attachments ?? [],
+          mode: "steer",
+          createdBy: "user",
+          creationSource: "web",
+        })
+        .pipe(Effect.option);
+      return Option.isSome(sent) && sent.value.delivery === "steered";
     }, Effect.mapError(roomFailure)),
     stopTurn: Effect.fn("OrchestratorMcpService.collabRoomStopTurn")(function* (threadId) {
       const at = yield* DateTime.now;

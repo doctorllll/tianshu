@@ -33,6 +33,11 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useUiText } from "~/i18n/useUiText";
 import { cn } from "~/lib/utils";
+import {
+  ROOM_MENTION_DRAG_TYPE,
+  buildRoomLink,
+  encodeRoomMentionId,
+} from "~/dailyNotes/thread-mention";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
@@ -93,6 +98,18 @@ function RoomHubCard(props: {
 
   return (
     <article
+      draggable={editingTitle === null}
+      onDragStart={(event) => {
+        if (editingTitle !== null || (event.target as HTMLElement).closest("input, textarea")) {
+          event.preventDefault();
+          return;
+        }
+        event.stopPropagation();
+        const ref = { environmentId: props.environmentId, roomId: room.id };
+        event.dataTransfer.setData(ROOM_MENTION_DRAG_TYPE, encodeRoomMentionId(ref));
+        event.dataTransfer.setData("text/plain", buildRoomLink(ref));
+        event.dataTransfer.effectAllowed = "copyMove";
+      }}
       className={cn(
         "flex flex-col gap-2.5 rounded-xl border p-3.5 transition-colors",
         needsAttention

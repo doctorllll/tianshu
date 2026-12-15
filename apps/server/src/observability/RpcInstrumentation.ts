@@ -261,6 +261,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.startOrchestrationLoop]: "orchestration",
   [WS_METHODS.confirmOrchestrationLoop]: "orchestration",
   [WS_METHODS.stopOrchestrationLoop]: "orchestration",
+  [WS_METHODS.steerOrchestrationLoop]: "orchestration",
   [WS_METHODS.preflightOrchestrationLoop]: "orchestration",
   [WS_METHODS.subscribeCollabRooms]: "orchestration",
   [WS_METHODS.createCollabRoom]: "orchestration",

@@ -2829,6 +2829,8 @@ export const layerWsRpc = (
           orchestrationLoops.confirm(input.threadId).pipe(Effect.as({})),
         [WS_METHODS.stopOrchestrationLoop]: (input) =>
           orchestrationLoops.stop(input.threadId).pipe(Effect.as({})),
+        [WS_METHODS.steerOrchestrationLoop]: (input) =>
+          orchestrationLoops.steer(input).pipe(Effect.as({})),
         [WS_METHODS.subscribeCollabRooms]: (_input) => collabRooms.changes,
         [WS_METHODS.createCollabRoom]: (input) => collabRooms.create(input),
         [WS_METHODS.postCollabRoomMessage]: (input) => collabRooms.post(input).pipe(Effect.as({})),

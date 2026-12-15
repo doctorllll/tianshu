@@ -55,7 +55,7 @@ import {
   type TodayMentionText,
 } from "./block-selection";
 import { MENTION_KEYS, resolveMentionKey } from "./mention-keys";
-import { readPastedThreadMentionId } from "../thread-mention";
+import { ROOM_MENTION_KIND, THREAD_MENTION_KIND, readPastedMentionTarget } from "../thread-mention";
 import { getInFlightThreadMentionPreviewOffsetX } from "../thread-mention-drag";
 import { projectTodayDrop, type TodayDropRow, type TodayDropTarget } from "../dnd";
 import { $readTodayEditorRich, bindLoroText } from "./loro-lexical-binding";
@@ -310,6 +310,7 @@ export class TodayEditorController {
         | "onNodeMenu"
         | "onMentionMenu"
         | "onOpenSession"
+        | "onOpenRoom"
         | "mentionText"
         | "pickerItems"
       >
@@ -423,7 +424,7 @@ export class TodayEditorController {
     store: TodayPageStore,
     target: TodayDropTarget,
     ids: readonly TodayNodeId[] | null,
-    sessionId?: string,
+    mention?: string | TodayMentionTarget,
   ) {
     const moving = new Set<string>(ids ?? []);
     const parentId = (target.parentId ?? this.zoomRoot(store)) as TodayNodeId | null;
@@ -437,8 +438,10 @@ export class TodayEditorController {
     store.undo.structural(() => {
       if (target.expandParent && parentId) store.outline.setCollapsed(parentId, false);
       if (ids) store.outline.moveTo(ids, { parentId, index });
-      else if (sessionId) {
-        store.outline.insertMentionNode({ parentId, index }, { kind: "session", id: sessionId });
+      else if (mention) {
+        const resolved =
+          typeof mention === "string" ? { kind: THREAD_MENTION_KIND, id: mention } : mention;
+        store.outline.insertMentionNode({ parentId, index }, resolved);
       }
     });
   }
@@ -595,12 +598,12 @@ export class TodayEditorController {
     this.notify();
   }
 
-  /** A conversation dropped from the sidebar: a new mention node at the line. */
-  dropExternal(sessionId: string, x: number, y: number) {
+  /** A conversation or collaboration room dropped from the sidebar: a new mention node at the line. */
+  dropExternal(targetMention: string | TodayMentionTarget, x: number, y: number) {
     const { located, target } = this.projectExternal(x, y);
     this.dropIndicator = null;
     this.notify();
-    if (located && target) this.dropAt(located.store, target, null, sessionId);
+    if (located && target) this.dropAt(located.store, target, null, targetMention);
   }
 
   private projectExternal(x: number, y: number) {
@@ -619,13 +622,21 @@ export class TodayEditorController {
       const store = day && this.days.get(day.getAttribute("data-today-date") as TodayDate);
       if (day && store) return { day, store };
     }
-    // Beside the readable column (the surface's gutters): the day at that height.
+    // Beside the readable column (the surface's gutters) or below the last bullet: snap to the nearest day.
     if (!this.surface) return null;
+    let first: { day: Element; store: TodayPageStore; rect: DOMRect } | null = null;
+    let last: { day: Element; store: TodayPageStore; rect: DOMRect } | null = null;
     for (const day of this.surface.querySelectorAll("[data-today-date]")) {
       const rect = day.getBoundingClientRect();
       const store = this.days.get(day.getAttribute("data-today-date") as TodayDate);
-      if (store && y >= rect.top && y <= rect.bottom) return { day, store };
+      if (!store) continue;
+      const entry = { day, store, rect };
+      if (first === null) first = entry;
+      last = entry;
+      if (y >= rect.top && y <= rect.bottom) return { day, store };
     }
+    if (first !== null && y < first.rect.top) return { day: first.day, store: first.store };
+    if (last !== null && y > last.rect.bottom) return { day: last.day, store: last.store };
     return null;
   }
 
@@ -1001,12 +1012,12 @@ export class TodayEditorController {
 
   /**
    * Clipboard blocks: our structured payload as is, or outline-parsed text
-   * with this workspace's conversation links turned into mentions.
+   * with this workspace's conversation/room links turned into mentions.
    */
   private readPastedFragments(data: DataTransfer): TodayFragment[] | null {
     const fragments = readClipboard(data);
     if (!fragments || data.getData(TODAY_CLIPBOARD_MIME)) return fragments;
-    return linkifyTodayFragments(fragments, (link) => readPastedThreadMentionId(link));
+    return linkifyTodayFragments(fragments, (link) => readPastedMentionTarget(link));
   }
 
   private onEditorPaste(event: ClipboardEvent | InputEvent | KeyboardEvent | null): boolean {
@@ -1015,7 +1026,7 @@ export class TodayEditorController {
     const data = event.clipboardData;
     const structured = data.getData(TODAY_CLIPBOARD_MIME);
     const text = data.getData("text/plain");
-    const resolve = (link: string) => readPastedThreadMentionId(link);
+    const resolve = (link: string) => readPastedMentionTarget(link);
     let fragments: TodayFragment[] | null;
     if (structured || text.includes("\n")) {
       fragments = this.readPastedFragments(data);
@@ -1050,6 +1061,11 @@ export class TodayEditorController {
   /** Opens a conversation (wired by the host). */
   onOpenSession:
     | ((sessionId: string, event?: { metaKey?: boolean; ctrlKey?: boolean }) => void)
+    | null = null;
+
+  /** Opens a collaboration room (wired by the host). */
+  onOpenRoom:
+    | ((roomMentionId: string, event?: { metaKey?: boolean; ctrlKey?: boolean }) => void)
     | null = null;
 
   /**
@@ -1254,11 +1270,20 @@ export class TodayEditorController {
     else if (intent.type === "collapse") select(intent.offset, intent.offset);
     else {
       const mention = mentions.find((candidate) => candidate.start === intent.start);
-      if (!mention || mention.kind !== "session") return true;
+      if (
+        !mention ||
+        (mention.kind !== THREAD_MENTION_KIND && mention.kind !== ROOM_MENTION_KIND)
+      ) {
+        return true;
+      }
       if (intent.type === "open") {
         const modifiers = { metaKey: event.metaKey, ctrlKey: event.ctrlKey };
-        queueMicrotask(() => this.onOpenSession?.(mention.id, modifiers));
-      } else {
+        if (mention.kind === ROOM_MENTION_KIND) {
+          queueMicrotask(() => this.onOpenRoom?.(mention.id, modifiers));
+        } else {
+          queueMicrotask(() => this.onOpenSession?.(mention.id, modifiers));
+        }
+      } else if (mention.kind === THREAD_MENTION_KIND) {
         const chip = root.querySelector<HTMLElement>(
           `[data-today-session="${CSS.escape(mention.id)}"] [data-today-mention-status]`,
         );

@@ -151,6 +151,7 @@ export function resolveDraftRecipients(
   text: string,
   members: ReadonlyArray<Pick<CollabRoomMember, "name">>,
   lastSpeaker: string | null,
+  activeMembers?: ReadonlyArray<string>,
 ): DraftRoutingPreview {
   const names = members.map((member) => member.name).toSorted((a, b) => b.length - a.length);
   const lower = text.toLowerCase();
@@ -177,7 +178,10 @@ export function resolveDraftRecipients(
   if (found.length > 0) {
     return { recipients: found, isAll, isDefault: false };
   }
-  const fallback = lastSpeaker ?? members[0]?.name;
+  const fallback =
+    activeMembers !== undefined && activeMembers.length === 1
+      ? activeMembers[0]
+      : (lastSpeaker ?? members[0]?.name);
   return {
     recipients: fallback === undefined ? [] : [fallback],
     isAll: false,

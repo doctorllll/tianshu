@@ -1,11 +1,20 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type CollabRoom,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "~/test-fixtures";
 
 import {
+  resolveRoomMentionDisplay,
   resolveThreadMentionDisplay,
+  roomMentionRef,
   type ThreadMentionMetadataLookup,
 } from "./threadMentionState";
 
@@ -238,5 +247,91 @@ describe("resolveThreadMentionDisplay", () => {
         },
       }),
     ).toEqual({ state: "missing" });
+  });
+});
+
+function makeRoom(patch: Partial<CollabRoom> = {}): CollabRoom {
+  return {
+    id: "room-1",
+    projectId: PROJECT_ID,
+    title: "  Contract Review  ",
+    members: [
+      {
+        name: "Planner",
+        strength: "plans",
+        threadId: THREAD_ID,
+        introduced: true,
+        seen: 1,
+      },
+    ],
+    messages: [],
+    status: "idle",
+    active: null,
+    queue: [],
+    hops: 0,
+    maxHops: 8,
+    lastSpeaker: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...patch,
+  };
+}
+
+describe("resolveRoomMentionDisplay", () => {
+  const ref = roomMentionRef(`${ENV_ID}/room-1`);
+
+  it("handles missing, loading, and invalid refs", () => {
+    expect(
+      resolveRoomMentionDisplay({ ref: null, rooms: [], isPending: false, shells: [] }),
+    ).toEqual({ state: "missing" });
+    expect(resolveRoomMentionDisplay({ ref, rooms: null, isPending: true, shells: [] })).toEqual({
+      state: "loading",
+    });
+    expect(resolveRoomMentionDisplay({ ref, rooms: [], isPending: false, shells: [] })).toEqual({
+      state: "missing",
+    });
+  });
+
+  it("derives waiting, running, archived, and idle room statuses", () => {
+    const waitingShell = makeThreadFixture({
+      environmentId: ENV_ID,
+      id: THREAD_ID,
+      hasPendingUserInput: true,
+    });
+    expect(
+      resolveRoomMentionDisplay({
+        ref,
+        rooms: [makeRoom({ status: "running" })],
+        isPending: false,
+        shells: [waitingShell],
+      }),
+    ).toEqual({ state: "ok", title: "Contract Review", status: "waiting" });
+
+    expect(
+      resolveRoomMentionDisplay({
+        ref,
+        rooms: [makeRoom({ status: "running" })],
+        isPending: false,
+        shells: [],
+      }),
+    ).toEqual({ state: "ok", title: "Contract Review", status: "running" });
+
+    expect(
+      resolveRoomMentionDisplay({
+        ref,
+        rooms: [makeRoom({ archivedAt: NOW })],
+        isPending: false,
+        shells: [],
+      }),
+    ).toEqual({ state: "ok", title: "Contract Review", status: "archived" });
+
+    expect(
+      resolveRoomMentionDisplay({
+        ref,
+        rooms: [makeRoom()],
+        isPending: false,
+        shells: [],
+      }),
+    ).toEqual({ state: "ok", title: "Contract Review", status: "idle" });
   });
 });

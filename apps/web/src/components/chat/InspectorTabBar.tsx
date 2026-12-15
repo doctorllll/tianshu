@@ -51,9 +51,11 @@ export function InspectorTabBar<Tab extends string = InspectorTab>({
           <Toggle
             key={tab}
             value={tab}
+            className="min-w-0 overflow-hidden"
+            title={typeof labels[tab] === "string" ? labels[tab] : undefined}
             aria-keyshortcuts={tab === "subtasks" ? "Alt+R" : undefined}
           >
-            {labels[tab]}
+            <span className="min-w-0 truncate">{labels[tab]}</span>
           </Toggle>
         ))}
       </ToggleGroup>

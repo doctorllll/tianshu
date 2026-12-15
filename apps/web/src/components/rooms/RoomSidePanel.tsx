@@ -815,7 +815,7 @@ export function RoomSidePanel(props: {
           changes: label(uiText("Edits"), mergedChangedFiles.length),
           plans: uiText("Plans"),
           artifacts: uiText("Artifacts"),
-          learn: uiText("Vibe Learning"),
+          learn: uiText("Learn"),
         }}
         value={tab}
         onChange={setTab}

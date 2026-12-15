@@ -24,7 +24,7 @@ import {
   type TodaySearch,
 } from "../model/dates";
 import { TODAY_MENTION_CHAR, type TodayNodeId } from "../model/outline";
-import { THREAD_MENTION_KIND } from "../thread-mention";
+import { ROOM_MENTION_KIND, THREAD_MENTION_KIND } from "../thread-mention";
 import { useDailyNotesCache } from "../state/useDailyNotesCache";
 import { useDailyNotesPrefs } from "../state/dailyNotesPrefs";
 import { useTodayClock } from "../state/useTodayClock";
@@ -37,7 +37,12 @@ import { TodayLiveThreadPicker } from "./MentionPicker";
 import { TodayMentionStatusMenuHost } from "./MentionStatusMenu";
 import { TodayNodeActions } from "./NodeActions";
 import { TodayOutlineSurface } from "./OutlineSurface";
-import { readThreadMentionTitle, threadMentionRef } from "./threadMentionState";
+import {
+  readRoomMentionTitle,
+  readThreadMentionTitle,
+  roomMentionRef,
+  threadMentionRef,
+} from "./threadMentionState";
 
 export type TodayViewTarget = TodaySearch;
 
@@ -139,6 +144,8 @@ export function TodayView(props: {
   onTogglePin?: () => void;
   /** Opens the thread a mention points at; the host decides where it shows. */
   onOpenThread: (mentionId: string) => void;
+  /** Opens the collaboration room a mention points at. */
+  onOpenRoom?: (mentionId: string) => void;
 }) {
   const uiText = useUiText();
   const locale = toIntlLocale(useLocale());
@@ -181,11 +188,11 @@ export function TodayView(props: {
     : buildDayStream({ today, ...(anchor ? { anchor } : {}), registered, empty: skipped });
 
   const [controller, setController] = useState<TodayEditorController | null>(null);
-  const latest = useRef({ onOpenThread: props.onOpenThread });
+  const latest = useRef({ onOpenThread: props.onOpenThread, onOpenRoom: props.onOpenRoom });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the effect adopts state owned outside React (store, controller or DOM) into a React mirror
   useEffect(() => {
-    latest.current = { onOpenThread: props.onOpenThread };
-  }, [props.onOpenThread]);
+    latest.current = { onOpenThread: props.onOpenThread, onOpenRoom: props.onOpenRoom };
+  }, [props.onOpenRoom, props.onOpenThread]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor controller owns a Lexical editor and listeners, released on unmount
   useEffect(() => {
     if (!cache) return undefined;
@@ -194,6 +201,7 @@ export function TodayView(props: {
       mentionText: (mention) =>
         todayMentionMarkdown(mention, { title: threadMentionTitle(mention) }),
       onOpenSession: (mentionId) => latest.current.onOpenThread(mentionId),
+      onOpenRoom: (mentionId) => latest.current.onOpenRoom?.(mentionId),
     });
     // oxlint-disable-next-line react/set-state-in-effect -- the effect adopts state owned outside React (store, controller or DOM) into a React mirror
     setController(created);
@@ -382,8 +390,15 @@ export function TodayView(props: {
   );
 }
 
-/** The title a mention's thread has now, for the plain-text form of a copy. */
+/** The title a mention's thread or room has now, for the plain-text form of a copy. */
 function threadMentionTitle(mention: { kind: string; id: string }): string | null {
-  const ref = mention.kind === THREAD_MENTION_KIND ? threadMentionRef(mention.id) : null;
-  return ref ? readThreadMentionTitle(ref) : null;
+  if (mention.kind === THREAD_MENTION_KIND) {
+    const ref = threadMentionRef(mention.id);
+    return ref ? readThreadMentionTitle(ref) : null;
+  }
+  if (mention.kind === ROOM_MENTION_KIND) {
+    const ref = roomMentionRef(mention.id);
+    return ref ? readRoomMentionTitle(ref) : null;
+  }
+  return null;
 }

@@ -5,6 +5,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type {
+  CollabRoom,
   EnvironmentId,
   OrchestrationV2ThreadLinkMetadata,
   ScopedThreadRef,
@@ -19,9 +20,11 @@ import {
 } from "~/components/Sidebar.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { collabRooms } from "~/state/collabRooms";
 import {
   readThreadShell,
   useAllEnvironmentShellsBootstrapped,
+  useQuietThreadShells,
   useThreadShell,
 } from "~/state/entities";
 import { useEnvironmentIdentities } from "~/state/environments";
@@ -30,7 +33,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useUiStateStore } from "~/uiStateStore";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
-import { decodeThreadMentionId } from "../thread-mention";
+import { decodeRoomMentionId, decodeThreadMentionId } from "../thread-mention";
 
 /** The one leading icon a mention shows, in priority order. */
 export type ThreadMentionStatus = "waiting" | "running" | "later" | "done" | "unread" | "idle";
@@ -169,5 +172,92 @@ export function useThreadMentionDisplay(mentionId: string): ThreadMentionDisplay
     lookup: saved ? lookup : null,
     lastVisitedAt: resolveThreadLastVisitedAt(shell?.lastVisitedAt, localLastVisitedAt),
     now,
+  });
+}
+
+export type RoomMentionStatus = "waiting" | "running" | "archived" | "idle";
+
+export type RoomMentionDisplay =
+  | { state: "loading" }
+  | { state: "missing" }
+  | {
+      state: "ok";
+      title: string;
+      status: RoomMentionStatus;
+    };
+
+export type RoomMentionRefScoped = {
+  readonly environmentId: EnvironmentId;
+  readonly roomId: string;
+};
+
+export function roomMentionRef(mentionId: string): RoomMentionRefScoped | null {
+  const ref = decodeRoomMentionId(mentionId);
+  return ref ? { environmentId: ref.environmentId as EnvironmentId, roomId: ref.roomId } : null;
+}
+
+export function resolveRoomMentionDisplay(input: {
+  ref: RoomMentionRefScoped | null;
+  rooms: ReadonlyArray<CollabRoom> | null;
+  isPending: boolean;
+  shells: ReadonlyArray<
+    Pick<
+      EnvironmentThreadShell,
+      "environmentId" | "id" | "hasPendingApprovals" | "hasPendingUserInput"
+    >
+  >;
+}): RoomMentionDisplay {
+  const { ref } = input;
+  if (ref === null) return { state: "missing" };
+  if (input.rooms === null) {
+    return input.isPending ? { state: "loading" } : { state: "missing" };
+  }
+  const room = input.rooms.find((candidate) => candidate.id === ref.roomId);
+  if (room === undefined) {
+    return input.isPending ? { state: "loading" } : { state: "missing" };
+  }
+  const memberThreadIds = new Set(room.members.map((member) => member.threadId));
+  const waiting = input.shells.some(
+    (shell) =>
+      shell.environmentId === ref.environmentId &&
+      memberThreadIds.has(shell.id) &&
+      (shell.hasPendingApprovals || shell.hasPendingUserInput),
+  );
+  const status: RoomMentionStatus = waiting
+    ? "waiting"
+    : room.status === "running"
+      ? "running"
+      : room.archivedAt != null
+        ? "archived"
+        : "idle";
+  return {
+    state: "ok",
+    title: room.title.trim(),
+    status,
+  };
+}
+
+/** Reads the cached title of a mentioned collaboration room for plain-text copy. */
+export function readRoomMentionTitle(ref: RoomMentionRefScoped): string | null {
+  const cached = appAtomRegistry.get(
+    collabRooms.list({ environmentId: ref.environmentId, input: {} }),
+  );
+  if (!AsyncResult.isSuccess(cached)) return null;
+  const room = cached.value.find((candidate) => candidate.id === ref.roomId);
+  return room ? room.title : null;
+}
+
+/** A collaboration room mention's display, following the room live. */
+export function useRoomMentionDisplay(mentionId: string): RoomMentionDisplay {
+  const ref = roomMentionRef(mentionId);
+  const query = useEnvironmentQuery(
+    ref === null ? null : collabRooms.list({ environmentId: ref.environmentId, input: {} }),
+  );
+  const shells = useQuietThreadShells();
+  return resolveRoomMentionDisplay({
+    ref,
+    rooms: query.data ?? null,
+    isPending: query.isPending,
+    shells,
   });
 }

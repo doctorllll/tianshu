@@ -66,6 +66,9 @@ function RoomForm(props: {
   onClose: () => void;
   initialProjectId?: ProjectId | undefined;
   initialTitle?: string | undefined;
+  initialPresetId?: string | undefined;
+  initialMessage?: string | undefined;
+  initialParallel?: boolean | undefined;
   seedThread?: SeedThreadInput | undefined;
 }) {
   const uiText = useUiText();
@@ -75,11 +78,18 @@ function RoomForm(props: {
     (project) => project.environmentId === props.environmentId && project.archivedAt == null,
   );
   const create = useAtomCommand(collabRooms.create, { reportFailure: false });
+  const post = useAtomCommand(collabRooms.post, { reportFailure: false });
+  const initialPreset =
+    props.seedThread === undefined && props.initialPresetId !== undefined
+      ? COLLAB_ROOM_PRESETS.find((preset) => preset.id === props.initialPresetId)
+      : undefined;
   const [title, setTitle] = useState(props.initialTitle ?? props.seedThread?.title ?? "");
   const [projectId, setProjectId] = useState<string>(
     props.initialProjectId ?? projects[0]?.id ?? "",
   );
-  const [maxHops, setMaxHops] = useState<string>(String(COLLAB_ROOM_DEFAULT_MAX_HOPS));
+  const [maxHops, setMaxHops] = useState<string>(
+    String(initialPreset?.maxHops ?? COLLAB_ROOM_DEFAULT_MAX_HOPS),
+  );
   const [members, setMembers] = useState<ReadonlyArray<DraftMember>>(() => {
     if (props.seedThread) {
       const seedTarget =
@@ -105,6 +115,14 @@ function RoomForm(props: {
         },
       ];
     }
+    if (initialPreset !== undefined) {
+      return buildPresetDraftMembers({
+        preset: initialPreset,
+        providers,
+        startKey: 1,
+        translate: (key) => uiText(key),
+      });
+    }
     const first = defaultTargetForSeat(providers, 0);
     const exclude = new Set(first ? [first.providerInstanceId] : []);
     return [
@@ -112,7 +130,9 @@ function RoomForm(props: {
       { key: 2, name: "", strength: "", target: defaultTargetForSeat(providers, 1, exclude) },
     ];
   });
-  const [nextKey, setNextKey] = useState(3);
+  const [nextKey, setNextKey] = useState(() =>
+    initialPreset ? initialPreset.members.length + 1 : 3,
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
@@ -161,6 +181,23 @@ function RoomForm(props: {
     });
     setWorking(false);
     if (result._tag === "Success") {
+      const initialMessage = props.initialMessage?.trim();
+      if (initialMessage) {
+        const posted = await post({
+          environmentId: props.environmentId,
+          input: {
+            roomId: result.value.roomId,
+            text: initialMessage,
+            ...(props.initialParallel ? { parallel: true } : {}),
+          },
+        });
+        if (posted._tag !== "Success") {
+          toastManager.add({
+            type: "warning",
+            title: uiText("Could not send the message."),
+          });
+        }
+      }
       props.onClose();
       void navigate({ to: "/rooms/$roomId", params: { roomId: result.value.roomId } });
       return;
@@ -394,6 +431,9 @@ export function NewCollabRoomDialog(props: {
   onOpenChange: (open: boolean) => void;
   initialProjectId?: ProjectId | undefined;
   initialTitle?: string | undefined;
+  initialPresetId?: string | undefined;
+  initialMessage?: string | undefined;
+  initialParallel?: boolean | undefined;
   seedThread?: SeedThreadInput | undefined;
 }) {
   return (
@@ -404,6 +444,9 @@ export function NewCollabRoomDialog(props: {
             environmentId={props.environmentId}
             initialProjectId={props.initialProjectId}
             initialTitle={props.initialTitle}
+            initialPresetId={props.initialPresetId}
+            initialMessage={props.initialMessage}
+            initialParallel={props.initialParallel}
             seedThread={props.seedThread}
             onClose={() => props.onOpenChange(false)}
           />

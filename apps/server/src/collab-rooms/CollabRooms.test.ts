@@ -18,7 +18,14 @@ const input = {
 };
 
 /** The rooms service with a runner that records what it was asked and can be made to fail. */
-const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach?: string } = {}) =>
+const setup = (
+  options: {
+    failCreateAt?: number;
+    failSendTo?: string;
+    failAttach?: string;
+    steerResult?: boolean;
+  } = {},
+) =>
   Effect.gen(function* () {
     const rooms = yield* CollabRooms.make;
     const calls = {
@@ -27,6 +34,11 @@ const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach
       deleted: [] as string[],
       claimed: [] as Array<ReadonlyArray<ChatAttachment>>,
       sent: [] as Array<{
+        member: string;
+        text: string;
+        attachments?: ReadonlyArray<ChatAttachment>;
+      }>,
+      steered: [] as Array<{
         member: string;
         text: string;
         attachments?: ReadonlyArray<ChatAttachment>;
@@ -68,6 +80,15 @@ const setup = (options: { failCreateAt?: number; failSendTo?: string; failAttach
                   ...(attachments ? { attachments } : {}),
                 }),
             ),
+      steerTurn: ({ member, text, attachments }) =>
+        Effect.sync(() => {
+          calls.steered.push({
+            member: member.name,
+            text,
+            ...(attachments ? { attachments } : {}),
+          });
+          return options.steerResult ?? true;
+        }),
       stopTurn: (threadId) => Effect.sync(() => void calls.stopped.push(threadId)),
     });
     return { rooms, calls };
@@ -588,4 +609,32 @@ it.effect("pins, archives (stopping active turns), and auto-unarchives on post",
     yield* rooms.update({ roomId, archived: false });
     assert.strictEqual((yield* onlyRoom(rooms)).archivedAt, null);
   }),
+);
+
+it.effect(
+  "steers an active member mid-turn and falls back to queue when live steer cannot deliver",
+  () =>
+    Effect.gen(function* () {
+      const live = yield* setup({ steerResult: true });
+      const { roomId: liveId } = yield* live.rooms.create(input);
+      yield* live.rooms.post({ roomId: liveId, text: "@Planner start task" });
+      yield* live.rooms.post({ roomId: liveId, text: "@Planner change direction now" });
+      assert.strictEqual(live.calls.steered.length, 1);
+      assert.strictEqual(live.calls.steered[0]?.member, "Planner");
+      assert.include(live.calls.steered[0]?.text ?? "", "change direction now");
+      assert.deepStrictEqual((yield* onlyRoom(live.rooms)).queue, []);
+
+      const fallback = yield* setup({ steerResult: false });
+      const { roomId: fallbackId } = yield* fallback.rooms.create(input);
+      yield* fallback.rooms.post({ roomId: fallbackId, text: "@Planner start task" });
+      yield* fallback.rooms.post({ roomId: fallbackId, text: "@Planner follow up after" });
+      assert.strictEqual(fallback.calls.steered.length, 1);
+      assert.deepStrictEqual((yield* onlyRoom(fallback.rooms)).queue, ["Planner"]);
+      assert.strictEqual((yield* onlyRoom(fallback.rooms)).members[0]?.seen, 1);
+
+      yield* settle(fallback.rooms, "Finished initial part.");
+      assert.strictEqual(fallback.calls.sent.length, 2);
+      assert.strictEqual(fallback.calls.sent[1]?.member, "Planner");
+      assert.include(fallback.calls.sent[1]?.text ?? "", "follow up after");
+    }),
 );

@@ -11,12 +11,19 @@ import { THREAD_PLACEMENT_DRAG_TYPE } from "~/sidebarThreadPlacement";
 
 import { useTodayEditorState } from "../editor/today-editor-context";
 import type { TodayEditorController } from "../editor/today-editor-controller";
-import { encodeThreadMentionId } from "../thread-mention";
+import {
+  ROOM_MENTION_DRAG_TYPE,
+  ROOM_MENTION_KIND,
+  decodeRoomMentionId,
+  encodeThreadMentionId,
+} from "../thread-mention";
 import { TodayMoreAtEndContext } from "./OutlineRow";
 
-/** A sidebar thread row is being dragged. */
-const isThreadDrag = (data: DataTransfer | null) =>
-  !!data && [...data.types].includes(THREAD_PLACEMENT_DRAG_TYPE);
+/** A sidebar thread or collaboration room row is being dragged. */
+const isExternalMentionDrag = (data: DataTransfer | null) =>
+  !!data &&
+  ([...data.types].includes(THREAD_PLACEMENT_DRAG_TYPE) ||
+    [...data.types].includes(ROOM_MENTION_DRAG_TYPE));
 
 /** Default max width of the notes' text column, in px. */
 const TODAY_READABLE_WIDTH = 720;
@@ -47,7 +54,7 @@ export function TodayOutlineSurface(props: {
         controller?.attachSurface(element);
       }}
       onDragOverCapture={(event) => {
-        if (!controller || !isThreadDrag(event.dataTransfer)) return;
+        if (!controller || !isExternalMentionDrag(event.dataTransfer)) return;
         // Captured so the node editor never inserts the dragged title as text.
         event.preventDefault();
         event.stopPropagation();
@@ -60,9 +67,19 @@ export function TodayOutlineSurface(props: {
         }
       }}
       onDropCapture={(event) => {
-        if (!controller || !isThreadDrag(event.dataTransfer)) return;
+        if (!controller || !isExternalMentionDrag(event.dataTransfer)) return;
         event.preventDefault();
         event.stopPropagation();
+        if (event.dataTransfer.types.includes(ROOM_MENTION_DRAG_TYPE)) {
+          const roomMentionId = event.dataTransfer.getData(ROOM_MENTION_DRAG_TYPE);
+          if (!decodeRoomMentionId(roomMentionId)) return controller.leaveExternal();
+          controller.dropExternal(
+            { kind: ROOM_MENTION_KIND, id: roomMentionId },
+            event.clientX,
+            event.clientY,
+          );
+          return;
+        }
         const ref = parseScopedThreadKey(event.dataTransfer.getData(THREAD_PLACEMENT_DRAG_TYPE));
         if (!ref) return controller.leaveExternal();
         controller.dropExternal(

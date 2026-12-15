@@ -10,7 +10,13 @@ import {
   parseTodayPasteText,
   type TodayNodeView,
 } from "../model/outline";
-import { encodeThreadMentionId, readPastedThreadMentionId } from "../thread-mention";
+import {
+  ROOM_MENTION_KIND,
+  encodeRoomMentionId,
+  encodeThreadMentionId,
+  readPastedMentionTarget,
+  readPastedThreadMentionId,
+} from "../thread-mention";
 import {
   blockRange,
   parseTodayClipboard,
@@ -103,6 +109,38 @@ describe("Today block selection", () => {
         },
         {
           start: 10,
+          kind: "session",
+          id: encodeThreadMentionId({ environmentId: "e1", threadId: "s2" }),
+        },
+      ],
+    });
+  });
+
+  it("serializes and linkifies collaboration room mentions alongside thread mentions", async () => {
+    const { linkifyTodayText } = await import("./block-selection");
+    const roomMentionId = encodeRoomMentionId({ environmentId: "e1", roomId: "room-42" });
+    expect(
+      todayMentionMarkdown(
+        { kind: ROOM_MENTION_KIND, id: roomMentionId },
+        { title: "Case [Review]" },
+      ),
+    ).toBe("[@Case \\[Review\\]](tianshu://room/e1/room-42)");
+
+    expect(
+      linkifyTodayText(
+        "check [@Case Review](tianshu://room/e1/room-42) and tianshu://thread/e1/s2",
+        readPastedMentionTarget,
+      ),
+    ).toEqual({
+      text: `check ${TODAY_MENTION_CHAR} and ${TODAY_MENTION_CHAR}`,
+      mentions: [
+        {
+          start: 6,
+          kind: ROOM_MENTION_KIND,
+          id: roomMentionId,
+        },
+        {
+          start: 12,
           kind: "session",
           id: encodeThreadMentionId({ environmentId: "e1", threadId: "s2" }),
         },

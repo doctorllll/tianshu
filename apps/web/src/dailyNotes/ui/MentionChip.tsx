@@ -2,15 +2,20 @@
  * Adapted from LodyAI/Lody (Apache License 2.0): packages/components/src/components/today/today-session-mention.tsx.
  * Modified for Tianshu (Tailwind, thread status from the sidebar's signals).
  */
-import { HandIcon } from "lucide-react";
+import { HandIcon, UsersIcon } from "lucide-react";
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { useUiText } from "~/i18n/useUiText";
 import { cn } from "~/lib/utils";
 
 import { useTodayEditor } from "../editor/today-editor-context";
-import { THREAD_MENTION_KIND } from "../thread-mention";
-import { useThreadMentionDisplay, type ThreadMentionStatus } from "./threadMentionState";
+import { ROOM_MENTION_KIND, THREAD_MENTION_KIND } from "../thread-mention";
+import {
+  useRoomMentionDisplay,
+  useThreadMentionDisplay,
+  type RoomMentionStatus,
+  type ThreadMentionStatus,
+} from "./threadMentionState";
 
 const RING = {
   cx: 6,
@@ -112,6 +117,9 @@ export function TodayMention(props: {
 }) {
   const uiText = useUiText();
   const { mention, selected = false, gaps } = props;
+  if (mention.kind === ROOM_MENTION_KIND && mention.id) {
+    return <RoomMention mentionId={mention.id} selected={selected} gaps={gaps} />;
+  }
   if (mention.kind !== THREAD_MENTION_KIND || !mention.id) {
     return (
       <span
@@ -129,6 +137,77 @@ export function TodayMention(props: {
     );
   }
   return <ThreadMention mentionId={mention.id} selected={selected} gaps={gaps} />;
+}
+
+function RoomStatusGlyph(props: { status: RoomMentionStatus }) {
+  const className = cn(
+    "size-3",
+    props.status === "waiting"
+      ? "text-warning-foreground"
+      : props.status === "running"
+        ? "text-primary"
+        : props.status === "archived"
+          ? "text-muted-foreground/60"
+          : "text-info",
+  );
+  return <UsersIcon className={className} strokeWidth={1.75} aria-hidden />;
+}
+
+function RoomMention(props: { mentionId: string; selected: boolean; gaps: TodayMentionGaps }) {
+  const uiText = useUiText();
+  const controller = useTodayEditor();
+  const display = useRoomMentionDisplay(props.mentionId);
+  const rootProps = {
+    "data-today-mention": "",
+    "data-today-room": props.mentionId,
+    contentEditable: false,
+    onPointerDown: (event: ReactPointerEvent) => event.stopPropagation(),
+  } as const;
+  if (display.state !== "ok") {
+    return (
+      <span
+        className={cn(
+          MENTION_CLASS,
+          gapClass(props.gaps),
+          "italic text-muted-foreground/60",
+          props.selected && "bg-info/25",
+        )}
+        {...rootProps}
+      >
+        {display.state === "missing" ? uiText("Room deleted") : "…"}
+      </span>
+    );
+  }
+  const title = display.title || uiText("Untitled room");
+  const statusLabel = {
+    waiting: uiText("Waiting for you"),
+    running: uiText("Running"),
+    archived: uiText("Archived"),
+    idle: uiText("Idle"),
+  }[display.status];
+  return (
+    <span
+      className={cn(MENTION_CLASS, gapClass(props.gaps), props.selected && "bg-info/25")}
+      {...rootProps}
+      data-today-status={display.status}
+    >
+      <span className="inline-flex h-5 w-3.5 items-center justify-center align-top me-0.5">
+        <RoomStatusGlyph status={display.status} />
+      </span>
+      <span
+        role="button"
+        className={cn(
+          "inline cursor-pointer text-info underline decoration-transparent underline-offset-4 hover:decoration-current",
+          display.status === "archived" && "text-muted-foreground/60",
+        )}
+        aria-label={uiText("Room: {title}, {status}", { title, status: statusLabel })}
+        tabIndex={-1}
+        onClick={(event) => controller?.onOpenRoom?.(props.mentionId, event)}
+      >
+        {title}
+      </span>
+    </span>
+  );
 }
 
 function ThreadMention(props: { mentionId: string; selected: boolean; gaps: TodayMentionGaps }) {

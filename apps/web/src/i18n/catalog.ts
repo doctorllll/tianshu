@@ -10272,4 +10272,41 @@ export const zhCN: Readonly<Record<string, string>> = {
   "{size} · {hits} hits": "{size} · {hits} 次命中",
   "Verified via Wiki Memory Hub": "通过共享记忆库面板复核",
   "Compact bar (icons only)": "精简条（只显示图标圆环）",
+  "Steer live: {targets}": "实时插话：{targets}",
+  "Steer {live}, then {next}": "实时插话 {live}，随后 {next}",
+  "Queue next: {targets}": "本轮后交给：{targets}",
+  "Room deleted": "协作室已删除",
+  "Untitled room": "未命名协作室",
+  "Room: {title}, {status}": "协作室：{title}，{status}",
+  Learn: "学习",
+  "Review in room": "拉进协作室",
+  "Please review this plan independently and point out gaps, edge cases, and suggested improvements:\n\n{plan}":
+    "请各自独立审阅这份方案，直接指出漏洞、边界情况与改进建议：\n\n{plan}",
+  "Open or start a thread first before launching orchestration.":
+    "请先打开或新建一个会话，再启动编排。",
+  "Builder + Explorer + Advisor": "主力 + 探索 + 顾问",
+  "Mid-tier builds, light explores, top model audits": "主力干活，轻兵探路隔噪音，顶配模型按需把关",
+  "Cross-vendor pair": "跨厂双保险",
+  "Two distinct agents: one builds, the other audits":
+    "两个不同厂商/模型搭配：一个构建，一个独立审计",
+  "Plan & approve first": "经典先批后干",
+  "Review the full plan before execution starts": "先审阅完整计划，再手动点开始执行",
+  "Advisor (reviews & unblocks)": "顾问（把关与会诊）",
+  "Builder (executes)": "主力（执行）",
+  "Lightweight model for noisy file & log exploration": "轻模型专门负责翻文件与检索，隔离噪音",
+  "Explorer (optional)": "探索小兵（可选）",
+  "Optional: add a lightweight Explorer to isolate noisy searches.":
+    "可选：加一个轻模型当探索小兵，隔开检索噪音。",
+  "Add Explorer": "加上探索小兵",
+  "Pick a preset or assign Advisor, Builder, and optional Explorer. Strong models only review and unblock, keeping context clean.":
+    "选一组预设，或自行指派顾问、主力与可选探索小兵。强模型只在审计划、卡壳与收尾把关时出场。",
+  "Ready to run your finalized plan directly; the planning step will be skipped.":
+    "已带入定稿计划，点开始后将跳过规划阶段，直接进入执行与验收。",
+  "Start orchestration": "立即启动编排",
+  "Builder + Advisor": "主力 + 顾问",
+  "Sent to executor": "已发给执行方",
+  "Could not send to executor": "未能发给执行方",
+  "Send an interjection to the running executor...": "给运行中的执行方插话补充要求…",
+  "Interject executor": "给执行方插话",
+  Interject: "插话",
 };

@@ -19,6 +19,7 @@ import {
   OrchestrationLoopThreadInput,
   StartOrchestrationLoopInput,
   StartOrchestrationLoopResult,
+  SteerOrchestrationLoopInput,
 } from "./orchestrationLoop.ts";
 import {
   CollabRoomAckResult,
@@ -810,6 +811,7 @@ export const WS_METHODS = {
   startOrchestrationLoop: "orchestrationLoop.start",
   confirmOrchestrationLoop: "orchestrationLoop.confirm",
   stopOrchestrationLoop: "orchestrationLoop.stop",
+  steerOrchestrationLoop: "orchestrationLoop.steer",
   preflightOrchestrationLoop: "orchestrationLoop.preflight",
   subscribeCollabRooms: "subscribeCollabRooms",
   createCollabRoom: "collabRoom.create",
@@ -2211,6 +2213,12 @@ const WsStopOrchestrationLoopRpc = Rpc.make(WS_METHODS.stopOrchestrationLoop, {
   error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
 });
 
+const WsSteerOrchestrationLoopRpc = Rpc.make(WS_METHODS.steerOrchestrationLoop, {
+  payload: SteerOrchestrationLoopInput,
+  success: OrchestrationLoopAckResult,
+  error: Schema.Union([OrchestrationLoopError, EnvironmentAuthorizationError]),
+});
+
 const WsPreflightOrchestrationLoopRpc = Rpc.make(WS_METHODS.preflightOrchestrationLoop, {
   payload: OrchestrationLoopThreadInput,
   success: OrchestrationLoopPreflight,
@@ -2977,6 +2985,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsStartOrchestrationLoopRpc,
   WsConfirmOrchestrationLoopRpc,
   WsStopOrchestrationLoopRpc,
+  WsSteerOrchestrationLoopRpc,
   WsPreflightOrchestrationLoopRpc,
   WsSubscribeCollabRoomsRpc,
   WsCreateCollabRoomRpc,

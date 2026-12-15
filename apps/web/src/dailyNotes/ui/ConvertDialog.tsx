@@ -194,8 +194,10 @@ function ConvertForm(props: {
         environmentId,
         input: {
           threadId,
+          ...(plan.mode === undefined ? {} : { mode: plan.mode }),
           planner: plan.planner,
           executor: plan.executor,
+          ...(plan.explorer ? { explorer: plan.explorer } : {}),
           maxRounds: plan.maxRounds,
           confirmPlan: plan.confirmPlan,
         },

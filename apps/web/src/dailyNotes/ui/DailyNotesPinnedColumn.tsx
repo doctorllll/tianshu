@@ -12,7 +12,7 @@ import {
   useDailyNotesPrefs,
 } from "../state/dailyNotesPrefs";
 import { TodayView } from "./DailyNotesView";
-import { useOpenThreadMention } from "./DailyNotesPage";
+import { useOpenRoomMention, useOpenThreadMention } from "./DailyNotesPage";
 
 /**
  * The daily notes pinned as a column between the sidebar and the main area. The width is kept on
@@ -29,6 +29,7 @@ export function DailyNotesPinnedColumn() {
   const setTarget = useDailyNotesPrefs((prefs) => prefs.setPinnedTarget);
   const compact = useIsMobile();
   const openThread = useOpenThreadMention();
+  const openRoom = useOpenRoomMention();
   const [dragging, setDragging] = useState(false);
   const resize = useResizeDrag<HTMLDivElement>(() => ({
     width,
@@ -61,6 +62,7 @@ export function DailyNotesPinnedColumn() {
         surface="pinned"
         onTogglePin={() => setPinned(false)}
         onOpenThread={openThread}
+        onOpenRoom={openRoom}
       />
       <div
         ref={handleRef}

@@ -8,6 +8,7 @@ import {
   plannerInstruction,
   reviewBlockIn,
   reviewInstruction,
+  startWithPlan,
   step,
 } from "./loopMachine.ts";
 
@@ -261,5 +262,30 @@ describe("reviewBlockIn", () => {
     const block = reviewInstruction({ round: 2, maxRounds: 3 });
     expect(reviewBlockIn(`Delegated task done.\n\n${block}\n\ntrailing`)).toBe(block);
     expect(reviewBlockIn("Delegated task done.")).toBeUndefined();
+  });
+});
+
+describe("advisor mode and startWithPlan", () => {
+  it("frames planner/reviewer as Advisor and includes explorer and stuck-escalation guidance for Builder", () => {
+    const advisorPlan = plannerInstruction(false, "advisor");
+    expect(advisorPlan).toContain("advisor-backed orchestration loop");
+    expect(advisorPlan).toContain("Advisor");
+
+    const advisorLoop = loop({
+      mode: "advisor",
+      explorer: { providerInstanceId: "claudeAgent" as never, model: "haiku", options: [] },
+    });
+    const started = startWithPlan(advisorLoop, "1. Implement X", AT);
+    expect(started.loop.status).toBe("executing");
+    expect(started.loop.round).toBe(1);
+    expect(started.loop.plan).toBe("1. Implement X");
+    expect(started.actions).toHaveLength(1);
+    if (started.actions[0]?.type === "start_executor") {
+      expect(started.actions[0].task).toContain("haiku");
+      expect(started.actions[0].task).toContain("twice in a row");
+    }
+
+    const review = reviewInstruction({ round: 1, maxRounds: 3, mode: "advisor" });
+    expect(review).toContain("independent audit");
   });
 });

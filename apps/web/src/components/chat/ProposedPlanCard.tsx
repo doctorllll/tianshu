@@ -18,7 +18,7 @@ import {
   normalizePlanMarkdownForExport,
 } from "../../proposedPlan";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { requestImplementPlan } from "../../planImplement";
+import { requestLaunchPlan, type PlanLaunchAction } from "../../planImplement";
 import { useUiText } from "~/i18n/useUiText";
 import ChatMarkdown from "../ChatMarkdown";
 import { EllipsisIcon } from "lucide-react";
@@ -70,9 +70,9 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   });
   // The thread's composer leaves plan mode, returns to the execution model and fills in the prompt;
   // sending stays the user's key press, to add notes first.
-  const handleImplement = () => {
+  const handleLaunch = (action: PlanLaunchAction) => {
     if (threadRef === undefined) return;
-    requestImplementPlan(scopedThreadKey(threadRef), planMarkdown);
+    requestLaunchPlan(scopedThreadKey(threadRef), planMarkdown, action);
   };
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
@@ -186,9 +186,32 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             {title}
           </h3>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button size="xs" onClick={handleImplement} disabled={threadRef === undefined}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            data-plan-launch="implement"
+            onClick={() => handleLaunch("implement")}
+            disabled={threadRef === undefined}
+          >
             {uiText("Implement")}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            data-plan-launch="orchestrate"
+            onClick={() => handleLaunch("orchestrate")}
+            disabled={threadRef === undefined}
+          >
+            {uiText("Orchestrate")}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            data-plan-launch="collab_room"
+            onClick={() => handleLaunch("collab_room")}
+            disabled={threadRef === undefined}
+          >
+            {uiText("Review in room")}
           </Button>
           <Menu>
             <MenuTrigger

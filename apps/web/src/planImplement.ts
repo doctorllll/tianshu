@@ -1,9 +1,11 @@
 /**
  * A thread's composer says how it starts an implementation (leave plan mode, return to the
- * execution model, put the plan in the prompt); a plan card, which does not hold any of that,
- * asks for it by thread key.
+ * execution model, put the plan in the prompt, launch an orchestration loop, or send to a
+ * collaboration room); a plan card, which does not hold any of that, asks for it by thread key.
  */
-type Implementer = (planMarkdown: string) => void;
+export type PlanLaunchAction = "implement" | "orchestrate" | "collab_room";
+
+type Implementer = (planMarkdown: string, action: PlanLaunchAction) => void;
 
 const implementers = new Map<string, Implementer>();
 
@@ -15,9 +17,13 @@ export function registerPlanImplementer(threadKey: string, implementer: Implemen
 }
 
 /** True when the thread's composer took the request. */
-export function requestImplementPlan(threadKey: string, planMarkdown: string): boolean {
+export function requestLaunchPlan(
+  threadKey: string,
+  planMarkdown: string,
+  action: PlanLaunchAction = "implement",
+): boolean {
   const implementer = implementers.get(threadKey);
   if (implementer === undefined) return false;
-  implementer(planMarkdown);
+  implementer(planMarkdown, action);
   return true;
 }

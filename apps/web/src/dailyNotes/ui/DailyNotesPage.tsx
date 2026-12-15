@@ -9,7 +9,7 @@ import { useIsMobile } from "~/hooks/useMediaQuery";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { todayRouteOutcome } from "../model/dates";
-import { decodeThreadMentionId } from "../thread-mention";
+import { decodeRoomMentionId, decodeThreadMentionId } from "../thread-mention";
 import { useDailyNotesPrefs } from "../state/dailyNotesPrefs";
 import { TodayView, type TodayViewTarget } from "./DailyNotesView";
 
@@ -28,6 +28,19 @@ export function useOpenThreadMention() {
   };
 }
 
+/** Opens the collaboration room a mention points at in the main area. */
+export function useOpenRoomMention() {
+  const navigate = useNavigate();
+  return (mentionId: string) => {
+    const ref = decodeRoomMentionId(mentionId);
+    if (!ref) return;
+    void navigate({
+      to: "/rooms/$roomId",
+      params: { roomId: ref.roomId },
+    });
+  };
+}
+
 /**
  * The daily notes as a page of the main area (route `/daily-notes`). With the experiment off the
  * route leaves; while the notes are pinned it hands its day to the column instead.
@@ -36,6 +49,7 @@ export function DailyNotesPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: "/_chat/daily-notes" });
   const openThread = useOpenThreadMention();
+  const openRoom = useOpenRoomMention();
   const navigateToMainApp = useNavigateToMainApp();
   const enabled = useDailyNotesPrefs((prefs) => prefs.enabled);
   const pinned = useDailyNotesPrefs((prefs) => prefs.pinned);
@@ -66,6 +80,7 @@ export function DailyNotesPage() {
             void navigateToMainApp();
           }}
           onOpenThread={openThread}
+          onOpenRoom={openRoom}
         />
       </div>
     </SidebarInset>

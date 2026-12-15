@@ -115,3 +115,48 @@ describe("OrchestrationLoops continuing a blocked loop", () => {
     }),
   );
 });
+
+describe("OrchestrationLoops direct-plan start and mid-run steer", () => {
+  it.effect(
+    "starts execution immediately with initialPlan and steers an executing child thread",
+    () =>
+      Effect.gen(function* () {
+        const loops = yield* OrchestrationLoops.make;
+        const seen: LoopAction[] = [];
+        yield* loops.setRunner((_loop, action) => {
+          seen.push(action);
+          return Effect.succeed({ childThreadId: CHILD, taskId: "task-1" });
+        });
+        yield* loops.start({
+          threadId: THREAD,
+          mode: "advisor",
+          planner: target,
+          executor: target,
+          explorer: { providerInstanceId: "agent", model: "haiku", options: [] } as never,
+          maxRounds: 3,
+          confirmPlan: false,
+          initialPlan: "Execute approved plan directly",
+        });
+        const current = yield* latest(loops);
+        assert.strictEqual(current?.status, "executing");
+        assert.strictEqual(current?.mode, "advisor");
+        assert.strictEqual(current?.plan, "Execute approved plan directly");
+        assert.strictEqual(current?.childThreadId, CHILD);
+        assert.strictEqual(seen[0]?.type, "start_executor");
+
+        yield* loops.steer({ threadId: THREAD, text: "focus on error handling" });
+        assert.strictEqual(seen[1]?.type, "steer_executor");
+        if (seen[1]?.type === "steer_executor") {
+          assert.strictEqual(seen[1].text, "focus on error handling");
+        }
+
+        // A steer failure must not terminate the running loop.
+        yield* loops.setRunner(() => Effect.fail({ message: "busy right now" }));
+        const steerError = yield* loops
+          .steer({ threadId: THREAD, text: "try again" })
+          .pipe(Effect.flip);
+        assert.strictEqual(steerError.message, "busy right now");
+        assert.strictEqual((yield* latest(loops))?.status, "executing");
+      }),
+  );
+});

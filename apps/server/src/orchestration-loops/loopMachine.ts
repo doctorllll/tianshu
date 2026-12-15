@@ -3,7 +3,12 @@
  * loop and the actions the server must carry out come out. Nothing here touches threads or the
  * disk, so every transition can be tested alone.
  */
-import type { OrchestrationLoop, OrchestrationLoopStatus } from "@t3tools/contracts";
+import type {
+  OrchestrationLoop,
+  OrchestrationLoopMode,
+  OrchestrationLoopStatus,
+  OrchestrationLoopTarget,
+} from "@t3tools/contracts";
 
 export type LoopEvent =
   /** A planner run ended. `plan` is its proposed plan, or its last reply when it wrote none. */
@@ -30,6 +35,7 @@ export type LoopAction =
   | { readonly type: "start_executor"; readonly task: string }
   /** `tag` keeps a second message in the same round from being taken for the first. */
   | { readonly type: "send_feedback"; readonly text: string; readonly tag?: string }
+  | { readonly type: "steer_executor"; readonly text: string }
   | { readonly type: "stop_runs" };
 
 export interface LoopStep {
@@ -86,7 +92,24 @@ export function parseVerdict(text: string): { verdict: Verdict; body: string } {
  * The executor sub-session's first message. It opens with plain words, because the native apps
  * title a session by its first message.
  */
-function executorTask(plan: string): string {
+function executorTask(
+  plan: string,
+  options?: {
+    readonly mode?: OrchestrationLoopMode;
+    readonly explorer?: OrchestrationLoopTarget;
+  },
+): string {
+  const advisorGuidance =
+    options?.mode === "advisor"
+      ? [
+          ...(options.explorer === undefined
+            ? []
+            : [
+                `To keep noisy file/log searches out of your main context window, delegate broad codebase or document exploration to a lightweight sub-session using ${options.explorer.providerInstanceId} (${options.explorer.model}) and bring only concise findings back.`,
+              ]),
+          `If you hit the exact same error or failing verification twice in a row, stop retrying blindly and report the exact error/blocker so the Advisor can diagnose and unblock it.`,
+        ]
+      : [];
   return [
     `Carry out this plan in the current checkout.`,
     ``,
@@ -95,7 +118,8 @@ function executorTask(plan: string): string {
     `</plan>`,
     ``,
     `<tianshu_loop role="executor">`,
-    `The whole plan is yours, including any groundwork it mentions: gathering or organising materials, creating folders and files, setting up tools. Nobody has done any of it for you; the planner only plans and reviews. If something blocks you (no access, missing files or information), say so at the start of your reply instead of guessing.`,
+    `The whole plan is yours, including any groundwork it mentions: gathering or organising materials, creating folders and files, setting up tools. Nobody has done any of it for you; the ${options?.mode === "advisor" ? "advisor" : "planner"} only plans and reviews. If something blocks you (no access, missing files or information), say so at the start of your reply instead of guessing.`,
+    ...advisorGuidance,
     `When you finish, reply with what you changed, the files you touched and how you verified it. A reviewer checks your work afterwards and may send you back with findings.`,
     `</tianshu_loop>`,
   ].join("\n");
@@ -105,10 +129,12 @@ function executorTask(plan: string): string {
  * Added to the planner's prompt while it writes the plan. Every step, groundwork included,
  * belongs to the executor: the planner never acts, so the plan must not leave it any step.
  */
-export function plannerInstruction(confirmPlan: boolean): string {
+export function plannerInstruction(confirmPlan: boolean, mode?: OrchestrationLoopMode): string {
   return [
     `<tianshu_loop role="planner">`,
-    `This thread is an orchestration loop. You only plan, and later review. A separate executor agent carries out the whole plan, including every preparatory step: gathering and organising materials, creating folders and files, setting tools up, running commands. Do none of it yourself and give no step to yourself.`,
+    mode === "advisor"
+      ? `This thread is an advisor-backed orchestration loop. You act as the Advisor: write a concise execution brief and guardrails (goal, hard constraints, files not to touch, and acceptance checks) without micromanaging routine implementation details. A separate Builder agent carries out the work, and you will review its final diff/output or advise if it gets stuck.`
+      : `This thread is an orchestration loop. You only plan, and later review. A separate executor agent carries out the whole plan, including every preparatory step: gathering and organising materials, creating folders and files, setting tools up, running commands. Do none of it yourself and give no step to yourself.`,
     confirmPlan
       ? `The user confirms your plan before the executor starts.`
       : `The executor starts by itself as soon as your plan is ready; the user has nothing to press.`,
@@ -158,11 +184,15 @@ function executorResume(input: Pick<OrchestrationLoop, "round" | "maxRounds">): 
 }
 
 /** Added to the planner's wake-up message after the executor finished, so it reviews. */
-export function reviewInstruction(loop: Pick<OrchestrationLoop, "round" | "maxRounds">): string {
+export function reviewInstruction(
+  loop: Pick<OrchestrationLoop, "round" | "maxRounds" | "mode">,
+): string {
   const last = loop.round >= loop.maxRounds;
   return [
     `<tianshu_loop role="reviewer" round="${loop.round}" max="${loop.maxRounds}">`,
-    `The sub-session above carried out your plan. Check its work yourself and change nothing: read the files and the diff, and run read-only commands and tests. Then begin your reply with exactly one line: \`VERDICT: PASS\`, \`VERDICT: FAIL\` or \`VERDICT: BLOCKED\`.`,
+    loop.mode === "advisor"
+      ? `The Builder sub-session above carried out your brief. Perform an independent audit without changing files yourself: inspect the real files, git diff, and run read-only checks/tests. If the Builder hit repeated failures, diagnose the root cause concisely with exact next steps. Then begin your reply with exactly one line: \`VERDICT: PASS\`, \`VERDICT: FAIL\` or \`VERDICT: BLOCKED\`.`
+      : `The sub-session above carried out your plan. Check its work yourself and change nothing: read the files and the diff, and run read-only commands and tests. Then begin your reply with exactly one line: \`VERDICT: PASS\`, \`VERDICT: FAIL\` or \`VERDICT: BLOCKED\`.`,
     `- PASS: only when the plan's goal is really met. Continue below that line with the final report for the user: what was done, what changed, how you verified it, and anything left open.`,
     `- FAIL: the executor did work but it is wrong or incomplete in ways it can fix. Continue below that line with the specific findings, most important first. Your reply goes straight back to the executor.`,
     `- BLOCKED: the executor could not do the work, or did none of it, because of something it cannot fix itself (no access to a folder or tool, missing files or information, a sandbox or permission limit). Sending it back would change nothing. Continue below that line with what is blocking it and what the user must provide or change. Never answer PASS for work that was not done.`,
@@ -201,8 +231,21 @@ function touch(
 function startExecutor(loop: OrchestrationLoop, plan: string, at: string): LoopStep {
   return {
     loop: touch(loop, at, { status: "executing", round: 1, plan, note: null }),
-    actions: [{ type: "start_executor", task: executorTask(plan) }],
+    actions: [
+      {
+        type: "start_executor",
+        task: executorTask(plan, {
+          ...(loop.mode === undefined ? {} : { mode: loop.mode }),
+          ...(loop.explorer === undefined ? {} : { explorer: loop.explorer }),
+        }),
+      },
+    ],
   };
+}
+
+/** Starts execution directly from a pre-approved plan, skipping the planning stage. */
+export function startWithPlan(loop: OrchestrationLoop, plan: string, at: string): LoopStep {
+  return startExecutor(loop, plan, at);
 }
 
 /** A blocked loop is not active, but the user can say the blocker is fixed: same executor, same round. */

@@ -83,6 +83,15 @@ export interface CollabRoomRunner {
     readonly text: string;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) => Effect.Effect<void, RunnerFailure>;
+  /** Injects a mid-turn interjection into a member's currently running turn; returns false if unavailable. */
+  readonly steerTurn?: (input: {
+    readonly roomId: string;
+    readonly projectId: ProjectId;
+    readonly member: CollabRoomMember;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly attachments?: ReadonlyArray<ChatAttachment>;
+  }) => Effect.Effect<boolean, RunnerFailure>;
   readonly stopTurn: (threadId: ThreadId) => Effect.Effect<void, RunnerFailure>;
   /** A title for a room from its first message, as a new thread gets one; none when it fails. */
   readonly titleFor?: (input: {
@@ -180,7 +189,7 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
   const runActions = Effect.fn("CollabRooms.runActions")(function* (
     room: CollabRoom,
     actions: ReadonlyArray<RoomAction>,
-  ) {
+  ): Effect.fn.Return<void> {
     const run = yield* awaitRunner;
     for (const action of actions) {
       if (action.type === "stop_turn") {
@@ -192,6 +201,48 @@ const makeWith = Effect.fn("CollabRooms.make")(function* (store: CollabRoomStore
               }),
             ),
           );
+        }
+        continue;
+      }
+      if (action.type === "steer_turn") {
+        const steered =
+          run === undefined || run.steerTurn === undefined
+            ? false
+            : yield* run
+                .steerTurn({
+                  roomId: room.id,
+                  projectId: room.projectId,
+                  member: action.member,
+                  messageId: action.messageId,
+                  text: action.text,
+                  ...(action.attachments && action.attachments.length > 0
+                    ? { attachments: action.attachments }
+                    : {}),
+                })
+                .pipe(
+                  Effect.catch((error) =>
+                    Effect.logWarning("could not steer a room member's turn", {
+                      roomId: room.id,
+                      member: action.member.name,
+                      message: error.message,
+                    }).pipe(Effect.as(false)),
+                  ),
+                );
+        if (!steered) {
+          const current = yield* find(room.id);
+          if (current === undefined) return;
+          const result = step(current, {
+            type: "steer_not_delivered",
+            member: action.member.name,
+            previousSeen: action.previousSeen,
+            at: yield* now,
+          });
+          if (result.room !== current) {
+            yield* replace(result.room);
+            if (result.actions.length > 0) {
+              yield* runActions(result.room, result.actions);
+            }
+          }
         }
         continue;
       }

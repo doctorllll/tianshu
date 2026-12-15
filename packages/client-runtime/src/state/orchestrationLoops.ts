@@ -29,6 +29,10 @@ export function createOrchestrationLoopAtoms<R, E>(
       label: "environment-data:orchestration-loops:stop",
       tag: WS_METHODS.stopOrchestrationLoop,
     }),
+    steer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration-loops:steer",
+      tag: WS_METHODS.steerOrchestrationLoop,
+    }),
     /** What would stop or hold up the executor, read again every few seconds while it is shown. */
     preflight: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration-loops:preflight",

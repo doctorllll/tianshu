@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   ModelSelection,
   OrchestrationLoop,
+  OrchestrationLoopMode,
   OrchestrationLoopTarget,
   ProviderInstanceId,
   RuntimeMode,
@@ -11,7 +12,7 @@ import type {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import { WorkflowIcon } from "lucide-react";
+import { SendHorizontalIcon, WorkflowIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useScratchProject } from "~/hooks/useScratchProject";
@@ -36,10 +37,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
+import {
+  ORCHESTRATION_PRESETS,
+  buildOrchestrationPresetConfig,
+  type OrchestrationPresetId,
+} from "./orchestrationPresets";
 import { defaultEffort, subSessionEffortControl } from "./SubSessionButton";
 import { resolveCompatibleRuntimeMode, resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { defaultSubSessionModel, rankSubSessionAgents } from "./subSessionPrompt";
@@ -276,14 +283,20 @@ const ROUND_CHOICES = ["1", "2", "3", "4", "5"] as const;
 
 /** What the dialog and the convert-to-task dialog edit: the roles, the rounds and the gate. */
 export interface OrchestrationDraft {
+  readonly mode: OrchestrationLoopMode;
+  readonly setMode: (value: OrchestrationLoopMode) => void;
   readonly planner: OrchestrationLoopTarget | null;
   readonly executor: OrchestrationLoopTarget | null;
+  readonly explorer: OrchestrationLoopTarget | null;
   readonly setPlanner: (value: OrchestrationLoopTarget) => void;
   readonly setExecutor: (value: OrchestrationLoopTarget) => void;
+  readonly setExplorer: (value: OrchestrationLoopTarget | null) => void;
   readonly rounds: string;
   readonly setRounds: (value: string) => void;
   readonly confirmPlan: boolean;
   readonly setConfirmPlan: (value: boolean) => void;
+  readonly activePreset: OrchestrationPresetId | null;
+  readonly applyPreset: (presetId: OrchestrationPresetId) => void;
   /** The finished choice, or null while an agent has no model to pick. */
   readonly config: OrchestrationConfig | null;
 }
@@ -292,10 +305,24 @@ export function useOrchestrationDraft(
   providers: ReadonlyArray<ServerProvider>,
   saved: OrchestrationConfig | null,
 ): OrchestrationDraft {
-  const [planner, setPlanner] = useState<OrchestrationLoopTarget | null>(saved?.planner ?? null);
-  const [executor, setExecutor] = useState<OrchestrationLoopTarget | null>(saved?.executor ?? null);
-  const [rounds, setRounds] = useState<string>(String(saved?.maxRounds ?? DEFAULT_MAX_ROUNDS));
-  const [confirmPlan, setConfirmPlan] = useState(saved?.confirmPlan ?? true);
+  const initialDefault = saved ?? buildOrchestrationPresetConfig("advisor-trio", providers);
+  const [mode, setMode] = useState<OrchestrationLoopMode>(initialDefault?.mode ?? "advisor");
+  const [planner, setPlanner] = useState<OrchestrationLoopTarget | null>(
+    initialDefault?.planner ?? null,
+  );
+  const [executor, setExecutor] = useState<OrchestrationLoopTarget | null>(
+    initialDefault?.executor ?? null,
+  );
+  const [explorer, setExplorer] = useState<OrchestrationLoopTarget | null>(
+    initialDefault?.explorer ?? null,
+  );
+  const [rounds, setRounds] = useState<string>(
+    String(initialDefault?.maxRounds ?? DEFAULT_MAX_ROUNDS),
+  );
+  const [confirmPlan, setConfirmPlan] = useState(initialDefault?.confirmPlan ?? false);
+  const [activePreset, setActivePreset] = useState<OrchestrationPresetId | null>(() =>
+    saved === null ? "advisor-trio" : null,
+  );
   const firstAgent = rankSubSessionAgents(providers, 0)[0]?.provider;
   const fallback = (): OrchestrationLoopTarget | null => {
     const model = defaultSubSessionModel(firstAgent);
@@ -310,21 +337,58 @@ export function useOrchestrationDraft(
   };
   const plannerValue = planner ?? fallback();
   const executorValue = executor ?? fallback();
+  const applyPreset = (presetId: OrchestrationPresetId) => {
+    const built = buildOrchestrationPresetConfig(presetId, providers);
+    if (built === null) return;
+    setMode(built.mode ?? "advisor");
+    setPlanner(built.planner);
+    setExecutor(built.executor);
+    setExplorer(built.explorer ?? null);
+    setRounds(String(built.maxRounds));
+    setConfirmPlan(built.confirmPlan);
+    setActivePreset(presetId);
+  };
   return {
+    mode,
+    setMode: (next) => {
+      setMode(next);
+      setActivePreset(null);
+    },
     planner: plannerValue,
     executor: executorValue,
-    setPlanner,
-    setExecutor,
+    explorer,
+    setPlanner: (value) => {
+      setPlanner(value);
+      setActivePreset(null);
+    },
+    setExecutor: (value) => {
+      setExecutor(value);
+      setActivePreset(null);
+    },
+    setExplorer: (value) => {
+      setExplorer(value);
+      setActivePreset(null);
+    },
     rounds,
-    setRounds,
+    setRounds: (value) => {
+      setRounds(value);
+      setActivePreset(null);
+    },
     confirmPlan,
-    setConfirmPlan,
+    setConfirmPlan: (value) => {
+      setConfirmPlan(value);
+      setActivePreset(null);
+    },
+    activePreset,
+    applyPreset,
     config:
       plannerValue === null || executorValue === null
         ? null
         : {
+            mode,
             planner: plannerValue,
             executor: executorValue,
+            explorer,
             maxRounds: Number(rounds),
             confirmPlan,
           },
@@ -332,8 +396,8 @@ export function useOrchestrationDraft(
 }
 
 /**
- * Who plans and who carries the plan out (agent, model, thinking level and permissions each), how
- * many review rounds are allowed, and whether the plan waits for the user.
+ * Who plans/advises, who builds (and optionally explores), how many review rounds are allowed,
+ * and whether the plan waits for the user.
  */
 export function OrchestrationFields(props: {
   providers: ReadonlyArray<ServerProvider>;
@@ -341,21 +405,96 @@ export function OrchestrationFields(props: {
 }) {
   const uiText = useUiText();
   const { draft } = props;
+  const firstAgent = rankSubSessionAgents(props.providers, 0)[0]?.provider;
+  const explorerFallback = () => {
+    const built = buildOrchestrationPresetConfig("advisor-trio", props.providers);
+    if (built?.explorer) return built.explorer;
+    const model = defaultSubSessionModel(firstAgent);
+    if (firstAgent === undefined || model === null) return null;
+    return {
+      providerInstanceId: firstAgent.instanceId as ProviderInstanceId,
+      model,
+      options: [],
+    };
+  };
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5" data-orchestration-presets="">
+        <Label>{uiText("Presets")}</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {ORCHESTRATION_PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              type="button"
+              size="xs"
+              variant={draft.activePreset === preset.id ? "secondary" : "outline"}
+              data-orchestration-preset={preset.id}
+              title={uiText(preset.descriptionKey)}
+              onClick={() => draft.applyPreset(preset.id)}
+            >
+              {uiText(preset.labelKey)}
+            </Button>
+          ))}
+        </div>
+      </div>
       <AgentModelEffortPicker
-        label={uiText("Planner")}
+        label={
+          draft.mode === "advisor" ? uiText("Advisor (reviews & unblocks)") : uiText("Planner")
+        }
         providers={props.providers}
         value={draft.planner}
         onChange={draft.setPlanner}
       />
       <AgentModelEffortPicker
-        label={uiText("Executor")}
+        label={draft.mode === "advisor" ? uiText("Builder (executes)") : uiText("Executor")}
         providers={props.providers}
         value={draft.executor}
         defaultMode="full-access"
         onChange={draft.setExecutor}
       />
+      {draft.mode === "advisor" ? (
+        draft.explorer !== null ? (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground text-xs">
+                {uiText("Lightweight model for noisy file & log exploration")}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => draft.setExplorer(null)}
+              >
+                {uiText("Remove")}
+              </Button>
+            </div>
+            <AgentModelEffortPicker
+              label={uiText("Explorer (optional)")}
+              providers={props.providers}
+              value={draft.explorer}
+              onChange={draft.setExplorer}
+            />
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">
+              {uiText("Optional: add a lightweight Explorer to isolate noisy searches.")}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-orchestration-add-explorer=""
+              onClick={() => {
+                const picked = explorerFallback();
+                if (picked !== null) draft.setExplorer(picked);
+              }}
+            >
+              {uiText("Add Explorer")}
+            </Button>
+          </div>
+        )
+      ) : null}
       <div className="flex items-center gap-3">
         <Label className="shrink-0">{uiText("Review rounds at most")}</Label>
         <Select
@@ -399,8 +538,10 @@ export function OrchestrationDialog(props: {
   /** Applies the planner's model, permissions and plan mode to the composer, once saved. */
   onEnabled: (planner: OrchestrationLoopTarget) => void;
   onDisabled: () => void;
+  onStartWithPlan?: (config: OrchestrationConfig, planMarkdown: string) => void;
 }) {
   const open = useOrchestrationStore((state) => state.dialogKey === props.composerKey);
+  const pendingInitialPlan = useOrchestrationStore((state) => state.pendingInitialPlan);
   const saved = useOrchestrationStore(
     (state) => state.configByKey[props.composerKey] ?? state.last,
   );
@@ -422,14 +563,20 @@ export function OrchestrationDialog(props: {
             providers={props.providers}
             saved={saved}
             enabled={enabled}
+            pendingInitialPlan={pendingInitialPlan}
             onCancel={closeDialog}
             onTurnOff={() => {
               disable(props.composerKey);
               props.onDisabled();
             }}
             onSave={(config) => {
+              const planToStart = pendingInitialPlan;
               enable(props.composerKey, config);
-              props.onEnabled(config.planner);
+              if (planToStart !== null && props.onStartWithPlan !== undefined) {
+                props.onStartWithPlan(config, planToStart);
+              } else {
+                props.onEnabled(config.planner);
+              }
             }}
           />
         ) : null}
@@ -442,6 +589,7 @@ function OrchestrationForm(props: {
   providers: ReadonlyArray<ServerProvider>;
   saved: OrchestrationConfig | null;
   enabled: boolean;
+  pendingInitialPlan: string | null;
   onCancel: () => void;
   onTurnOff: () => void;
   onSave: (config: OrchestrationConfig) => void;
@@ -454,12 +602,21 @@ function OrchestrationForm(props: {
         <DialogTitle>{uiText("Orchestration")}</DialogTitle>
         <DialogDescription>
           {uiText(
-            "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.",
+            "Pick a preset or assign Advisor, Builder, and optional Explorer. Strong models only review and unblock, keeping context clean.",
           )}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <OrchestrationFields providers={props.providers} draft={draft} />
+        <div className="flex flex-col gap-3">
+          {props.pendingInitialPlan !== null ? (
+            <div className="rounded-md border border-info/40 bg-info/10 px-3 py-2 text-xs text-foreground">
+              {uiText(
+                "Ready to run your finalized plan directly; the planning step will be skipped.",
+              )}
+            </div>
+          ) : null}
+          <OrchestrationFields providers={props.providers} draft={draft} />
+        </div>
       </DialogPanel>
       <DialogFooter>
         {props.enabled ? (
@@ -476,7 +633,9 @@ function OrchestrationForm(props: {
             if (draft.config !== null) props.onSave(draft.config);
           }}
         >
-          {uiText("Use orchestration")}
+          {props.pendingInitialPlan !== null
+            ? uiText("Start orchestration")
+            : uiText("Use orchestration")}
         </Button>
       </DialogFooter>
     </>
@@ -538,9 +697,12 @@ export function OrchestrationLoopBar(props: {
   const loop = useThreadOrchestrationLoop(props.environmentId, props.threadId);
   const confirm = useAtomCommand(orchestrationLoops.confirm);
   const stop = useAtomCommand(orchestrationLoops.stop);
+  const steer = useAtomCommand(orchestrationLoops.steer, { reportFailure: false });
   const openDialog = useOrchestrationStore((state) => state.openDialog);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [steerText, setSteerText] = useState("");
+  const [steering, setSteering] = useState(false);
   if (loop === undefined || dismissed === loop.id) return null;
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -589,6 +751,11 @@ export function OrchestrationLoopBar(props: {
       <div className="flex min-w-0 items-center gap-2">
         <WorkflowIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-medium">{title}</span>
+        {loop.mode === "advisor" ? (
+          <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-2xs">
+            {uiText("Builder + Advisor")}
+          </span>
+        ) : null}
         <span className="ml-auto min-w-0 truncate text-muted-foreground text-xs">
           {agentLabel(props.providers, loop.planner)} → {agentLabel(props.providers, loop.executor)}
         </span>
@@ -631,6 +798,50 @@ export function OrchestrationLoopBar(props: {
         </div>
       )}
       {loop.note ? <div className="text-muted-foreground text-xs">{uiText(loop.note)}</div> : null}
+      {loop.status === "executing" && loop.childThreadId !== null ? (
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = steerText.trim();
+            if (text === "" || steering) return;
+            setSteering(true);
+            void steer({
+              environmentId: props.environmentId,
+              input: { threadId: props.threadId, text },
+            }).then((result) => {
+              setSteering(false);
+              if (result._tag === "Success") {
+                setSteerText("");
+                toastManager.add({ type: "success", title: uiText("Sent to executor") });
+              } else {
+                toastManager.add({
+                  type: "error",
+                  title: uiText("Could not send to executor"),
+                });
+              }
+            });
+          }}
+        >
+          <Input
+            size="compact"
+            value={steerText}
+            placeholder={uiText("Send an interjection to the running executor...")}
+            aria-label={uiText("Interject executor")}
+            disabled={steering}
+            onChange={(event) => setSteerText(event.currentTarget.value)}
+          />
+          <Button
+            type="submit"
+            size="xs"
+            variant="outline"
+            disabled={steering || steerText.trim() === ""}
+          >
+            <SendHorizontalIcon className="size-3.5" />
+            {uiText("Interject")}
+          </Button>
+        </form>
+      ) : null}
       <div className="flex justify-end gap-2">
         {loop.status === "plan_ready" ? (
           <>
@@ -733,8 +944,10 @@ export function useOrchestrationBeforeSend(input: {
       environmentId: input.environmentId,
       input: {
         threadId: input.threadId,
+        ...(config.mode === undefined ? {} : { mode: config.mode }),
         planner: config.planner,
         executor: config.executor,
+        ...(config.explorer ? { explorer: config.explorer } : {}),
         maxRounds: config.maxRounds,
         confirmPlan: config.confirmPlan,
       },

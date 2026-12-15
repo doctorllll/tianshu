@@ -141,6 +141,81 @@ describe("step: the user speaks", () => {
     expect(result.room.queue).toEqual(["Writer"]);
     expect(result.room.hops).toBe(0);
   });
+
+  it("steers an active member immediately when @mentioned mid-turn and defaults plain interjections to a solo active speaker", () => {
+    const busy = step(room({ lastSpeaker: "Writer" }), {
+      type: "user_posted",
+      text: "@Planner go",
+      at: AT,
+    }).room;
+    const steered = step(busy, {
+      type: "user_posted",
+      text: "@Planner @Writer adjust the plan first",
+      at: AT,
+    });
+    expect(steered.actions).toHaveLength(1);
+    expect(steered.actions[0]).toMatchObject({
+      type: "steer_turn",
+      member: { name: "Planner", seen: 2 },
+      previousSeen: 1,
+    });
+    if (steered.actions[0]?.type === "steer_turn") {
+      expect(steered.actions[0].text).toContain("Mid-turn interjection");
+      expect(steered.actions[0].text).toContain("adjust the plan first");
+    }
+    expect(steered.room.queue).toEqual(["Writer"]);
+    expect(steered.room.hops).toBe(0);
+
+    // Without an @, a solo active speaker (Planner) receives the steer even when lastSpeaker was Writer.
+    const plainInterjection = step(steered.room, {
+      type: "user_posted",
+      text: "keep section two short",
+      at: AT,
+    });
+    expect(plainInterjection.actions).toMatchObject([
+      {
+        type: "steer_turn",
+        member: { name: "Planner", seen: 3 },
+        previousSeen: 2,
+      },
+    ]);
+    expect(plainInterjection.room.queue).toEqual([]);
+  });
+
+  it("falls back cleanly when steer_not_delivered fires while active or after turning idle", () => {
+    const busy = step(room(), { type: "user_posted", text: "@Planner go", at: AT }).room;
+    const steered = step(busy, {
+      type: "user_posted",
+      text: "@Planner @Writer adjust",
+      at: AT,
+    });
+    const activeFallback = step(steered.room, {
+      type: "steer_not_delivered",
+      member: "Planner",
+      previousSeen: 1,
+      at: AT,
+    });
+    expect(activeFallback.actions).toEqual([]);
+    expect(activeFallback.room.members[0]?.seen).toBe(1);
+    expect(activeFallback.room.queue).toEqual(["Planner", "Writer"]);
+
+    // If the turn finished just before the steer ran, steer_not_delivered starts the queued follow-up immediately.
+    const idleRoom = {
+      ...steered.room,
+      status: "idle" as const,
+      active: null,
+      activeTurns: [],
+    };
+    const idleFallback = step(idleRoom, {
+      type: "steer_not_delivered",
+      member: "Planner",
+      previousSeen: 1,
+      at: AT,
+    });
+    expect(idleFallback.room.status).toBe("running");
+    expect(idleFallback.room.active?.member).toBe("Planner");
+    expect(sent(idleFallback.actions)).toHaveLength(1);
+  });
 });
 
 describe("step: a member's turn ends", () => {

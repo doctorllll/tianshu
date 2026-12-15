@@ -37,6 +37,15 @@ export type RoomAction =
       readonly text: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
     }
+  /** Steer a member's currently running turn with a mid-turn interjection. */
+  | {
+      readonly type: "steer_turn";
+      readonly member: CollabRoomMember;
+      readonly previousSeen: number;
+      readonly messageId: MessageId;
+      readonly text: string;
+      readonly attachments?: ReadonlyArray<ChatAttachment>;
+    }
   /** Interrupt the member working now. */
   | { readonly type: "stop_turn"; readonly threadId: ThreadId };
 
@@ -62,6 +71,13 @@ export type RoomEvent =
       readonly type: "turn_not_started";
       readonly messageId: MessageId;
       readonly detail: string;
+      readonly at: string;
+    }
+  /** A mid-turn steer could not be delivered live; fall back to queuing the member. */
+  | {
+      readonly type: "steer_not_delivered";
+      readonly member: string;
+      readonly previousSeen: number;
       readonly at: string;
     }
   | { readonly type: "stop"; readonly at: string };
@@ -214,7 +230,7 @@ export function relayAttachments(
 export function relayText(
   room: CollabRoom,
   me: CollabRoomMember,
-  options?: { readonly parallel?: boolean },
+  options?: { readonly parallel?: boolean; readonly steer?: boolean },
 ): string {
   const unseen = unseenForMember(room, me);
   const said = unseen.map((message) => {
@@ -242,11 +258,13 @@ export function relayText(
           "(Parallel round: multiple members are answering this message independently at the same time.)",
         ]
       : []),
-    `It is your turn, ${me.name}. ${
-      askerOf(room, me.name) === undefined
-        ? "The user handed you the floor; a reply that names no one goes back to the user."
-        : `${askerOf(room, me.name)} handed you the floor; a reply that names no one goes back to ${askerOf(room, me.name)}.`
-    }`,
+    options?.steer
+      ? `(Mid-turn interjection from the user in room "${room.title}": incorporate this immediately into your current turn before finishing your reply.)`
+      : `It is your turn, ${me.name}. ${
+          askerOf(room, me.name) === undefined
+            ? "The user handed you the floor; a reply that names no one goes back to the user."
+            : `${askerOf(room, me.name)} handed you the floor; a reply that names no one goes back to ${askerOf(room, me.name)}.`
+        }`,
   ].join("\n");
 }
 
@@ -347,8 +365,10 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
   switch (event.type) {
     case "user_posted": {
       const named = mentionsIn(event.text, room.members);
-      // Without an @, the member who spoke last carries on; a new room starts with its first.
-      const fallback = room.lastSpeaker ?? room.members[0]?.name;
+      const activeNow = activeTurnsOf(room);
+      // Without an @, an active solo speaker gets the interjection; otherwise the last speaker or first member.
+      const fallback =
+        activeNow.length === 1 ? activeNow[0]!.member : (room.lastSpeaker ?? room.members[0]?.name);
       const to = named.length > 0 ? named : fallback === undefined ? [] : [fallback];
       const postedBase = withMessage(room, {
         at: event.at,
@@ -364,15 +384,57 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
       // Posting into an archived room restores it to the active list automatically.
       const posted =
         postedBase.archivedAt != null ? { ...postedBase, archivedAt: null } : postedBase;
-      if (event.parallel === true && to.length > 1 && activeTurnsOf(posted).length === 0) {
-        return startParallel({ ...posted, queue: [], hops: 0, askers: {} }, to, event.at);
+      if (activeNow.length === 0) {
+        if (event.parallel === true && to.length > 1) {
+          return startParallel({ ...posted, queue: [], hops: 0, askers: {} }, to, event.at);
+        }
+        return startNext({ ...posted, queue: to, hops: 0, askers: {} }, event.at);
       }
       // The user's words replace whatever was waiting for the floor, and a new chain begins,
-      // with everyone working for the user again.
-      const next = { ...posted, queue: to, hops: 0, askers: {} };
-      return activeTurnsOf(next).length === 0
-        ? startNext(next, event.at)
-        : { room: next, actions: [] };
+      // with everyone working for the user again. Targeted members who are currently running
+      // receive the message immediately as a live steer; remaining targets wait in the queue.
+      const activeNames = new Set(activeNow.map((turn) => turn.member));
+      const steeredNames = to.filter((name) => activeNames.has(name));
+      const queuedNames = to.filter((name) => !activeNames.has(name));
+      if (steeredNames.length === 0) {
+        return {
+          room: { ...posted, queue: queuedNames, hops: 0, askers: {} },
+          actions: [],
+        };
+      }
+      const seq = lastSeq(posted);
+      const steerActions: Array<RoomAction> = [];
+      const updatedByName = new Map<string, CollabRoomMember>();
+      for (const name of steeredNames) {
+        const member = memberNamed(posted, name);
+        if (member === undefined) continue;
+        const previousSeen = member.seen;
+        const messageId = `message:room:${posted.id}:${seq}:steer:${member.threadId}` as MessageId;
+        const text = relayText(posted, member, { steer: true });
+        const attachments = relayAttachments(posted, member);
+        const updatedMember: CollabRoomMember = { ...member, seen: seq };
+        updatedByName.set(member.name, updatedMember);
+        steerActions.push({
+          type: "steer_turn",
+          member: updatedMember,
+          previousSeen,
+          messageId,
+          text,
+          ...(attachments.length > 0 ? { attachments } : {}),
+        });
+      }
+      return {
+        room: {
+          ...posted,
+          members: posted.members.map(
+            (candidate) => updatedByName.get(candidate.name) ?? candidate,
+          ),
+          queue: queuedNames,
+          hops: 0,
+          askers: {},
+        },
+        actions: steerActions,
+      };
     }
     case "turn_settled": {
       const currentTurns = activeTurnsOf(room);
@@ -475,6 +537,23 @@ export function step(room: CollabRoom, event: RoomEvent): RoomStep {
         }),
         actions: [],
       };
+    }
+    case "steer_not_delivered": {
+      const target = memberNamed(room, event.member);
+      if (target === undefined) return { room, actions: [] };
+      const restoredRoom: CollabRoom = {
+        ...room,
+        members: room.members.map((candidate) =>
+          candidate.name === event.member
+            ? { ...candidate, seen: Math.min(candidate.seen, event.previousSeen) }
+            : candidate,
+        ),
+        queue: room.queue.includes(event.member) ? room.queue : [event.member, ...room.queue],
+        updatedAt: event.at,
+      };
+      return activeTurnsOf(restoredRoom).length === 0
+        ? startNext(restoredRoom, event.at)
+        : { room: restoredRoom, actions: [] };
     }
     case "stop": {
       if (room.status === "idle") return { room, actions: [] };

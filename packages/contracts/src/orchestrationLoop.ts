@@ -11,6 +11,9 @@ import { ProviderOptionSelection } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
+export const OrchestrationLoopMode = Schema.Literals(["classic", "advisor"]);
+export type OrchestrationLoopMode = typeof OrchestrationLoopMode.Type;
+
 export const OrchestrationLoopTarget = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
@@ -53,8 +56,10 @@ export type OrchestrationLoopVerdict = typeof OrchestrationLoopVerdict.Type;
 export const OrchestrationLoop = Schema.Struct({
   id: TrimmedNonEmptyString,
   threadId: ThreadId,
+  mode: Schema.optional(OrchestrationLoopMode),
   planner: OrchestrationLoopTarget,
   executor: OrchestrationLoopTarget,
+  explorer: Schema.optional(OrchestrationLoopTarget),
   maxRounds: PositiveInt,
   /** When false the loop starts the executor as soon as the first plan is written. */
   confirmPlan: Schema.Boolean,
@@ -80,12 +85,22 @@ export type OrchestrationLoopList = typeof OrchestrationLoopList.Type;
 
 export const StartOrchestrationLoopInput = Schema.Struct({
   threadId: ThreadId,
+  mode: Schema.optional(OrchestrationLoopMode),
   planner: OrchestrationLoopTarget,
   executor: OrchestrationLoopTarget,
+  explorer: Schema.optional(OrchestrationLoopTarget),
   maxRounds: PositiveInt,
   confirmPlan: Schema.Boolean,
+  /** When provided, skips the planning stage and starts executing this finalized plan directly. */
+  initialPlan: Schema.optional(Schema.String),
 });
 export type StartOrchestrationLoopInput = typeof StartOrchestrationLoopInput.Type;
+
+export const SteerOrchestrationLoopInput = Schema.Struct({
+  threadId: ThreadId,
+  text: TrimmedNonEmptyString,
+});
+export type SteerOrchestrationLoopInput = typeof SteerOrchestrationLoopInput.Type;
 
 export const StartOrchestrationLoopResult = Schema.Struct({ loopId: TrimmedNonEmptyString });
 export type StartOrchestrationLoopResult = typeof StartOrchestrationLoopResult.Type;

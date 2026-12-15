@@ -36,6 +36,7 @@ import {
   isActiveLoop,
   plannerInstruction,
   reviewInstruction,
+  startWithPlan,
   step,
 } from "./loopMachine.ts";
 
@@ -75,6 +76,11 @@ export class OrchestrationLoops extends Context.Service<
     /** Starts the executor on the plan that is waiting. */
     readonly confirm: (threadId: ThreadId) => Effect.Effect<void, OrchestrationLoopError>;
     readonly stop: (threadId: ThreadId) => Effect.Effect<void, OrchestrationLoopError>;
+    /** Sends a mid-run interjection to the currently running executor sub-session. */
+    readonly steer: (input: {
+      readonly threadId: ThreadId;
+      readonly text: string;
+    }) => Effect.Effect<void, OrchestrationLoopError>;
     /** The thread's loop that is still going, if any. */
     readonly activeFor: (threadId: ThreadId) => Effect.Effect<OrchestrationLoop | undefined>;
     /** Applies something that happened on the thread to its loop, then carries out what follows. */
@@ -232,11 +238,13 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
           });
         }
         const at = yield* now;
-        const loop: OrchestrationLoop = {
+        const baseLoop: OrchestrationLoop = {
           id: `loop-${NodeCrypto.randomUUID()}`,
           threadId: input.threadId,
+          ...(input.mode === undefined ? {} : { mode: input.mode }),
           planner: input.planner,
           executor: input.executor,
+          ...(input.explorer === undefined ? {} : { explorer: input.explorer }),
           maxRounds: input.maxRounds,
           confirmPlan: input.confirmPlan,
           status: "planning",
@@ -249,8 +257,15 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
           createdAt: at,
           updatedAt: at,
         };
-        yield* replace(loop);
-        return { loopId: loop.id };
+        const initialPlan = input.initialPlan?.trim() ?? "";
+        if (initialPlan !== "") {
+          const started = startWithPlan(baseLoop, initialPlan, at);
+          yield* replace(started.loop);
+          yield* runActions(started.loop, started.actions);
+          return { loopId: started.loop.id };
+        }
+        yield* replace(baseLoop);
+        return { loopId: baseLoop.id };
       }),
     );
 
@@ -285,11 +300,41 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
     },
   );
 
+  const steer: OrchestrationLoops["Service"]["steer"] = Effect.fn("OrchestrationLoops.steer")(
+    function* (input) {
+      const text = input.text.trim();
+      if (text === "") {
+        return yield* new OrchestrationLoopError({ message: "Interjection cannot be empty." });
+      }
+      yield* perThread.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const loop = yield* activeFor(input.threadId);
+          if (loop === undefined || loop.status !== "executing" || loop.childThreadId === null) {
+            return yield* new OrchestrationLoopError({
+              message: "No executor is currently running in this thread.",
+            });
+          }
+          const run = yield* Ref.get(runner);
+          if (run === undefined) {
+            return yield* new OrchestrationLoopError({
+              message: "Tianshu is still starting up. Try again in a moment.",
+            });
+          }
+          yield* run(loop, { type: "steer_executor", text }).pipe(
+            Effect.mapError((error) => new OrchestrationLoopError({ message: error.message })),
+          );
+        }),
+      );
+    },
+  );
+
   return OrchestrationLoops.of({
     changes: SubscriptionRef.changes(state),
     start,
     confirm,
     stop,
+    steer,
     activeFor,
     handle,
     setRunner: Effect.fn("OrchestrationLoops.setRunner")(function* (run: LoopActionRunner) {
@@ -300,7 +345,7 @@ const makeWith = Effect.fn("OrchestrationLoops.make")(function* (
     ) {
       const loop = yield* activeFor(threadId);
       return loop !== undefined && (loop.status === "planning" || loop.status === "plan_ready")
-        ? plannerInstruction(loop.confirmPlan)
+        ? plannerInstruction(loop.confirmPlan, loop.mode)
         : undefined;
     }),
     reviewInstructionFor: Effect.fn("OrchestrationLoops.reviewInstructionFor")(function* (

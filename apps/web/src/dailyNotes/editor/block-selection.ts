@@ -13,7 +13,14 @@ import {
   type TodayNodeView,
   type TodayRichText,
 } from "../model/outline";
-import { buildThreadLink, decodeThreadMentionId, THREAD_MENTION_KIND } from "../thread-mention";
+import {
+  ROOM_MENTION_KIND,
+  THREAD_MENTION_KIND,
+  buildRoomLink,
+  buildThreadLink,
+  decodeRoomMentionId,
+  decodeThreadMentionId,
+} from "../thread-mention";
 import { isImeKey, type OutlineKeyEvent } from "./outline-keys";
 
 /**
@@ -129,7 +136,8 @@ export const TODAY_CLIPBOARD_VERSION = 2;
 export type TodayMentionText = (mention: TodayMentionTarget) => string;
 
 /**
- * `[@Title](tianshu://thread/<environmentId>/<threadId>)`; the title falls
+ * `[@Title](tianshu://thread/<environmentId>/<threadId>)` or
+ * `[@Title](tianshu://room/<environmentId>/<roomId>)`; the title falls
  * back to the id. Other kinds have no link form.
  */
 export function todayMentionMarkdown(
@@ -137,8 +145,15 @@ export function todayMentionMarkdown(
   context: { title?: string | null },
 ): string {
   const title = (context.title?.trim() || mention.id).replace(/[[\]\\]/g, "\\$&");
-  const ref = mention.kind === THREAD_MENTION_KIND ? decodeThreadMentionId(mention.id) : null;
-  return ref ? `[@${title}](${buildThreadLink(ref)})` : `@${title}`;
+  if (mention.kind === THREAD_MENTION_KIND) {
+    const ref = decodeThreadMentionId(mention.id);
+    return ref ? `[@${title}](${buildThreadLink(ref)})` : `@${title}`;
+  }
+  if (mention.kind === ROOM_MENTION_KIND) {
+    const ref = decodeRoomMentionId(mention.id);
+    return ref ? `[@${title}](${buildRoomLink(ref)})` : `@${title}`;
+  }
+  return `@${title}`;
 }
 
 /** Node text with every mention written out; placeholders (no kind) drop. */
@@ -212,18 +227,20 @@ function readFragment(value: unknown): TodayFragment | null {
   };
 }
 
-/** A Markdown link (`[label](url)`) or a bare `<scheme>://thread/…` link. */
+/** A Markdown link (`[label](url)`) or a bare `<scheme>://thread|room/…` link. */
 const SESSION_LINK_PATTERN =
-  /\[(?:[^\]\\\n]|\\.)*\]\(([^)\s]+)\)|([a-zA-Z][a-zA-Z.+-]*:\/\/thread\/[^\s)\]]+)/g;
+  /\[(?:[^\]\\\n]|\\.)*\]\(([^)\s]+)\)|([a-zA-Z][a-zA-Z.+-]*:\/\/(?:thread|room)\/[^\s)\]]+)/g;
+
+export type LinkifyMentionResolver = (link: string) => string | TodayMentionTarget | null;
 
 /**
- * Pasted text with every thread link `resolve` accepts (a `tianshu://thread`
+ * Pasted text with every link `resolve` accepts (a `tianshu://thread` or `tianshu://room`
  * link, bare or Markdown) turned into a mention in place.
  * Other links stay text; a stray U+FFFC (no mark can come with plain text) drops.
  */
 export function linkifyTodayText(
   input: string,
-  resolve: (link: string) => string | null,
+  resolve: LinkifyMentionResolver,
 ): { text: string; mentions: TodayMention[] } {
   const source = input.replaceAll(TODAY_MENTION_CHAR, "");
   let text = "";
@@ -238,10 +255,12 @@ export function linkifyTodayText(
       raw = raw.slice(0, raw.length - (link.length - trimmed.length));
       link = trimmed;
     }
-    const id = resolve(link);
-    if (!id) continue;
+    const resolved = resolve(link);
+    if (!resolved) continue;
+    const target: TodayMentionTarget =
+      typeof resolved === "string" ? { kind: THREAD_MENTION_KIND, id: resolved } : resolved;
     text += source.slice(cursor, match.index);
-    mentions.push({ start: text.length, kind: "session", id });
+    mentions.push({ start: text.length, kind: target.kind, id: target.id });
     text += TODAY_MENTION_CHAR;
     cursor = match.index + raw.length;
   }
@@ -249,10 +268,10 @@ export function linkifyTodayText(
   return { text, mentions };
 }
 
-/** Fragments with their thread links turned into mentions (see `linkifyTodayText`). */
+/** Fragments with their thread/room links turned into mentions (see `linkifyTodayText`). */
 export function linkifyTodayFragments(
   fragments: readonly TodayFragment[],
-  resolve: (link: string) => string | null,
+  resolve: LinkifyMentionResolver,
 ): TodayFragment[] {
   return fragments.map((fragment) => ({
     ...fragment,

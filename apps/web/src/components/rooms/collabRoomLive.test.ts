@@ -436,6 +436,15 @@ describe("collabRoomLive routing and timeline helpers", () => {
     expect(resolveDraftRecipients(draft, members, null).recipients).toEqual(["Planner"]);
   });
 
+  it("defaults plain interjections to a solo active speaker", () => {
+    const members = [{ name: "Planner" }, { name: "Coder" }];
+    expect(resolveDraftRecipients("pause and check", members, "Coder", ["Planner"])).toEqual({
+      recipients: ["Planner"],
+      isAll: false,
+      isDefault: true,
+    });
+  });
+
   it("loads, saves, adds, and removes custom playbooks against storage safely", () => {
     const store = new Map<string, string>();
     const storage = {

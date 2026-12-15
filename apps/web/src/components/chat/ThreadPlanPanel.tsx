@@ -1,9 +1,11 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId, ThreadPlan } from "@t3tools/contracts";
 import { ClipboardListIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useUiText } from "~/i18n/useUiText";
+import { requestLaunchPlan, type PlanLaunchAction } from "~/planImplement";
 import { useEnvironmentQuery } from "~/state/query";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { threadPlans } from "~/state/threadPlans";
@@ -181,6 +183,33 @@ export function ThreadPlanPanel({
         </p>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">{body()}</div>
+      {plan !== null && plan.markdown.trim() !== "" && draft === null ? (
+        <div className="flex flex-wrap items-center gap-1.5 border-border border-t px-3 py-2">
+          {(
+            [
+              ["implement", uiText("Implement"), "default"],
+              ["orchestrate", uiText("Orchestrate"), "outline"],
+              ["collab_room", uiText("Review in room"), "outline"],
+            ] as ReadonlyArray<readonly [PlanLaunchAction, string, "default" | "outline"]>
+          ).map(([action, label, variant]) => (
+            <Button
+              key={action}
+              size="xs"
+              variant={variant}
+              data-living-plan-launch={action}
+              onClick={() =>
+                void requestLaunchPlan(
+                  scopedThreadKey(scopeThreadRef(environmentId, threadId)),
+                  plan.markdown,
+                  action,
+                )
+              }
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -9,8 +9,9 @@ const NOTE = [
   "<plan_mode>",
   "This turn is plan mode: the user wants a plan, not the work.",
   "- Do not edit, create, move or delete project files, and do not run commands that change anything (installs, git writes, migrations, deploys). Reading, searching and read-only commands are fine; the thread plan (plan_write) is yours to keep.",
-  "- Reply with a concrete plan: the goal, what you checked or assumed, the steps in order, the files each step touches, the risks, and how each step is verified. Say plainly what you could not check.",
-  "- Another agent or model may carry the plan out, so write it to stand on its own.",
+  "- Clarify before guessing: if the request has material ambiguities or design trade-offs that would lead to meaningfully different implementations, ask 2–3 brief, concrete clarifying questions (each with a recommended default) and wait for answers before writing the full plan. If the goal is clear or the user asks to plan directly, skip straight to the plan.",
+  "- Reply with a concrete plan: the goal, decisions/assumptions, ordered steps, exact files each step touches, risks, and how each step is verified. Say plainly what you could not check.",
+  "- Another agent, an orchestration loop, or a collaboration room may carry out or review the plan, so write it to stand on its own.",
   "- Stop after the plan and wait for the user's go-ahead.",
   "</plan_mode>",
 ].join("\n");

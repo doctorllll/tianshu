@@ -250,7 +250,12 @@ import {
   ComposerImplementPlanButton,
   ComposerPlanModeToggle,
 } from "./ComposerFooterControls";
-import { registerPlanImplementer } from "../../planImplement";
+import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
+import { registerPlanImplementer, type PlanLaunchAction } from "../../planImplement";
+import { useOrchestrationStore, type OrchestrationConfig } from "~/orchestrationStore";
+import { orchestrationLoops } from "~/state/orchestrationLoops";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { NewCollabRoomDialog } from "../rooms/NewCollabRoomDialog";
 import { usePlanModeStore } from "../../planModeStore";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -1075,7 +1080,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // A loop on this thread plans and then runs on its own: its Start takes the place of Implement.
   const orchestrationLoop = useThreadOrchestrationLoop(environmentId, activeThreadId ?? null);
   const confirmOrchestrationLoop = useLoopConfirm(environmentId, activeThreadId ?? null);
+  const startOrchestrationLoop = useAtomCommand(orchestrationLoops.start, { reportFailure: false });
   const orchestrationActive = isLoopActive(orchestrationLoop);
+  const [planRoomPrompt, setPlanRoomPrompt] = useState<{
+    readonly title?: string;
+    readonly message: string;
+  } | null>(null);
   const handleOrchestrationEnabled = (planner: OrchestrationLoopTarget) => {
     const pick = toModelSelection(planner);
     if (providerInstanceEntries.some((entry) => entry.instanceId === pick.instanceId)) {
@@ -1090,8 +1100,53 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const handleOrchestrationDisabled = () =>
     setComposerDraftInteractionMode(composerDraftTarget, "default");
-  // Leave plan mode, return to the execution model, and put the plan in the prompt for the user to send.
-  const handleImplementPlan = (planMarkdown: string) => {
+  const handleStartOrchestrationWithPlan = (config: OrchestrationConfig, planMarkdown: string) => {
+    if (activeThreadId === null) {
+      toastManager.add({
+        type: "warning",
+        title: uiText("Open or start a thread first before launching orchestration."),
+      });
+      return;
+    }
+    switchInteractionMode("default");
+    void startOrchestrationLoop({
+      environmentId,
+      input: {
+        threadId: activeThreadId,
+        ...(config.mode === undefined ? {} : { mode: config.mode }),
+        planner: config.planner,
+        executor: config.executor,
+        ...(config.explorer ? { explorer: config.explorer } : {}),
+        maxRounds: config.maxRounds,
+        confirmPlan: config.confirmPlan,
+        initialPlan: planMarkdown,
+      },
+    }).then((result) => {
+      if (result._tag !== "Success") {
+        toastManager.add({
+          type: "error",
+          title: uiText("Could not start orchestration"),
+        });
+      }
+    });
+  };
+  // Leave plan mode, return to the execution model, or hand the plan to orchestration / a room.
+  const handleImplementPlan = (planMarkdown: string, action: PlanLaunchAction = "implement") => {
+    if (action === "orchestrate") {
+      useOrchestrationStore.getState().openDialogWithPlan(composerDraftTargetKey, planMarkdown);
+      return;
+    }
+    if (action === "collab_room") {
+      const title = proposedPlanTitle(planMarkdown);
+      setPlanRoomPrompt({
+        ...(title !== null ? { title } : {}),
+        message: uiText(
+          "Please review this plan independently and point out gaps, edge cases, and suggested improvements:\n\n{plan}",
+          { plan: planMarkdown },
+        ),
+      });
+      return;
+    }
     if (orchestrationActive) {
       if (orchestrationLoop?.status === "plan_ready") void confirmOrchestrationLoop();
       return;
@@ -3741,6 +3796,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         providers={providerStatuses}
         onEnabled={handleOrchestrationEnabled}
         onDisabled={handleOrchestrationDisabled}
+        onStartWithPlan={handleStartOrchestrationWithPlan}
+      />
+      <NewCollabRoomDialog
+        open={planRoomPrompt !== null}
+        environmentId={environmentId}
+        initialProjectId={activeProjectId ?? undefined}
+        initialTitle={planRoomPrompt?.title}
+        initialPresetId="cross-check"
+        initialParallel
+        initialMessage={planRoomPrompt?.message}
+        onOpenChange={(open) => {
+          if (!open) setPlanRoomPrompt(null);
+        }}
       />
       <DraftPersistenceNotice />
       <ComposerBanner.Dock>
