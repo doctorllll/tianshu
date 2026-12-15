@@ -259,6 +259,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
 import { useCollabRoomThreadKeys } from "../state/collabRooms";
 import { useDynamicWorkflowThreadKeys } from "../state/dynamicWorkflows";
+import { useSwarmThreadKeys } from "../state/swarms";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { useDailyNotesPrefs } from "../dailyNotes/state/dailyNotesPrefs";
@@ -1123,10 +1124,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const primaryEnvId = usePrimaryEnvironmentId();
   const roomThreadKeys = useCollabRoomThreadKeys(primaryEnvId);
   const workflowThreadKeys = useDynamicWorkflowThreadKeys(primaryEnvId);
+  const swarmThreadKeys = useSwarmThreadKeys(primaryEnvId);
   const threads = allThreads.filter((thread) => {
-    if (thread.id.startsWith("thread:wf:")) return false;
+    if (thread.id.startsWith("thread:wf:") || thread.id.startsWith("thread:swarm:")) return false;
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key);
+    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key) && !swarmThreadKeys.has(key);
   });
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =

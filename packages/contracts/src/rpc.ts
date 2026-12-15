@@ -81,6 +81,19 @@ import {
   StopDynamicWorkflowInput,
 } from "./dynamicWorkflow.ts";
 import {
+  PostSwarmMessageInput,
+  PostSwarmMessageResult,
+  RespondSwarmProposalInput,
+  RespondSwarmProposalResult,
+  StartSwarmInput,
+  StartSwarmResult,
+  StopSwarmInput,
+  StopSwarmMemberInput,
+  SwarmAckResult,
+  SwarmError,
+  SwarmSnapshot,
+} from "./swarm.ts";
+import {
   SubscribeThreadPlanInput,
   ThreadPlan,
   ThreadPlanError,
@@ -826,6 +839,12 @@ export const WS_METHODS = {
   stopDynamicWorkflow: "dynamicWorkflow.stop",
   saveDynamicWorkflow: "dynamicWorkflow.save",
   deleteDynamicWorkflow: "dynamicWorkflow.delete",
+  subscribeSwarms: "subscribeSwarms",
+  respondSwarmProposal: "swarm.respondProposal",
+  startSwarm: "swarm.start",
+  postSwarmMessage: "swarm.postMessage",
+  stopSwarmMember: "swarm.stopMember",
+  stopSwarm: "swarm.stop",
   subscribeOrchestrationLoops: "subscribeOrchestrationLoops",
   startOrchestrationLoop: "orchestrationLoop.start",
   confirmOrchestrationLoop: "orchestrationLoop.confirm",
@@ -2244,6 +2263,43 @@ const WsDeleteDynamicWorkflowRpc = Rpc.make(WS_METHODS.deleteDynamicWorkflow, {
   error: Schema.Union([DynamicWorkflowError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeSwarmsRpc = Rpc.make(WS_METHODS.subscribeSwarms, {
+  payload: Schema.Struct({}),
+  success: SwarmSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsRespondSwarmProposalRpc = Rpc.make(WS_METHODS.respondSwarmProposal, {
+  payload: RespondSwarmProposalInput,
+  success: RespondSwarmProposalResult,
+  error: Schema.Union([SwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsStartSwarmRpc = Rpc.make(WS_METHODS.startSwarm, {
+  payload: StartSwarmInput,
+  success: StartSwarmResult,
+  error: Schema.Union([SwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsPostSwarmMessageRpc = Rpc.make(WS_METHODS.postSwarmMessage, {
+  payload: PostSwarmMessageInput,
+  success: PostSwarmMessageResult,
+  error: Schema.Union([SwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsStopSwarmMemberRpc = Rpc.make(WS_METHODS.stopSwarmMember, {
+  payload: StopSwarmMemberInput,
+  success: SwarmAckResult,
+  error: Schema.Union([SwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsStopSwarmRpc = Rpc.make(WS_METHODS.stopSwarm, {
+  payload: StopSwarmInput,
+  success: SwarmAckResult,
+  error: Schema.Union([SwarmError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeOrchestrationLoopsRpc = Rpc.make(WS_METHODS.subscribeOrchestrationLoops, {
   payload: Schema.Struct({}),
   success: OrchestrationLoopList,
@@ -3043,6 +3099,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsStopDynamicWorkflowRpc,
   WsSaveDynamicWorkflowRpc,
   WsDeleteDynamicWorkflowRpc,
+  WsSubscribeSwarmsRpc,
+  WsRespondSwarmProposalRpc,
+  WsStartSwarmRpc,
+  WsPostSwarmMessageRpc,
+  WsStopSwarmMemberRpc,
+  WsStopSwarmRpc,
   WsSubscribeOrchestrationLoopsRpc,
   WsStartOrchestrationLoopRpc,
   WsConfirmOrchestrationLoopRpc,

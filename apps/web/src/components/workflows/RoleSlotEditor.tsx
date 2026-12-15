@@ -82,12 +82,20 @@ export function RoleSlotEditor({
   onChange,
   script,
   disabled = false,
+  hideConcurrency = false,
+  purposePlaceholder,
+  addLabel,
+  itemLabelPrefix,
 }: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly roles: ReadonlyArray<WorkflowRoleSlot>;
   readonly onChange: (next: ReadonlyArray<WorkflowRoleSlot>) => void;
   readonly script?: string;
   readonly disabled?: boolean;
+  readonly hideConcurrency?: boolean;
+  readonly purposePlaceholder?: string;
+  readonly addLabel?: string;
+  readonly itemLabelPrefix?: string;
 }) {
   const uiText = useUiText();
   const [openedAt] = useState(() => Date.now());
@@ -117,12 +125,12 @@ export function RoleSlotEditor({
       ...roles,
       {
         id: `worker_${n}`,
-        label: uiText("Worker {index}", { index: n }),
+        label: itemLabelPrefix ? `${itemLabelPrefix} ${n}` : uiText("Worker {index}", { index: n }),
         purpose: "",
         providerInstanceId: instanceId,
         model,
         options,
-        maxConcurrency: 4,
+        maxConcurrency: hideConcurrency ? 1 : 4,
         workspace: "inherit",
       },
     ]);
@@ -195,7 +203,16 @@ export function RoleSlotEditor({
                 ) : null}
               </div>
 
-              {role.purpose ? (
+              {purposePlaceholder !== undefined ? (
+                <Input
+                  size="compact"
+                  aria-label={`${role.label} brief`}
+                  placeholder={purposePlaceholder}
+                  value={role.purpose}
+                  disabled={disabled}
+                  onChange={(event) => patchRole(index, { purpose: event.currentTarget.value })}
+                />
+              ) : role.purpose ? (
                 <div className="text-muted-foreground text-xs">{role.purpose}</div>
               ) : null}
 
@@ -297,7 +314,13 @@ export function RoleSlotEditor({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div
+                className={
+                  hideConcurrency
+                    ? "grid grid-cols-1 gap-2 sm:grid-cols-2"
+                    : "grid grid-cols-1 gap-2 sm:grid-cols-3"
+                }
+              >
                 {control !== undefined ? (
                   <div className="flex min-w-0 flex-col gap-1">
                     <Label>{uiText("Thinking level")}</Label>
@@ -333,33 +356,35 @@ export function RoleSlotEditor({
                   </div>
                 ) : null}
 
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Label>{uiText("Max concurrency")}</Label>
-                  <Select
-                    value={String(role.maxConcurrency)}
-                    disabled={disabled}
-                    onValueChange={(value) => {
-                      if (value === null) return;
-                      const parsed = Number.parseInt(value, 10);
-                      if (Number.isFinite(parsed) && parsed > 0) {
-                        patchRole(index, { maxConcurrency: parsed });
-                      }
-                    }}
-                  >
-                    <SelectTrigger aria-label={`${role.label} ${uiText("Max concurrency")}`}>
-                      <SelectValue>
-                        {uiText("{count} parallel", { count: role.maxConcurrency })}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup alignItemWithTrigger={false}>
-                      {CONCURRENCY_OPTIONS.map((count) => (
-                        <SelectItem key={count} value={String(count)}>
-                          {uiText("{count} parallel", { count })}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </div>
+                {hideConcurrency ? null : (
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <Label>{uiText("Max concurrency")}</Label>
+                    <Select
+                      value={String(role.maxConcurrency)}
+                      disabled={disabled}
+                      onValueChange={(value) => {
+                        if (value === null) return;
+                        const parsed = Number.parseInt(value, 10);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          patchRole(index, { maxConcurrency: parsed });
+                        }
+                      }}
+                    >
+                      <SelectTrigger aria-label={`${role.label} ${uiText("Max concurrency")}`}>
+                        <SelectValue>
+                          {uiText("{count} parallel", { count: role.maxConcurrency })}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup alignItemWithTrigger={false}>
+                        {CONCURRENCY_OPTIONS.map((count) => (
+                          <SelectItem key={count} value={String(count)}>
+                            {uiText("{count} parallel", { count })}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="flex min-w-0 flex-col gap-1">
                   <Label>{uiText("Workspace")}</Label>
@@ -394,7 +419,7 @@ export function RoleSlotEditor({
       <div className="flex justify-start">
         <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={addRole}>
           <PlusIcon className="size-3.5" />
-          <span>{uiText("Add role")}</span>
+          <span>{addLabel ?? uiText("Add role")}</span>
         </Button>
       </div>
     </div>

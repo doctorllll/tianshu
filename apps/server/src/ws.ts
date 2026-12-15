@@ -20,6 +20,7 @@ import * as SubSessionProposals from "./mcp/SubSessionProposals.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
 import * as DynamicWorkflows from "./dynamic-workflows/DynamicWorkflows.ts";
+import * as Swarms from "./swarms/Swarms.ts";
 import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
 import { makeVibeLearningRunner } from "./vibe-learning/runner.ts";
 import {
@@ -1605,6 +1606,8 @@ export const layerWsRpc = (
       const dynamicWorkflows =
         Option.getOrUndefined(yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows)) ??
         (yield* DynamicWorkflows.make);
+      const swarms =
+        Option.getOrUndefined(yield* Effect.serviceOption(Swarms.Swarms)) ?? (yield* Swarms.make);
       const vibeLearning =
         Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
         (yield* VibeLearning.make);
@@ -2833,6 +2836,12 @@ export const layerWsRpc = (
         [WS_METHODS.stopDynamicWorkflow]: (input) => dynamicWorkflows.stop(input),
         [WS_METHODS.saveDynamicWorkflow]: (input) => dynamicWorkflows.saveWorkflow(input),
         [WS_METHODS.deleteDynamicWorkflow]: (input) => dynamicWorkflows.deleteWorkflow(input),
+        [WS_METHODS.subscribeSwarms]: (_input) => swarms.changes,
+        [WS_METHODS.respondSwarmProposal]: (input) => swarms.respondProposal(input),
+        [WS_METHODS.startSwarm]: (input) => swarms.start(input),
+        [WS_METHODS.postSwarmMessage]: (input) => swarms.postMessage(input),
+        [WS_METHODS.stopSwarmMember]: (input) => swarms.stopMember(input),
+        [WS_METHODS.stopSwarm]: (input) => swarms.stop(input),
         [WS_METHODS.subscribeOrchestrationLoops]: (_input) => orchestrationLoops.changes,
         [WS_METHODS.startOrchestrationLoop]: (input) => orchestrationLoops.start(input),
         [WS_METHODS.confirmOrchestrationLoop]: (input) =>
@@ -3875,6 +3884,8 @@ export const layer = Layer.unwrap(
     const dynamicWorkflows =
       Option.getOrUndefined(yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows)) ??
       (yield* DynamicWorkflows.make);
+    const swarms =
+      Option.getOrUndefined(yield* Effect.serviceOption(Swarms.Swarms)) ?? (yield* Swarms.make);
     const vibeLearning =
       Option.getOrUndefined(yield* Effect.serviceOption(VibeLearning.VibeLearning)) ??
       (yield* VibeLearning.make);
@@ -3996,6 +4007,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(OrchestrationLoops.OrchestrationLoops, orchestrationLoops),
                   Layer.succeed(CollabRooms.CollabRooms, collabRooms),
                   Layer.succeed(DynamicWorkflows.DynamicWorkflows, dynamicWorkflows),
+                  Layer.succeed(Swarms.Swarms, swarms),
                   Layer.succeed(VibeLearning.VibeLearning, vibeLearning),
                 ),
               ),

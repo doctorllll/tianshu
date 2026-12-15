@@ -23,8 +23,12 @@ import {
   OrchestratorMcpListScheduledTasksInput,
   OrchestratorMcpListScheduledTasksResult,
   OrchestratorMcpListWorkflowsResult,
+  OrchestratorMcpProposeSwarmInput,
+  OrchestratorMcpProposeSwarmResult,
   OrchestratorMcpProposeWorkflowInput,
   OrchestratorMcpProposeWorkflowResult,
+  OrchestratorMcpSwarmBoardInput,
+  OrchestratorMcpSwarmBoardResult,
   OrchestratorMcpWorkflowStatusInput,
   OrchestratorMcpWorkflowStatusResult,
   OrchestratorMcpSaveScheduledTaskInput,
@@ -425,6 +429,34 @@ const WorkflowStatusTool = Tool.make("workflow_status", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const ProposeSwarmTool = Tool.make("propose_swarm", {
+  description:
+    "Propose a multi-agent Swarm team with editable role slots and briefs; shows an editable confirmation card above the user's composer before launching member sessions and shared board.",
+  parameters: OrchestratorMcpProposeSwarmInput,
+  success: OrchestratorMcpProposeSwarmResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Propose a swarm team")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const SwarmBoardTool = Tool.make("swarm_board", {
+  description:
+    "Read or post to a Swarm's shared board (`action: 'status' | 'post' | 'stop'`), mentioning `@<member_id>`, `@all`, or `@coordinator`, or stop members/swarm when done.",
+  parameters: OrchestratorMcpSwarmBoardInput,
+  success: OrchestratorMcpSwarmBoardResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Read or update swarm shared board")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   UsageLimitsTool,
@@ -435,6 +467,8 @@ export const OrchestratorToolkit = Toolkit.make(
   ProposeWorkflowTool,
   ListWorkflowsTool,
   WorkflowStatusTool,
+  ProposeSwarmTool,
+  SwarmBoardTool,
   BackgroundWaitTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,

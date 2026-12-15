@@ -239,6 +239,10 @@ import { SubSessionProposalCards } from "./SubSessionProposalCards";
 import { ComposerWorkflowsButton, SavedWorkflowsDialog } from "../workflows/SavedWorkflowsDialog";
 import { WorkflowProposalCards } from "../workflows/WorkflowProposalCards";
 import { WorkflowRunCards } from "../workflows/WorkflowRunCards";
+import { SwarmActiveCards } from "../swarms/SwarmActiveCards";
+import { ComposerSwarmButton, SwarmLaunchDialog } from "../swarms/SwarmLaunchDialog";
+import { SwarmProposalCards } from "../swarms/SwarmProposalCards";
+import { useSwarmSnapshot } from "~/state/swarms";
 import { useDynamicWorkflowSnapshot } from "~/state/dynamicWorkflows";
 import {
   ComposerAttachmentFileList,
@@ -1094,6 +1098,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const dynamicWorkflowSnapshot = useDynamicWorkflowSnapshot(environmentId);
   const activeWorkflowRunCount = dynamicWorkflowSnapshot.runs.filter(
     (run) => run.parentThreadId === activeThreadId && run.status === "running",
+  ).length;
+  const [swarmDialogOpen, setSwarmDialogOpen] = useState(false);
+  const swarmSnapshot = useSwarmSnapshot(environmentId);
+  const activeSwarmCount = swarmSnapshot.swarms.filter(
+    (swarm) => swarm.parentThreadId === activeThreadId && swarm.status === "active",
   ).length;
   const handleOrchestrationEnabled = (planner: OrchestrationLoopTarget) => {
     const pick = toModelSelection(planner);
@@ -3805,6 +3814,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         />
       ) : null}
       {activeThreadId ? (
+        <SwarmProposalCards
+          environmentId={environmentId}
+          threadId={activeThreadId}
+          providers={providerStatuses}
+        />
+      ) : null}
+      {activeThreadId ? (
+        <SwarmActiveCards
+          environmentId={environmentId}
+          threadId={activeThreadId}
+          providers={providerStatuses}
+        />
+      ) : null}
+      {activeThreadId ? (
         <OrchestrationLoopBar
           environmentId={environmentId}
           threadId={activeThreadId}
@@ -3836,6 +3859,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <SavedWorkflowsDialog
         open={workflowsDialogOpen}
         onOpenChange={setWorkflowsDialogOpen}
+        environmentId={environmentId}
+        threadId={activeThreadId ?? null}
+        projectId={activeProjectId ?? null}
+        providers={providerStatuses}
+        onInsertPrompt={insertSubSessionRequest}
+      />
+      <SwarmLaunchDialog
+        open={swarmDialogOpen}
+        onOpenChange={setSwarmDialogOpen}
         environmentId={environmentId}
         threadId={activeThreadId ?? null}
         projectId={activeProjectId ?? null}
@@ -4291,6 +4323,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       <ComposerWorkflowsButton
                         activeCount={activeWorkflowRunCount}
                         onClick={() => setWorkflowsDialogOpen(true)}
+                      />
+                    ) : null}
+                    {activeThreadId ? (
+                      <ComposerSwarmButton
+                        activeCount={activeSwarmCount}
+                        onClick={() => setSwarmDialogOpen(true)}
                       />
                     ) : null}
                     {planModeAvailable && interactionMode === "plan" && !orchestrationActive ? (

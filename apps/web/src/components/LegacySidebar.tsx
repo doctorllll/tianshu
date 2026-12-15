@@ -166,6 +166,7 @@ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { useCollabRoomThreadKeys } from "../state/collabRooms";
 import { useDynamicWorkflowThreadKeys } from "../state/dynamicWorkflows";
+import { useSwarmThreadKeys } from "../state/swarms";
 import { CollabRoomsSidebarSection } from "./rooms/CollabRoomsSidebarSection";
 import {
   buildThreadRouteParams,
@@ -4028,10 +4029,11 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
   const primaryEnvId = usePrimaryEnvironmentId();
   const roomThreadKeys = useCollabRoomThreadKeys(primaryEnvId);
   const workflowThreadKeys = useDynamicWorkflowThreadKeys(primaryEnvId);
+  const swarmThreadKeys = useSwarmThreadKeys(primaryEnvId);
   const liveSidebarThreads = allLiveThreads.filter((thread) => {
-    if (thread.id.startsWith("thread:wf:")) return false;
+    if (thread.id.startsWith("thread:wf:") || thread.id.startsWith("thread:swarm:")) return false;
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key);
+    return !roomThreadKeys.has(key) && !workflowThreadKeys.has(key) && !swarmThreadKeys.has(key);
   });
   const archiveEnvironmentIds = (() => [
     ...new Set(liveSidebarThreads.map((thread) => thread.environmentId)),

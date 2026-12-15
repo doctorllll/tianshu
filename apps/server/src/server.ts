@@ -116,6 +116,7 @@ import * as OrchestrationLoopReactor from "./orchestration-loops/OrchestrationLo
 import * as CollabRoomReactor from "./collab-rooms/CollabRoomReactor.ts";
 import * as CollabRooms from "./collab-rooms/CollabRooms.ts";
 import * as DynamicWorkflows from "./dynamic-workflows/DynamicWorkflows.ts";
+import * as Swarms from "./swarms/Swarms.ts";
 import * as VibeLearning from "./vibe-learning/VibeLearning.ts";
 import * as ProjectProfiles from "./projectProfiles/ProjectProfiles.ts";
 import * as OrchestrationLoops from "./orchestration-loops/OrchestrationLoops.ts";
@@ -1000,6 +1001,7 @@ const layerMakeRoutes = Layer.mergeAll(
       OrchestrationLoops.layer,
       CollabRooms.layer,
       DynamicWorkflows.layer,
+      Swarms.layer,
       VibeLearning.layer,
     ),
   ),

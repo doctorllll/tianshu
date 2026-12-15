@@ -26,8 +26,12 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpListWorkflowsResult,
+  type OrchestratorMcpProposeSwarmInput,
+  type OrchestratorMcpProposeSwarmResult,
   type OrchestratorMcpProposeWorkflowInput,
   type OrchestratorMcpProposeWorkflowResult,
+  type OrchestratorMcpSwarmBoardInput,
+  type OrchestratorMcpSwarmBoardResult,
   type OrchestratorMcpWorkflowStatusInput,
   type OrchestratorMcpWorkflowStatusResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
@@ -143,6 +147,7 @@ import * as SubSessionProposals from "./SubSessionProposals.ts";
 import * as OrchestrationLoops from "../orchestration-loops/OrchestrationLoops.ts";
 import * as CollabRooms from "../collab-rooms/CollabRooms.ts";
 import * as DynamicWorkflows from "../dynamic-workflows/DynamicWorkflows.ts";
+import * as Swarms from "../swarms/Swarms.ts";
 import type { LoopAction } from "../orchestration-loops/loopMachine.ts";
 import * as ThreadPlans from "../plans/ThreadPlans.ts";
 import { withParentPlan } from "../plans/planHandoff.ts";
@@ -280,6 +285,14 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpWorkflowStatusInput,
   ) => Effect.Effect<OrchestratorMcpWorkflowStatusResult, OrchestratorMcpFailure>;
+  readonly proposeSwarm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpProposeSwarmInput,
+  ) => Effect.Effect<OrchestratorMcpProposeSwarmResult, OrchestratorMcpFailure>;
+  readonly swarmBoard: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpSwarmBoardInput,
+  ) => Effect.Effect<OrchestratorMcpSwarmBoardResult, OrchestratorMcpFailure>;
 }
 
 export class OrchestratorMcpService extends Context.Service<
@@ -1384,6 +1397,7 @@ const make = Effect.gen(function* () {
   const dynamicWorkflows = Option.getOrUndefined(
     yield* Effect.serviceOption(DynamicWorkflows.DynamicWorkflows),
   );
+  const swarms = Option.getOrUndefined(yield* Effect.serviceOption(Swarms.Swarms));
   const serverConfig = Option.getOrUndefined(
     yield* Effect.serviceOption(ServerConfig.ServerConfig),
   );
@@ -3300,6 +3314,167 @@ const make = Effect.gen(function* () {
     yield* dynamicWorkflows.setRunner(dynamicWorkflowRunner);
   }
 
+  const swarmRunner: Swarms.SwarmRunner = {
+    createMemberThread: Effect.fn("OrchestratorMcpService.swarmCreateMemberThread")(
+      function* ({ swarmId, projectId, title, member }) {
+        const threadId = ThreadId.make(`thread:swarm:${swarmId}:${member.id}`);
+        const commandId = CommandId.make(`server:swarm:${swarmId}:create:${member.id}`);
+        yield* threadManagement.assertProviderInstanceEnabled({
+          projectId,
+          commandId,
+          instanceId: member.providerInstanceId,
+        });
+        let resolvedModel = member.model;
+        if (resolvedModel === null) {
+          const providers = yield* loadProviders;
+          const provider = providers.find((p) => p.instanceId === member.providerInstanceId);
+          resolvedModel =
+            provider?.models.find((m) => m.isDefault)?.slug ??
+            provider?.models[0]?.slug ??
+            "default";
+        }
+        let branch: string | null = null;
+        let worktreePath: string | null = null;
+        if (member.workspace === "worktree" && serverConfig !== undefined && wfPath !== undefined) {
+          const project = yield* requireProject(projectId);
+          const resolved = yield* gitDriver
+            .resolveCommit({ cwd: project.workspaceRoot, revision: "HEAD" })
+            .pipe(Effect.option);
+          if (Option.isSome(resolved)) {
+            const targetPath = wfPath.join(
+              serverConfig.stateDir,
+              "swarm-worktrees",
+              `${swarmId}-${member.id}`,
+            );
+            const branchName = `tianshu/swarm-${swarmId.replace(/[^a-zA-Z0-9-]/gu, "")}-${member.id}`;
+            const created = yield* gitDriver
+              .createWorktree({
+                cwd: project.workspaceRoot,
+                path: targetPath,
+                refName: resolved.value.commitSha,
+                newRefName: branchName,
+              })
+              .pipe(Effect.option);
+            if (Option.isSome(created)) {
+              branch = branchName;
+              worktreePath = targetPath;
+            }
+          }
+        }
+        yield* threadManagement.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId,
+          threadId,
+          projectId,
+          title,
+          titleRenamed: true,
+          modelSelection: {
+            instanceId: member.providerInstanceId,
+            model: resolvedModel,
+            ...(member.options.length > 0 ? { options: member.options } : {}),
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch,
+          worktreePath,
+        });
+        return { threadId, branch, worktreePath };
+      },
+      Effect.mapError((error) => ({ message: errorMessage(error) })),
+    ),
+    runMemberTurn: Effect.fn("OrchestratorMcpService.swarmRunMemberTurn")(
+      function* ({ swarmId, projectId, member, text }) {
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const sent = yield* threadManagement.sendToThread({
+          projectId,
+          commandId: CommandId.make(`server:swarm:${swarmId}:send:${member.id}:${nowMs}`),
+          threadId: member.threadId,
+          messageId: MessageId.make(`msg:swarm:${swarmId}:${member.id}:${nowMs}`),
+          text,
+          attachments: [],
+          mode: "queue",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const waited = yield* threadManagement.waitForThread({
+          projectId,
+          threadId: member.threadId,
+          runId: sent.run.id,
+          timeoutMs: 30 * 60 * 1000,
+        });
+        const settledRun = waited.run;
+        if (settledRun === null || settledRun.status !== "completed") {
+          return {
+            text: "",
+            ok: false,
+            error: settledRun
+              ? `Member thread ended with status "${settledRun.status}".`
+              : "Member thread run disappeared.",
+          };
+        }
+        if (settledRun.output !== undefined && settledRun.output !== null) {
+          const replyText =
+            typeof settledRun.output === "string"
+              ? settledRun.output
+              : encodeWorkflowJson(settledRun.output);
+          return { text: replyText, ok: true, error: null };
+        }
+        const records = yield* threadManagement.getThreadRecords(member.threadId, ["messages"], {
+          messageRunIds: [settledRun.id],
+        });
+        const reply = records.messages
+          .filter(
+            (m) => m.role === "assistant" && m.runId === settledRun.id && m.text.trim() !== "",
+          )
+          .at(-1);
+        return {
+          text: reply?.text ?? "",
+          ok: true,
+          error: null,
+        };
+      },
+      Effect.mapError((error) => ({ message: errorMessage(error) })),
+    ),
+    stopThread: (threadId) =>
+      DateTime.now.pipe(
+        Effect.flatMap((at) =>
+          threadManagement.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(
+              `server:swarm:stop:${threadId}:${DateTime.toEpochMillis(at)}`,
+            ),
+            threadId,
+            reason: "Stopped with swarm.",
+          }),
+        ),
+        Effect.ignore,
+      ),
+    wakeParent: ({ parentThreadId, projectId, reportText }) =>
+      DateTime.now.pipe(
+        Effect.flatMap((at) =>
+          threadManagement.sendToThread({
+            projectId,
+            commandId: CommandId.make(
+              `server:swarm:wake:${parentThreadId}:${DateTime.toEpochMillis(at)}`,
+            ),
+            threadId: parentThreadId,
+            messageId: MessageId.make(`msg:swarm:wake:${DateTime.toEpochMillis(at)}`),
+            text: reportText,
+            attachments: [],
+            mode: "queue",
+            createdBy: "user",
+            creationSource: "web",
+          }),
+        ),
+        Effect.ignore,
+      ),
+  };
+  if (swarms !== undefined) {
+    yield* swarms.setRunner(swarmRunner);
+  }
+
   // Requests that waited through a restart start here too, once this service is up.
   if (subSessionProposals !== undefined) {
     yield* subSessionProposals.setStarter(startConfirmedSubSession);
@@ -4675,6 +4850,110 @@ const make = Effect.gen(function* () {
         return yield* failure("run_not_found", `Workflow run "${input.runId}" was not found.`);
       }
       return { run } satisfies OrchestratorMcpWorkflowStatusResult;
+    }),
+    proposeSwarm: Effect.fn("OrchestratorMcpService.proposeSwarm")(function* (scope, input) {
+      if (swarms === undefined) {
+        return yield* failure("orchestration_error", "Swarms are unavailable here.");
+      }
+      const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "propose_swarm");
+      const providers = yield* loadProviders;
+      const defaultProvider =
+        providers.find(
+          (p) => p.enabled && p.instanceId === threadScope.thread.providerInstanceId,
+        ) ??
+        providers.find((p) => p.enabled && isProviderAvailable(p)) ??
+        providers.find((p) => p.enabled) ??
+        providers[0];
+      const normalizedMembers = input.members.map((member) => {
+        const provider =
+          (member.providerInstanceId
+            ? providers.find((p) => p.instanceId === member.providerInstanceId)
+            : undefined) ?? defaultProvider;
+        const instanceId =
+          member.providerInstanceId ??
+          provider?.instanceId ??
+          threadScope.thread.providerInstanceId;
+        const model =
+          member.model !== undefined
+            ? member.model
+            : (provider?.models.find((m) => m.isDefault)?.slug ??
+              provider?.models[0]?.slug ??
+              null);
+        return {
+          id: member.id,
+          label: member.label,
+          purpose: member.brief,
+          providerInstanceId: instanceId,
+          model,
+          options: [],
+          maxConcurrency: 1,
+          workspace: member.workspace ?? ("inherit" as const),
+        };
+      });
+      const result = yield* swarms
+        .propose({
+          parentThreadId: threadScope.thread.threadId,
+          projectId: parent.thread.projectId,
+          proposedBy: threadScope.thread.providerInstanceId,
+          title: input.title,
+          goal: input.goal,
+          members: normalizedMembers,
+        })
+        .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      return {
+        status: "awaiting_user_confirmation" as const,
+        proposalId: result.proposalId,
+        message: result.message,
+      } satisfies OrchestratorMcpProposeSwarmResult;
+    }),
+    swarmBoard: Effect.fn("OrchestratorMcpService.swarmBoard")(function* (scope, input) {
+      if (swarms === undefined) {
+        return yield* failure("orchestration_error", "Swarms are unavailable here.");
+      }
+      const { scope: threadScope } = yield* loadThreadCaller(scope, "swarm_board");
+      const found = yield* swarms
+        .findSwarmForCaller({
+          threadId: threadScope.thread.threadId,
+          ...(input.swarmId !== undefined ? { swarmId: input.swarmId } : {}),
+        })
+        .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      if (input.action === "status") {
+        return { swarm: found.swarm } satisfies OrchestratorMcpSwarmBoardResult;
+      }
+      if (input.action === "post") {
+        const text = input.text?.trim() ?? "";
+        if (text === "") {
+          return yield* failure("invalid_request", '`text` is required when `action` is "post".');
+        }
+        const posted = yield* swarms
+          .postBoardMessage({
+            swarmId: found.swarm.id,
+            authorType: found.callerMember ? "member" : "coordinator",
+            authorId: found.callerMember?.id ?? "coordinator",
+            authorLabel: found.callerMember?.label ?? "Coordinator",
+            text,
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+        const latest = yield* swarms.getSwarm(found.swarm.id);
+        return {
+          swarm: latest ?? found.swarm,
+          seq: posted.seq,
+        } satisfies OrchestratorMcpSwarmBoardResult;
+      }
+      if (input.memberId !== undefined) {
+        yield* swarms
+          .stopMember({ swarmId: found.swarm.id, memberId: input.memberId })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      } else {
+        yield* swarms
+          .stop({
+            swarmId: found.swarm.id,
+            ...(input.summary !== undefined ? { summary: input.summary } : {}),
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      }
+      const latest = yield* swarms.getSwarm(found.swarm.id);
+      return { swarm: latest ?? found.swarm } satisfies OrchestratorMcpSwarmBoardResult;
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
