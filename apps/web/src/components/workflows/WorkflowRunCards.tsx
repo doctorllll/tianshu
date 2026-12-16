@@ -180,7 +180,7 @@ function WorkflowRunCard({
       ) : null}
 
       {expanded ? (
-        <div className="flex flex-col gap-2">
+        <div className="flex max-h-[44vh] flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
           {phases.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               {phases.map((group) => (

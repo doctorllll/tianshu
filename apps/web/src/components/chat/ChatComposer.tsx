@@ -3793,49 +3793,44 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         />
       ) : null}
       {activeThreadId ? (
-        <SubSessionProposalCards
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          providers={providerStatuses}
-        />
-      ) : null}
-      {activeThreadId ? (
-        <WorkflowProposalCards
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          providers={providerStatuses}
-        />
-      ) : null}
-      {activeThreadId ? (
-        <WorkflowRunCards
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          providers={providerStatuses}
-        />
-      ) : null}
-      {activeThreadId ? (
-        <SwarmProposalCards
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          providers={providerStatuses}
-        />
-      ) : null}
-      {activeThreadId ? (
-        <SwarmActiveCards
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          providers={providerStatuses}
-        />
-      ) : null}
-      {activeThreadId ? (
-        <OrchestrationLoopBar
-          environmentId={environmentId}
-          threadId={activeThreadId}
-          composerKey={composerDraftTargetKey}
-          providers={providerStatuses}
-          cwd={gitCwd ?? null}
-          onKeepEditing={focusComposer}
-        />
+        <div
+          data-composer-cards-tray
+          className="flex max-h-[62vh] flex-col overflow-y-auto overscroll-contain pr-0.5"
+        >
+          <SubSessionProposalCards
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+          />
+          <WorkflowProposalCards
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+          />
+          <WorkflowRunCards
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+          />
+          <SwarmProposalCards
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+          />
+          <SwarmActiveCards
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            providers={providerStatuses}
+          />
+          <OrchestrationLoopBar
+            environmentId={environmentId}
+            threadId={activeThreadId}
+            composerKey={composerDraftTargetKey}
+            providers={providerStatuses}
+            cwd={gitCwd ?? null}
+            onKeepEditing={focusComposer}
+          />
+        </div>
       ) : null}
       <OrchestrationDialog
         composerKey={composerDraftTargetKey}

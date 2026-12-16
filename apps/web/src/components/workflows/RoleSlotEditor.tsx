@@ -14,6 +14,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Textarea } from "../ui/textarea";
 
 /** Extracts `slot="..."` / `slot='...'` identifiers referenced in a workflow script. */
 function extractReferencedSlotIds(script: string): ReadonlySet<string> {
@@ -174,7 +175,7 @@ export function RoleSlotEditor({
             <div
               key={role.id}
               data-role-slot-row={role.id}
-              className="flex flex-col gap-2 rounded-md border border-border/80 bg-muted/25 p-2.5 text-xs"
+              className="flex flex-col gap-1.5 rounded-md border border-border/80 bg-muted/25 p-2 text-xs"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -204,8 +205,8 @@ export function RoleSlotEditor({
               </div>
 
               {purposePlaceholder !== undefined ? (
-                <Input
-                  size="compact"
+                <Textarea
+                  rows={2}
                   aria-label={`${role.label} brief`}
                   placeholder={purposePlaceholder}
                   value={role.purpose}
@@ -213,7 +214,9 @@ export function RoleSlotEditor({
                   onChange={(event) => patchRole(index, { purpose: event.currentTarget.value })}
                 />
               ) : role.purpose ? (
-                <div className="text-muted-foreground text-xs">{role.purpose}</div>
+                <div className="whitespace-pre-wrap text-muted-foreground text-xs">
+                  {role.purpose}
+                </div>
               ) : null}
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

@@ -122,7 +122,7 @@ export function SwarmLaunchDialog({
         </DialogHeader>
 
         <DialogPanel>
-          <div className="flex max-h-[68vh] flex-col gap-3 overflow-y-auto">
+          <div className="flex flex-col gap-3">
             {!creating ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">

@@ -139,92 +139,94 @@ function SwarmActiveCard({
 
       {expanded ? (
         <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
-          {swarm.goal ? <div className="text-muted-foreground text-xs">{swarm.goal}</div> : null}
+          <div className="flex max-h-[44vh] flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
+            {swarm.goal ? <div className="text-muted-foreground text-xs">{swarm.goal}</div> : null}
 
-          <div className="flex flex-col gap-1">
-            {swarm.members.map((member) => {
-              const providerName =
-                providers.find((p) => p.instanceId === member.providerInstanceId)?.displayName ??
-                member.providerInstanceId;
-              const memberStateText =
-                member.status === "working"
-                  ? uiText("Working")
-                  : member.status === "waiting"
-                    ? uiText("Waiting")
-                    : member.status === "failed"
-                      ? uiText("Failed")
-                      : uiText("Stopped");
-              return (
-                <div
-                  key={member.id}
-                  data-swarm-member={member.id}
-                  className="flex min-w-0 items-center gap-2 rounded bg-muted/25 px-2 py-1 text-xs"
-                >
-                  <MemberStatusIcon status={member.status} />
-                  <span className="shrink-0 font-mono text-2xs text-primary">@{member.id}</span>
-                  <span className="shrink-0 font-medium">{member.label}</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {member.model ? `${providerName} · ${member.model}` : providerName}
-                  </span>
-                  {member.workspace === "worktree" ? (
-                    <span className="shrink-0 rounded bg-muted px-1 py-px text-2xs text-muted-foreground">
-                      worktree
+            <div className="flex max-h-36 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
+              {swarm.members.map((member) => {
+                const providerName =
+                  providers.find((p) => p.instanceId === member.providerInstanceId)?.displayName ??
+                  member.providerInstanceId;
+                const memberStateText =
+                  member.status === "working"
+                    ? uiText("Working")
+                    : member.status === "waiting"
+                      ? uiText("Waiting")
+                      : member.status === "failed"
+                        ? uiText("Failed")
+                        : uiText("Stopped");
+                return (
+                  <div
+                    key={member.id}
+                    data-swarm-member={member.id}
+                    className="flex min-w-0 items-center gap-2 rounded bg-muted/25 px-2 py-1 text-xs"
+                  >
+                    <MemberStatusIcon status={member.status} />
+                    <span className="shrink-0 font-mono text-2xs text-primary">@{member.id}</span>
+                    <span className="max-w-44 truncate font-medium">{member.label}</span>
+                    <span className="max-w-44 truncate text-muted-foreground">
+                      {member.model ? `${providerName} · ${member.model}` : providerName}
                     </span>
-                  ) : null}
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {member.lastError ?? memberStateText}
-                  </span>
-                  {member.status === "working" && active ? (
+                    {member.workspace === "worktree" ? (
+                      <span className="shrink-0 rounded bg-muted px-1 py-px text-2xs text-muted-foreground">
+                        worktree
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                      {member.lastError ?? memberStateText}
+                    </span>
+                    {member.status === "working" && active ? (
+                      <button
+                        type="button"
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() =>
+                          void stopMember({
+                            environmentId,
+                            input: { swarmId: swarm.id, memberId: member.id },
+                          })
+                        }
+                      >
+                        {uiText("Stop")}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                      className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
                       onClick={() =>
-                        void stopMember({
-                          environmentId,
-                          input: { swarmId: swarm.id, memberId: member.id },
+                        void navigate({
+                          to: "/$environmentId/$threadId",
+                          params: buildThreadRouteParams(
+                            scopeThreadRef(environmentId, member.threadId),
+                          ),
                         })
                       }
                     >
-                      {uiText("Stop")}
+                      <span>{uiText("Open session")}</span>
+                      <ExternalLinkIcon className="size-3" />
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
-                    onClick={() =>
-                      void navigate({
-                        to: "/$environmentId/$threadId",
-                        params: buildThreadRouteParams(
-                          scopeThreadRef(environmentId, member.threadId),
-                        ),
-                      })
-                    }
-                  >
-                    <span>{uiText("Open session")}</span>
-                    <ExternalLinkIcon className="size-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="text-muted-foreground text-xs font-medium">
-              {uiText("Shared board ({count})", { count: swarm.board.length })}
+                  </div>
+                );
+              })}
             </div>
-            <div
-              data-swarm-board={swarm.id}
-              className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded bg-muted/40 px-2.5 py-2 text-xs"
-            >
-              {swarm.board.map((entry) => (
-                <div key={entry.seq} className="whitespace-pre-wrap break-words leading-relaxed">
-                  <span className="font-mono text-2xs text-muted-foreground">#{entry.seq} </span>
-                  <span className="font-medium text-foreground">
-                    {entry.authorLabel} (@{entry.authorId}):{" "}
-                  </span>
-                  <span className="text-foreground/90">{entry.text}</span>
-                </div>
-              ))}
+
+            <div className="flex flex-col gap-1">
+              <div className="text-muted-foreground text-xs font-medium">
+                {uiText("Shared board ({count})", { count: swarm.board.length })}
+              </div>
+              <div
+                data-swarm-board={swarm.id}
+                className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded bg-muted/40 px-2.5 py-2 text-xs"
+              >
+                {swarm.board.map((entry) => (
+                  <div key={entry.seq} className="whitespace-pre-wrap break-words leading-relaxed">
+                    <span className="font-mono text-2xs text-muted-foreground">#{entry.seq} </span>
+                    <span className="font-medium text-foreground">
+                      {entry.authorLabel} (@{entry.authorId}):{" "}
+                    </span>
+                    <span className="text-foreground/90">{entry.text}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 

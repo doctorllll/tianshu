@@ -743,6 +743,26 @@ export function OrchestrationLoopBar(props: {
                   : loop.status === "stopped"
                     ? uiText("Stopped")
                     : uiText("Stopped by an error");
+  const submitSteer = () => {
+    const text = steerText.trim();
+    if (text === "" || steering) return;
+    setSteering(true);
+    void steer({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, text },
+    }).then((result) => {
+      setSteering(false);
+      if (result._tag === "Success") {
+        setSteerText("");
+        toastManager.add({ type: "success", title: uiText("Sent to executor") });
+      } else {
+        toastManager.add({
+          type: "error",
+          title: uiText("Could not send to executor"),
+        });
+      }
+    });
+  };
   return (
     <div
       data-orchestration-loop={loop.status}
@@ -799,30 +819,7 @@ export function OrchestrationLoopBar(props: {
       )}
       {loop.note ? <div className="text-muted-foreground text-xs">{uiText(loop.note)}</div> : null}
       {loop.status === "executing" && loop.childThreadId !== null ? (
-        <form
-          className="flex items-center gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = steerText.trim();
-            if (text === "" || steering) return;
-            setSteering(true);
-            void steer({
-              environmentId: props.environmentId,
-              input: { threadId: props.threadId, text },
-            }).then((result) => {
-              setSteering(false);
-              if (result._tag === "Success") {
-                setSteerText("");
-                toastManager.add({ type: "success", title: uiText("Sent to executor") });
-              } else {
-                toastManager.add({
-                  type: "error",
-                  title: uiText("Could not send to executor"),
-                });
-              }
-            });
-          }}
-        >
+        <div className="flex items-center gap-1.5">
           <Input
             size="compact"
             value={steerText}
@@ -830,17 +827,24 @@ export function OrchestrationLoopBar(props: {
             aria-label={uiText("Interject executor")}
             disabled={steering}
             onChange={(event) => setSteerText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              submitSteer();
+            }}
           />
           <Button
-            type="submit"
+            type="button"
             size="xs"
             variant="outline"
             disabled={steering || steerText.trim() === ""}
+            onClick={submitSteer}
           >
             <SendHorizontalIcon className="size-3.5" />
             {uiText("Interject")}
           </Button>
-        </form>
+        </div>
       ) : null}
       <div className="flex justify-end gap-2">
         {loop.status === "plan_ready" ? (
