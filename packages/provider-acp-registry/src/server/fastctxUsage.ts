@@ -7,8 +7,8 @@ import { clampPercent } from "@t3tools/provider-core/server/usageLimits";
 
 /**
  * fastctx-web's usage panel, ported: official readings from `agent_logins`, the ledger's estimate
- * from `agent_usage` (static/usage.js `estimate`). Three people share the plan, so the total
- * (official), your week (a third of the reckoned plate) and the others' weeks stay apart.
+ * from `agent_usage` (static/usage.js `estimate`). Several people share the plan, so the total
+ * (official), your week (your share of the reckoned plate) and the others' weeks stay apart.
  */
 
 /** Fable burns quota 2.5× faster than its price, and may use only half the weekly plate. */
@@ -16,11 +16,6 @@ const FABLE_TIMES = 2.5;
 const FABLE_LINE = 50;
 /** fastctx's plate when none was set. */
 const DEFAULT_PLATE_USD = 3000;
-/**
- * Each person's part of the subscription: a third of the weekly plate fastctx reckons from recent
- * weeks (`reckoning.week`), which moves week to week, not of the plate as set.
- */
-const MY_SHARE_OF_PLATE = 1 / 3;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -155,6 +150,49 @@ export function fastctxMyAccounts(worldNow: unknown): ReadonlyArray<string> {
   );
 }
 
+/** What the hub gives an account of a login (`world_now` accounts → hub `assists`). */
+export interface FastctxAssist {
+  readonly hub: string;
+  readonly account: string;
+  /** Percent of the plan set for this account; the account that manages the login has none. */
+  readonly share: number | undefined;
+  readonly weeklyUsd: number | undefined;
+  readonly manages: boolean;
+}
+
+/** The accounts the hub lets use this login, with the share each was given. */
+export function parseFastctxAssists(
+  worldNow: unknown,
+  login: Pick<FastctxLogin, "machine" | "agent" | "dir">,
+): ReadonlyArray<FastctxAssist> {
+  const hubs = isRecord(worldNow) && isRecord(worldNow.accounts) ? worldNow.accounts.hubs : [];
+  return listOf(hubs).flatMap((hub) => {
+    if (!isRecord(hub)) return [];
+    return listOf(hub.assists).flatMap((entry) => {
+      if (
+        !isRecord(entry) ||
+        entry.machine !== login.machine ||
+        entry.agent !== login.agent ||
+        entry.home !== login.dir
+      ) {
+        return [];
+      }
+      const account = stringOf(entry.account);
+      if (account === undefined) return [];
+      const weekly = numberOf(entry.weekly);
+      return [
+        {
+          hub: String(hub.hub),
+          account,
+          share: numberOf(entry.share),
+          weeklyUsd: weekly === undefined ? undefined : weekly / 1e6,
+          manages: entry.manages === true,
+        },
+      ];
+    });
+  });
+}
+
 interface Person {
   readonly name: string;
   readonly mine: boolean;
@@ -167,6 +205,17 @@ interface Person {
   dayTokens: number;
 }
 
+/** Another account on the plan: what the ledger has for it, against the share it was given. */
+interface Other {
+  readonly name: string;
+  readonly week: number;
+  readonly fable: number;
+  /** Its share as the hub set it, when it did. */
+  readonly sharePct: number | undefined;
+  /** Dollars of the reckoned plate that share comes to. */
+  readonly cap: number;
+}
+
 export interface FastctxEstimate {
   readonly hasUsd: boolean;
   readonly people: ReadonlyArray<Person>;
@@ -174,8 +223,19 @@ export interface FastctxEstimate {
   readonly plate: number;
   /** The plate as set, before fastctx's weekly reckoning adjusts it. */
   readonly basePlate: number;
-  /** Each person's part: a third of the reckoned plate. */
-  readonly third: number;
+  /** Your part of the reckoned plate, in dollars. */
+  readonly mineCap: number;
+  /** Your part as a percentage of the plate. */
+  readonly myShare: number;
+  /**
+   * Where it comes from: the hub set it (`set`), it is what the hub left after the others' shares
+   * (`remainder`), or the hub told nothing and the plan is split equally (`equal`).
+   */
+  readonly shareSource: "set" | "remainder" | "equal";
+  /** Accounts on the plan: you and everyone else the hub or the ledger names. */
+  readonly accountCount: number;
+  /** The other accounts, those without ledger spend included. */
+  readonly others: ReadonlyArray<Other>;
   /** Everyone's ledger dollars this week. */
   readonly week: number;
   readonly mineWeek: number;
@@ -201,11 +261,12 @@ export interface FastctxEstimate {
   readonly weekTokens: number;
 }
 
-/** fastctx-web's `estimate`, plus this machine's own spend. */
+/** fastctx-web's `estimate`, plus this machine's own spend and each account's share. */
 export function estimateFastctxLogin(
   login: FastctxLogin,
   report: unknown,
   mine: ReadonlyArray<string>,
+  assists: ReadonlyArray<FastctxAssist> = [],
 ): FastctxEstimate {
   const r = isRecord(report) ? report : {};
   const people = new Map<string, Person>();
@@ -290,12 +351,63 @@ export function estimateFastctxLogin(
     .filter((m) => m.quota > 0 || m.tokens > 0)
     .toSorted((a, b) => b.quota - a.quota || b.tokens - a.tokens);
   const weekPct = plate ? (week / plate) * 100 : 0;
+  // Shares. The hub sets one per account but the one that manages the login, whose part is what
+  // the others leave; when it says nothing at all, the plan is split equally.
+  const isMineAssist = (a: FastctxAssist) => mine.includes(`${a.hub}|${a.account}`);
+  const otherAssists = assists.filter((a) => !isMineAssist(a));
+  const otherNames = new Set([
+    ...sorted.filter((p) => !p.mine).map((p) => p.name),
+    ...otherAssists.map((a) => a.account),
+  ]);
+  const accountCount = otherNames.size + 1;
+  const mineSet = assists
+    .filter(isMineAssist)
+    .reduce<number | undefined>(
+      (sum, a) => (a.share === undefined ? sum : (sum ?? 0) + a.share),
+      undefined,
+    );
+  const everyoneElseHasAShare = [...otherNames].every((name) =>
+    otherAssists.some((a) => a.account === name && a.share !== undefined),
+  );
+  const leftOver =
+    otherNames.size > 0 && everyoneElseHasAShare
+      ? 100 - otherAssists.reduce((sum, a) => sum + (a.share ?? 0), 0)
+      : undefined;
+  const shareSource =
+    mineSet !== undefined && mineSet > 0
+      ? "set"
+      : leftOver !== undefined && leftOver > 0
+        ? "remainder"
+        : "equal";
+  const myShare =
+    shareSource === "set" ? mineSet! : shareSource === "remainder" ? leftOver! : 100 / accountCount;
+  const others = [...otherNames]
+    .map((name): Other => {
+      const person = sorted.find((p) => !p.mine && p.name === name);
+      const assist = otherAssists.find((a) => a.account === name);
+      const sharePct = assist?.share;
+      return {
+        name,
+        week: person?.week ?? 0,
+        fable: person?.fable ?? 0,
+        sharePct,
+        cap:
+          sharePct !== undefined
+            ? (plate * sharePct) / 100
+            : (assist?.weeklyUsd ?? plate / accountCount),
+      };
+    })
+    .toSorted((a, b) => b.week - a.week || a.name.localeCompare(b.name));
   return {
     hasUsd,
     people: sorted,
     plate,
     basePlate,
-    third: plate * MY_SHARE_OF_PLATE,
+    mineCap: (plate * myShare) / 100,
+    myShare,
+    shareSource,
+    accountCount,
+    others,
     week,
     mineWeek: minePeople.reduce((sum, p) => sum + p.week, 0),
     mineFable: minePeople.reduce((sum, p) => sum + p.fable, 0),
@@ -332,10 +444,15 @@ function loginName(login: FastctxLogin) {
 
 const share = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0);
 
+const percentText = (value: number) =>
+  Number.isInteger(Math.round(value * 10) / 10)
+    ? String(Math.round(value))
+    : (Math.round(value * 10) / 10).toFixed(1);
+
 /**
  * One login's module, in three parts kept apart: the total, which the official readings give for
- * everyone on the shared plan; your week, your ledger dollars against a third of the plate fastctx
- * reckons; and the others' weeks, shown as the ledger reads them.
+ * everyone on the shared plan; your week, your ledger dollars against your share of the plate
+ * fastctx reckons; and the others' weeks, each against its own share, as the ledger reads them.
  */
 export function fastctxLoginSections(
   login: FastctxLogin,
@@ -367,6 +484,7 @@ export function fastctxLoginSections(
       label: "Ledger, everyone this week",
       value: `${usd(ledger.week)} · ${Math.round(ledger.weekPct)}%`,
     });
+    totalFacts.push({ label: "Accounts on this plan", value: String(ledger.accountCount) });
     if (ledger.elsewhere >= 1) {
       totalFacts.push({ label: "Outside the ledger", value: `≈${Math.round(ledger.elsewhere)}%` });
     }
@@ -393,22 +511,26 @@ export function fastctxLoginSections(
     if (ledger.mineFable > 0) {
       facts.push({ label: "Of which Fable (×2.5)", value: usd(ledger.mineFable) });
     }
+    facts.unshift({
+      label: "My share of the plan",
+      value: `${percentText(ledger.myShare)}% · ${usd(ledger.mineCap)}`,
+    });
     facts.push({ label: "Last 24 hours (API price)", value: usd(ledger.day) });
     if (ledger.weekTokens)
       facts.push({ label: "Tokens this week", value: tokens(ledger.weekTokens) });
     const total = ledger.models.reduce((sum, m) => sum + m.quota, 0) || 1;
     sections.push({
       title: "My usage",
-      subtitle: "A third of the reckoned weekly plate",
+      subtitle: "Your share of the reckoned weekly plate",
       highlight: true,
       gauges: [
         {
           label: "My week",
-          usedPercent: clampPercent(share(ledger.mineWeek, ledger.third)),
+          usedPercent: clampPercent(share(ledger.mineWeek, ledger.mineCap)),
           source: "estimate",
-          amount: `${usd(ledger.mineWeek)} / ${usd(ledger.third)}`,
+          amount: `${usd(ledger.mineWeek)} / ${usd(ledger.mineCap)}`,
           ...(weekReset ? { resetsAt: weekReset } : {}),
-          hint: "Your ledger dollars this week (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks.",
+          hint: "Your ledger dollars this week (Fable ×2.5) against your share of the weekly plate fastctx reckons from recent weeks. Your share is the one the hub gives you, else what it leaves after the others' shares, else an equal split.",
         },
       ],
       facts,
@@ -425,8 +547,7 @@ export function fastctxLoginSections(
           ]
         : [],
     });
-    const others = ledger.people.filter((p) => !p.mine);
-    if (others.length) {
+    if (ledger.others.length) {
       sections.push({
         title: "Others on the plan",
         subtitle: "Shown as read",
@@ -434,14 +555,15 @@ export function fastctxLoginSections(
         facts: [],
         breakdowns: [
           {
-            title: "This week, each against a third",
-            items: others.map((p) => {
-              const percent = share(p.week, ledger.third);
+            title: "This week, each against its own share (share after the name)",
+            items: ledger.others.map((o) => {
+              const percent = share(o.week, o.cap);
               return {
-                label: p.name,
+                label:
+                  o.sharePct === undefined ? o.name : `${o.name} · ${percentText(o.sharePct)}%`,
                 percent: clampPercent(percent),
-                amount: `${usd(p.week)} · ${Math.round(percent)}%`,
-                ...(p.fable >= 0.5 ? { detail: `Fable ${usd(p.fable)}` } : {}),
+                amount: `${usd(o.week)} · ${Math.round(percent)}%`,
+                ...(o.fable >= 0.5 ? { detail: `Fable ${usd(o.fable)}` } : {}),
               };
             }),
           },
@@ -505,4 +627,4 @@ export function fastctxWindows(
 }
 
 export const FASTCTX_FOOTNOTE =
-  "Total: the official percentages, which count everyone on the shared plan. My usage: your ledger dollars (Fable ×2.5) against a third of the weekly plate fastctx reckons from recent weeks, an estimate rather than an official figure. Others: their ledger dollars, as read.";
+  "Total: the official percentages, which count everyone on the shared plan. My usage: your ledger dollars (Fable ×2.5) against your share of the weekly plate fastctx reckons from recent weeks, an estimate rather than an official figure. Others: their ledger dollars against their own shares, as read.";

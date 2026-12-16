@@ -24,6 +24,7 @@ import {
   fastctxLoginSections,
   fastctxMyAccounts,
   fastctxWindows,
+  parseFastctxAssists,
   parseFastctxLogins,
   shownFastctxLogins,
 } from "./fastctxUsage.ts";
@@ -238,7 +239,13 @@ const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
         { call: "agent_usage", machine: login.machine, agent: login.agent, dir: login.dir },
         100,
       ).pipe(
-        Effect.map((report) => [login.id, estimateFastctxLogin(login, report, mine)] as const),
+        Effect.map(
+          (report) =>
+            [
+              login.id,
+              estimateFastctxLogin(login, report, mine, parseFastctxAssists(world, login)),
+            ] as const,
+        ),
         Effect.option,
       ),
     { concurrency: 3 },
@@ -248,8 +255,8 @@ const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
   );
   const main = readable.find((login) => login.agent === "claude") ?? readable[0];
   const mainEstimate = main ? estimates.get(main.id) : undefined;
-  // A third of the plate fastctx reckons this week, which moves with recent weeks' readings.
-  const myBudget = mainEstimate?.hasUsd ? mainEstimate.third : undefined;
+  // Your share of the plate fastctx reckons this week, which moves with recent weeks' readings.
+  const myBudget = mainEstimate?.hasUsd ? mainEstimate.mineCap : undefined;
   const mineWeek = myBudget
     ? [...estimates.values()].reduce((sum, estimate) => sum + estimate.mineWeek, 0)
     : undefined;
