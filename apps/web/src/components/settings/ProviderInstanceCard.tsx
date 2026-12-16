@@ -1,6 +1,5 @@
 import { uiText } from "~/i18n";
 
-
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -29,6 +28,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+  type ProviderInstanceProxy,
   type AcpRegistryUrlAuthAction,
   type EnvironmentId,
   type ProjectId,
@@ -350,6 +350,76 @@ function ProviderEnvironmentFieldRow(props: {
         </div>
       }
     />
+  );
+}
+
+const PROXY_URL_EXAMPLE = "http://127.0.0.1:8080";
+const PROXY_URL_PATTERN = /^https?:\/\/\S+$/i;
+
+/** Sends one agent's traffic through a proxy: a switch and the proxy's address. */
+function ProviderProxySection(props: {
+  readonly proxy: ProviderInstanceProxy | undefined;
+  readonly onChange: (proxy: ProviderInstanceProxy | undefined) => void;
+}) {
+  const gt = useGT();
+  const [invalid, setInvalid] = useState(false);
+  const enabled = props.proxy?.enabled === true;
+  const url = props.proxy?.url ?? "";
+  const toggle = (next: boolean) => {
+    setInvalid(false);
+    if (next) {
+      // There is nothing to switch on until an address is entered.
+      if (!url) {
+        setInvalid(true);
+        return;
+      }
+      props.onChange({ ...props.proxy, enabled: true, url });
+    } else if (props.proxy) {
+      // Keep the address, so switching it on again needs no typing.
+      props.onChange({ ...props.proxy, enabled: false });
+    }
+  };
+  const commitUrl = (next: string) => {
+    const trimmed = next.trim();
+    if (!PROXY_URL_PATTERN.test(trimmed)) {
+      setInvalid(trimmed.length > 0);
+      return;
+    }
+    setInvalid(false);
+    props.onChange({ ...props.proxy, enabled: props.proxy?.enabled ?? false, url: trimmed });
+  };
+  return (
+    <SettingsRow
+      title={gt("Use a proxy")}
+      description={gt(
+        "Send this agent's traffic, and the app's quota and model requests for it, through a proxy. Applies after the agent restarts.",
+      )}
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => toggle(Boolean(checked))}
+          aria-label={gt("Use a proxy")}
+        />
+      }
+    >
+      <div className="mt-3 min-w-0 space-y-1.5 pb-2">
+        <DraftInput
+          size="sm"
+          className="min-w-0"
+          autoComplete="off"
+          value={url}
+          onCommit={commitUrl}
+          placeholder={PROXY_URL_EXAMPLE}
+          aria-label={gt("Proxy address")}
+          spellCheck={false}
+        />
+        {invalid ? (
+          <p className="text-destructive text-xs">
+            {gt("The address must start with http:// or https://")}
+          </p>
+        ) : null}
+      </div>
+    </SettingsRow>
   );
 }
 
@@ -972,6 +1042,12 @@ export function ProviderInstanceCard({
     );
     updateEnvironment([...dedicatedEnvironment, ...environment]);
   };
+  const updateProxy = (proxy: ProviderInstanceProxy | undefined) => {
+    const { proxy: _omit, ...rest } = instance;
+    onUpdate(
+      proxy ? ({ ...rest, proxy } as ProviderInstanceConfig) : (rest as ProviderInstanceConfig),
+    );
+  };
   const updateEnvironmentField = (field: ProviderEnvironmentField, value: string) => {
     updateEnvironment(nextProviderEnvironmentWithFieldValue(instance.environment, field, value));
   };
@@ -1539,6 +1615,14 @@ export function ProviderInstanceCard({
             }
           />
         </div>
+      </SettingsSection>
+      <SettingsSection
+        title={gt("Proxy")}
+        inert={readOnly}
+        aria-disabled={readOnly || undefined}
+        className={readOnly ? "opacity-50 select-none" : undefined}
+      >
+        <ProviderProxySection proxy={instance.proxy} onChange={updateProxy} />
       </SettingsSection>
       {environmentId !== undefined && liveProvider?.driver === "acpRegistry" ? (
         <AcpSessionManagementSection

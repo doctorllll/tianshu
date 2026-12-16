@@ -93,6 +93,48 @@ export const ProviderNativeHostStatus = Schema.Struct({
 });
 export type ProviderNativeHostStatus = typeof ProviderNativeHostStatus.Type;
 
+/**
+ * Sends this agent's traffic through an HTTP proxy: the agent process gets the proxy variables,
+ * and the server's own requests for the instance (quota, models) go through it too. Off unless
+ * `enabled` is true.
+ */
+export const ProviderInstanceProxy = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048), Schema.isPattern(/^https?:\/\/\S+$/i)),
+  /** Comma-separated hosts that skip the proxy. Defaults to this machine. */
+  noProxy: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2048))),
+});
+export type ProviderInstanceProxy = typeof ProviderInstanceProxy.Type;
+
+export const DEFAULT_PROVIDER_PROXY_NO_PROXY = "localhost,127.0.0.1,::1";
+
+/** The proxy that applies, or undefined when the instance has none or has it switched off. */
+export const activeProviderInstanceProxy = (
+  proxy: ProviderInstanceProxy | undefined,
+): ProviderInstanceProxy | undefined => (proxy?.enabled === true && proxy.url ? proxy : undefined);
+
+/** The variables that send a CLI agent's own traffic through the proxy. */
+export const providerInstanceProxyEnvironment = (
+  proxy: ProviderInstanceProxy | undefined,
+): ResolvedProviderInstanceEnvironment => {
+  const active = activeProviderInstanceProxy(proxy);
+  if (!active) return [];
+  const noProxy = active.noProxy?.trim() || DEFAULT_PROVIDER_PROXY_NO_PROXY;
+  const entries: ReadonlyArray<readonly [string, string]> = [
+    ["HTTPS_PROXY", active.url],
+    ["HTTP_PROXY", active.url],
+    ["ALL_PROXY", active.url],
+    ["https_proxy", active.url],
+    ["http_proxy", active.url],
+    ["all_proxy", active.url],
+    ["NO_PROXY", noProxy],
+    ["no_proxy", noProxy],
+    // Node and Electron read the variables above only when asked to.
+    ["NODE_USE_ENV_PROXY", "1"],
+  ];
+  return entries.map(([name, value]) => ({ name, value, sensitive: false }));
+};
+
 /** Drivers decode their own config; unknown-driver envelopes round-trip verbatim across versions. */
 export const ProviderInstanceConfig = Schema.Struct({
   driver: ProviderDriverKind,
@@ -103,6 +145,7 @@ export const ProviderInstanceConfig = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   config: Schema.optionalKey(Schema.Unknown),
   nativeHost: Schema.optionalKey(ProviderNativeHostConfig),
+  proxy: Schema.optionalKey(ProviderInstanceProxy),
 });
 export type ProviderInstanceConfig = typeof ProviderInstanceConfig.Type;
 

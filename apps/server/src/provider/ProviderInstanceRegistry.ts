@@ -1,5 +1,7 @@
 import {
+  activeProviderInstanceProxy,
   providerInstanceConfigEnabledFlag,
+  providerInstanceProxyEnvironment,
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
@@ -27,6 +29,7 @@ import * as Stream from "effect/Stream";
 
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
+import { proxiedHttpClientLayer } from "./instanceProxy.ts";
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -318,19 +321,25 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
 
   const childScope = yield* Scope.fork(parentScope);
 
-  const createResult = yield* driver
+  // The instance's proxy: its agent process gets the proxy variables (ahead of the instance's own,
+  // which win), and what the driver asks of the network while it is created runs through it.
+  const proxy = activeProviderInstanceProxy(entry.proxy);
+  const created = driver
     .create({
       instanceId,
       displayName: entry.displayName,
       accentColor: entry.accentColor,
-      environment: secrets.environment,
+      environment: [...providerInstanceProxyEnvironment(entry.proxy), ...secrets.environment],
       enabled,
       config:
         secrets.config.length === 0
           ? typedConfig
           : withSettingsSecrets(typedConfig, secrets.config),
     })
-    .pipe(Effect.provideService(Scope.Scope, childScope), Effect.result);
+    .pipe(Effect.provideService(Scope.Scope, childScope));
+  const createResult = yield* (
+    proxy ? created.pipe(Effect.provide(proxiedHttpClientLayer(proxy))) : created
+  ).pipe(Effect.result);
   if (createResult._tag === "Failure") {
     yield* Effect.logError("Failed to create provider instance", {
       instanceId: rawInstanceId,
