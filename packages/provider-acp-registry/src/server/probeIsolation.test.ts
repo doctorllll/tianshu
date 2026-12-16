@@ -29,6 +29,31 @@ describe("antigravityProbeIsolation", () => {
     ).toBe("/g/p");
   });
 
+  it("isolates a probe that runs through the skills wrapper, which passes its arguments on", () => {
+    const wrapper = "/x/bridges/agy-acp-skills";
+    expect(
+      antigravityProbeIsolation(wrapper, { command: wrapper, args: [] }, "/h", "p", join),
+    ).toEqual({ args: ["--app-data-dir", "p"], directory: "/h/.gemini/p" });
+    expect(
+      antigravityProbeIsolation(
+        wrapper,
+        { command: wrapper, args: ["--gemini-dir", "/g"] },
+        "/h",
+        "p",
+        join,
+      ),
+    ).toEqual({ args: ["--gemini-dir", "/g", "--app-data-dir", "p"], directory: "/g/p" });
+    expect(
+      antigravityProbeIsolation(
+        wrapper,
+        { command: wrapper, args: ["--app-data-dir", "mine"] },
+        "/h",
+        "p",
+        join,
+      ),
+    ).toBeUndefined();
+  });
+
   it("leaves other agents, other subcommands and a chosen app data dir alone", () => {
     const leave = (commandPath: string, args: Array<string>) =>
       antigravityProbeIsolation(commandPath, { command: commandPath, args }, "/h", "p", join);

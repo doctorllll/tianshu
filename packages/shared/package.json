@@ -71,6 +71,10 @@
       "types": "./src/agentAwareness.ts",
       "import": "./src/agentAwareness.ts"
     },
+    "./agyCommand": {
+      "types": "./src/agyCommand.ts",
+      "import": "./src/agyCommand.ts"
+    },
     "./git": {
       "types": "./src/git.ts",
       "import": "./src/git.ts"

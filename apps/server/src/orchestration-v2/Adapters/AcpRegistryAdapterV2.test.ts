@@ -455,8 +455,10 @@ describe("AcpRegistryAdapterV2", () => {
   it.effect.each([
     { commandPath: "/root/.local/bin/agy", offers: 1 },
     { commandPath: "C:\\tools\\agy.exe", offers: 1 },
+    // The skills wrapper runs `agy acp` itself, so it gets everything agy gets.
+    { commandPath: "/x/bridges/agy-acp-skills", commandArgs: [], offers: 1 },
     { commandPath: "/opt/bin/other-agent", offers: 0 },
-  ])("continues late output only for agy ($commandPath)", ({ commandPath, offers }) =>
+  ])("continues late output only for agy ($commandPath)", ({ commandPath, commandArgs, offers }) =>
     Effect.gen(function* () {
       const gate = makeProviderReplayGate(["wake"]);
       const update = (sessionUpdate: Record<string, unknown>) =>
@@ -504,7 +506,7 @@ describe("AcpRegistryAdapterV2", () => {
         ],
         gate,
         true,
-        { source: "local", commandPath, commandArgs: ["acp"] },
+        { source: "local", commandPath, commandArgs: commandArgs ?? ["acp"] },
       );
       yield* session.runtime.startTurn(session.turnInput(1));
       assert.equal((yield* session.terminal).status, "completed");

@@ -113,6 +113,19 @@ describe("ThreadPlans", () => {
         "/h/.gemini/antigravity-cli/brain",
       );
     }
+    // What follows the wrapper reaches `agy`, so a gemini dir chosen there moves the artifacts.
+    assert.strictEqual(
+      antigravityBrainRoot(
+        {
+          source: "local",
+          commandPath: "/x/bridges/agy-acp-skills",
+          commandArgs: ["--gemini-dir", "/p"],
+        },
+        "/h",
+        path,
+      ),
+      "/p/antigravity-cli/brain",
+    );
   });
 
   it("finds the fastctx conversation behind a session", () => {

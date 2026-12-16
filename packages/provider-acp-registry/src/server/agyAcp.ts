@@ -1,12 +1,6 @@
 import { isRuntimeModeAbove } from "@t3tools/contracts";
 import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 
-/** Antigravity's official CLI run as an ACP server (`agy acp …`). */
-export function isAgyAcpCommand(commandPath: string, commandArgs: ReadonlyArray<string>): boolean {
-  const executable = commandPath.split(/[\\/]/u).at(-1) ?? "";
-  return /^agy(?:\.exe)?$/iu.test(executable) && commandArgs[0] === "acp";
-}
-
 /**
  * Full access is the CLI's `always-proceed` (the App's Turbo preset). ACP offers no option for it,
  * only the launch flag, so the agent is started with it.

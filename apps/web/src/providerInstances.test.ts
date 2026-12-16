@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  acpInstanceIcon,
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
   deriveProviderEntriesByEnvironment,
@@ -649,5 +650,35 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryAgentId).toBe("swe-agent");
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
+  });
+
+  it("gives Antigravity its logo however its CLI is started", () => {
+    const instanceId = ProviderInstanceId.make("antigravity");
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const settingsFor = (commandPath: string, commandArgs: Array<string>) => ({
+      providerInstances: {
+        [instanceId]: { driver, config: { source: "local", commandPath, commandArgs } },
+      },
+      projectSettingsOverrides: {},
+    });
+    const logo = "/agents/antigravity.png";
+    const launches: Array<[string, Array<string>, string | undefined]> = [
+      ["/h/.local/bin/agy", ["acp"], logo],
+      ["/x/bridges/agy-acp-skills", [], logo],
+      ["/usr/bin/env", ["python3", "/x/bridges/agy-acp-skills.py"], logo],
+      ["/x/bridges/antigravity-acp", [], logo],
+      ["/h/.local/bin/agy", ["models"], undefined],
+    ];
+    for (const [commandPath, commandArgs, expected] of launches) {
+      const settings = settingsFor(commandPath, commandArgs);
+      // the quota bar asks for the icon directly, the model picker through its entries
+      expect(acpInstanceIcon(settings, instanceId)?.acpRegistryIconUrl).toBe(expected);
+      const [entry] = applyProviderInstanceSettings(
+        deriveProviderInstanceEntries([provider({ provider: driver, instanceId })]),
+        settings,
+        null,
+      );
+      expect(entry?.acpRegistryIconUrl).toBe(expected);
+    }
   });
 });

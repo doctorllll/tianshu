@@ -10,9 +10,14 @@ exists under the Antigravity skill roots becomes `$name`.
 Skill roots (user): ~/.gemini/config/skills, ~/.gemini/antigravity-cli/skills
 Plus (optional): ~/.agents/skills — only if SKILL.md is present.
 
+Arguments: whatever follows the wrapper's own name is handed to `agy acp` unchanged, so Tianshu's
+launch flags (`--dangerously-skip-permissions`, a probe's `--app-data-dir`) reach agy.
+
 Environment:
   AGY_BIN — default `agy` on PATH, or absolute path
-  AGY_ACP_ARGS — extra args after `acp` (space-separated)
+  AGY_ACP_ARGS — extra args after `acp` (space-separated), put before the ones passed on the command line.
+    Tianshu cannot see these. Flags that decide where agy keeps its data (`--gemini-dir`,
+    `--app-data-dir`) or its permissions belong in the command arguments instead.
 """
 from __future__ import annotations
 
@@ -142,7 +147,7 @@ def pump(src, dst, transform=None):
 def main() -> int:
     agy = os.environ.get("AGY_BIN") or shutil.which("agy") or str(HOME / ".local" / "bin" / "agy")
     extra = [a for a in (os.environ.get("AGY_ACP_ARGS") or "").split() if a]
-    cmd = [agy, "acp", *extra]
+    cmd = [agy, "acp", *extra, *sys.argv[1:]]
     skills = skill_names()
     log(f"spawn {' '.join(cmd)}; skill dirs hold {len(skills)} names")
     try:

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { agyLaunchArgs, agyRunsTurbo, isAgyAcpCommand } from "./agyAcp.ts";
+import { agyLaunchArgs, agyRunsTurbo } from "./agyAcp.ts";
 
 const policy = (runtimeMode: "full-access" | "auto" | "approval-required", extra = {}) => ({
   runtimeMode,
@@ -10,12 +10,6 @@ const policy = (runtimeMode: "full-access" | "auto" | "approval-required", extra
 });
 
 describe("agy acp", () => {
-  it("is known by the agy executable started with acp", () => {
-    expect(isAgyAcpCommand("/h/.local/bin/agy", ["acp"])).toBe(true);
-    expect(isAgyAcpCommand("agy", ["models"])).toBe(false);
-    expect(isAgyAcpCommand("/x/bridges/antigravity-acp", [])).toBe(false);
-  });
-
   it("runs Turbo only in full access", () => {
     expect(agyRunsTurbo(policy("full-access"))).toBe(true);
     expect(agyRunsTurbo(policy("auto"))).toBe(false);

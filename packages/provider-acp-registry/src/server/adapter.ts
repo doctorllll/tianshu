@@ -14,7 +14,8 @@ import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import { isZcodeAcpCommand, makeZcodeConfiguredMcpServers } from "./zcodeAcp.ts";
-import { agyLaunchArgs, agyRunsTurbo, isAgyAcpCommand } from "./agyAcp.ts";
+import { isAgyAcpCommand } from "@t3tools/shared/agyCommand";
+import { agyLaunchArgs, agyRunsTurbo } from "./agyAcp.ts";
 import {
   copilotClientCapabilitiesMeta,
   extractCopilotSubagentUpdate,
@@ -252,7 +253,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
   const isDevin = registryAgentId === "devin";
   const isAntigravityCli =
     options.settings.source === "local" &&
-    /^agy(\.exe|\.cmd)?$/i.test(options.settings.commandPath.split(/[\\/]/).pop() ?? "");
+    isAgyAcpCommand(options.settings.commandPath, options.settings.commandArgs);
   const isFastctxCommand =
     options.settings.source === "local" && isFastctxAcpCommand(options.settings.commandArgs);
   const isOmp =
@@ -417,8 +418,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     makeRuntime:
       options.makeRuntime ??
       makeAcpRegistryRuntime(runtimeOptions, catalog, acceptedModels, sessionMeta),
-    ...(options.settings.source === "local" &&
-    isAgyAcpCommand(options.settings.commandPath, options.settings.commandArgs)
+    ...(isAntigravityCli
       ? { runtimeLaunchKey: (policy) => (agyRunsTurbo(policy) ? "turbo" : "ask") }
       : {}),
     ...(runtimeCoordinator === undefined

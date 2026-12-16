@@ -50,16 +50,16 @@
 
 ## 目录
 
-| 路径                             | 内容                                                                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `apps/server`                    | 服务端：会话编排、各 agent 驱动、额度读取、子会话                                                         |
-| `apps/web`                       | 界面                                                                                                      |
-| `apps/desktop`                   | Electron 外壳（产品名 Tianshu，数据在 `~/.tianshu`）                                                      |
-| `packages/provider-acp-registry` | ACP agent 的接入、模型与档位探测、额度                                                                    |
-| `bridges/antigravity-acp`        | 把 Antigravity 包成 ACP agent（走 Antigravity app 自己的本地服务；也可直接接官方 CLI `agy acp`）          |
-| `bridges/agy-acp-skills`         | 包一层 `agy acp`：把磁盘上的 skill 改写成 `$名`，天枢 `$` 菜单才能列出来（本机 Antigravity 实例已指这里） |
-| `bridges/dsh-acp`                | 把 DeepSeek Harness 包成 ACP agent（独立的无界面 profile）                                                |
-| `assets/tianshu`                 | 字标、图标与天体素材的源文件                                                                              |
+| 路径                             | 内容                                                                                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/server`                    | 服务端：会话编排、各 agent 驱动、额度读取、子会话                                                                                                                        |
+| `apps/web`                       | 界面                                                                                                                                                                     |
+| `apps/desktop`                   | Electron 外壳（产品名 Tianshu，数据在 `~/.tianshu`）                                                                                                                     |
+| `packages/provider-acp-registry` | ACP agent 的接入、模型与档位探测、额度                                                                                                                                   |
+| `bridges/antigravity-acp`        | 把 Antigravity 包成 ACP agent（走 Antigravity app 自己的本地服务；也可直接接官方 CLI `agy acp`）                                                                         |
+| `bridges/agy-acp-skills`         | 包一层 `agy acp`：把磁盘上的 skill 改写成 `$名`，天枢 `$` 菜单才能列出来（本机 Antigravity 实例已指这里）；命令行参数原样交给 `agy acp`，天枢当它就是 agy（`agyAcp.ts`） |
+| `bridges/dsh-acp`                | 把 DeepSeek Harness 包成 ACP agent（独立的无界面 profile）                                                                                                               |
+| `assets/tianshu`                 | 字标、图标与天体素材的源文件                                                                                                                                             |
 
 ## 开发与打包
 

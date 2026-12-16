@@ -40,7 +40,7 @@ import {
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-import { isAgyAcpCommand } from "./agyAcp.ts";
+import { agyAcpArguments, isAgyAcpCommand } from "@t3tools/shared/agyCommand";
 
 const MAX_AUTH_METHODS = 32;
 const MAX_MODELS = 256;
@@ -478,12 +478,12 @@ export function antigravityProbeIsolation(
   name: string,
   join: (...parts: Array<string>) => string,
 ): { readonly args: ReadonlyArray<string>; readonly directory: string } | undefined {
-  const executable = (commandPath || spawn.command).split(/[\\/]/u).at(-1) ?? "";
-  if (!/^agy(?:\.exe)?$/iu.test(executable) || spawn.args[0] !== "acp") return undefined;
-  if (spawn.args.some((arg) => /^--app[-_]data[-_]dir(?:=|$)/u.test(arg))) return undefined;
+  const agyArgs = agyAcpArguments(commandPath || spawn.command, spawn.args);
+  if (agyArgs === undefined) return undefined;
+  if (agyArgs.some((arg) => /^--app[-_]data[-_]dir(?:=|$)/u.test(arg))) return undefined;
   let gemini: string | undefined;
-  for (const [index, arg] of spawn.args.entries()) {
-    if (arg === "--gemini-dir" || arg === "--gemini_dir") gemini = spawn.args[index + 1];
+  for (const [index, arg] of agyArgs.entries()) {
+    if (arg === "--gemini-dir" || arg === "--gemini_dir") gemini = agyArgs[index + 1];
     else if (/^--gemini[-_]dir=/u.test(arg)) gemini = arg.slice(arg.indexOf("=") + 1);
   }
   if (gemini === undefined && home === undefined) return undefined;

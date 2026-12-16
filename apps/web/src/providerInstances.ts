@@ -1,4 +1,5 @@
 import { pipe } from "effect/Function";
+import { isAgyAcpCommand } from "@t3tools/shared/agyCommand";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
@@ -160,9 +161,14 @@ export function applyProviderInstanceSettings(
   });
 }
 
+function localAgentArgs(config: Readonly<Record<string, unknown>>): ReadonlyArray<string> {
+  return (Array.isArray(config.commandArgs) ? config.commandArgs : []).filter(
+    (part): part is string => typeof part === "string",
+  );
+}
+
 function localAgentCommand(config: Readonly<Record<string, unknown>>): string {
-  const args = Array.isArray(config.commandArgs) ? config.commandArgs : [];
-  return [config.commandPath, ...args]
+  return [config.commandPath, ...localAgentArgs(config)]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join(" ");
 }
@@ -172,11 +178,19 @@ const LOCAL_AGENT_ICONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/zcode-acp-server|ZCODE_BIN=/, "/agents/zcode.png"],
   [/dsh-acp|DSH_BIN=/, "/agents/deepseek.png"],
   [/fastctx-acp/, "/agents/fastctx.png"],
-  [/antigravity-acp|(?:^|[\\/])agy(?:\.exe)? acp\b/, "/agents/antigravity.png"],
+  [/antigravity-acp/, "/agents/antigravity.png"],
   [/\bmcode\b/, "/agents/minimax.png"],
 ];
 
-function localAgentIconUrl(command: string): string | undefined {
+function localAgentIconUrl(config: Readonly<Record<string, unknown>>): string | undefined {
+  // Antigravity's CLI is known by the same decision the server makes, not by a pattern of its own.
+  if (
+    typeof config.commandPath === "string" &&
+    isAgyAcpCommand(config.commandPath, localAgentArgs(config))
+  ) {
+    return "/agents/antigravity.png";
+  }
+  const command = localAgentCommand(config);
   return LOCAL_AGENT_ICONS.find(([pattern]) => pattern.test(command))?.[1];
 }
 
@@ -196,7 +210,7 @@ export function acpInstanceIcon(
       : null;
   if (!config) return undefined;
   if (config.source === "local") {
-    const acpRegistryIconUrl = localAgentIconUrl(localAgentCommand(config));
+    const acpRegistryIconUrl = localAgentIconUrl(config);
     return acpRegistryIconUrl ? { acpRegistryIconUrl } : undefined;
   }
   const agentId = typeof config.agentId === "string" ? config.agentId.trim() : "";
@@ -226,7 +240,7 @@ function applyProviderInstanceBranding(
     return {
       ...entry,
       acpRegistryAgentId: undefined,
-      acpRegistryIconUrl: localAgentIconUrl(command),
+      acpRegistryIconUrl: localAgentIconUrl(config),
       acpLocalAgentKey: command || undefined,
     };
   }

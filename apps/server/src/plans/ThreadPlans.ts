@@ -6,6 +6,7 @@ import {
   type ThreadPlanSource,
   type WriteThreadPlanResult,
 } from "@t3tools/contracts";
+import { agyAcpArguments } from "@t3tools/shared/agyCommand";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -74,20 +75,13 @@ export function nativePlanSource(
   return undefined;
 }
 
-/**
- * The arguments of Antigravity's official CLI started as an ACP server (`agy acp …`). The skills
- * wrapper (`agy-acp-skills`) runs that same CLI with no flags of its own, so it counts as `agy acp`.
- */
+/** What `agy` is started with when this instance runs Antigravity's official CLI. */
 function agyAcpArgs(config: unknown): ReadonlyArray<string> | undefined {
   if (!isRecord(config) || config.source !== "local") return undefined;
-  const command = typeof config.commandPath === "string" ? basename(config.commandPath) : "";
   const args = (Array.isArray(config.commandArgs) ? config.commandArgs : []).filter(
     (part): part is string => typeof part === "string",
   );
-  if ([command, ...args.map(basename)].some((part) => /^agy-acp-skills(?:\.py)?$/i.test(part))) {
-    return ["acp"];
-  }
-  return /^agy(?:\.exe)?$/i.test(command) && args[0] === "acp" ? args : undefined;
+  return agyAcpArguments(typeof config.commandPath === "string" ? config.commandPath : "", args);
 }
 
 /**
