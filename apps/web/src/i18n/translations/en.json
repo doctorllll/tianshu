@@ -12886,5 +12886,10 @@
   "b86070248e1b9943": "Backlinks ({count})",
   "ad7fd7c4aa630926": "{size} · {hits} hits",
   "d5741bb9d0becbb1": "Verified via Wiki Memory Hub",
-  "c2ccefbe83c6d62d": "Compact bar (icons only)"
+  "c2ccefbe83c6d62d": "Compact bar (icons only)",
+  "4a9db8d75b4e22f1": "Proxy",
+  "a51388acad441b48": "Use a proxy",
+  "66bb0fb44ad106be": "Send this agent's traffic, and the app's quota and model requests for it, through a proxy. Applies after the agent restarts.",
+  "9410fa0369770529": "Proxy address",
+  "c82c655aefd4f2bf": "The address must start with http:// or https://"
 }
