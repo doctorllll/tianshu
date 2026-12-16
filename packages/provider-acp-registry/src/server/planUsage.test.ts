@@ -162,6 +162,14 @@ describe("antigravityQuota", () => {
     expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["acp"])).toBe(true);
     expect(isAntigravityAcpCommand("/h/.local/bin/agy", ["models"])).toBe(false);
   });
+
+  it("recognises the skills wrapper around `agy acp`, which reports the same limits", () => {
+    expect(isAntigravityAcpCommand("/x/bridges/agy-acp-skills", [])).toBe(true);
+    expect(
+      isAntigravityAcpCommand("/usr/bin/env", ["python3", "/x/bridges/agy-acp-skills.py"]),
+    ).toBe(true);
+    expect(isAntigravityAcpCommand("/x/bridges/agy-other", [])).toBe(false);
+  });
 });
 
 describe("MiniMax Code plan usage", () => {

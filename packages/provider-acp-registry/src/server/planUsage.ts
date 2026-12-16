@@ -277,11 +277,13 @@ const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
   } satisfies AcpPlanUsage;
 });
 
-const ANTIGRAVITY_ACP_EXECUTABLE = /^antigravity-acp(?:\.py)?$/i;
+/** The bridge to the App, or `agy-acp-skills`, the wrapper that runs `agy acp` and renames skills. */
+const ANTIGRAVITY_ACP_EXECUTABLE = /^(?:antigravity-acp|agy-acp-skills)(?:\.py)?$/i;
 
 /**
- * The bridge to the App, or the official CLI as an ACP server (`agy acp`). The CLI's sign-in is
- * the App's account, so its limits are the ones the App's language server reports while it runs.
+ * The bridge to the App, the skills wrapper, or the official CLI as an ACP server (`agy acp`).
+ * The CLI's sign-in is the App's account, so its limits are the ones the App's language server
+ * reports while it runs.
  */
 export function isAntigravityAcpCommand(
   commandPath: string,

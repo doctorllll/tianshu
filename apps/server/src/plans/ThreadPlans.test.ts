@@ -94,6 +94,27 @@ describe("ThreadPlans", () => {
     );
   });
 
+  it("treats the skills wrapper as `agy acp`: its plans and artifacts are the CLI's", () => {
+    const path = {
+      join: (...parts: Array<string>) => parts.join("/").replaceAll(/\/+/gu, "/"),
+      isAbsolute: (part: string) => part.startsWith("/"),
+    };
+    for (const config of [
+      { source: "local", commandPath: "/x/bridges/agy-acp-skills", commandArgs: [] },
+      {
+        source: "local",
+        commandPath: "/usr/bin/env",
+        commandArgs: ["python3", "/x/bridges/agy-acp-skills.py"],
+      },
+    ]) {
+      assert.strictEqual(nativePlanSource(config), "antigravity");
+      assert.strictEqual(
+        antigravityBrainRoot(config, "/h", path),
+        "/h/.gemini/antigravity-cli/brain",
+      );
+    }
+  });
+
   it("finds the fastctx conversation behind a session", () => {
     assert.deepStrictEqual(fastctxOwner("claude-572086e8@洛杉矶linux-38", undefined), {
       resident: "claude-572086e8",
