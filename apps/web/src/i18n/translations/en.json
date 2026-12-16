@@ -12889,7 +12889,7 @@
   "c2ccefbe83c6d62d": "Compact bar (icons only)",
   "4a9db8d75b4e22f1": "Proxy",
   "a51388acad441b48": "Use a proxy",
-  "66bb0fb44ad106be": "Send this agent's traffic, and the app's quota and model requests for it, through a proxy. Applies after the agent restarts.",
+  "31682c36ecaa0f2c": "Send this agent's traffic through a proxy, including the app's quota checks for it. Applies after the agent restarts.",
   "9410fa0369770529": "Proxy address",
   "c82c655aefd4f2bf": "The address must start with http:// or https://"
 }

@@ -905,6 +905,92 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   );
 });
 
+describe("ProviderInstanceRegistry proxy", () => {
+  const driverKind = ProviderDriverKind.make("proxyFake");
+  const instanceId = ProviderInstanceId.make("proxy_fake_main");
+  const proxyLayer = Layer.merge(
+    layerTestHttpClient,
+    Layer.mock(SecretResolver.SecretResolver)({}),
+  );
+
+  const makeDriver = (
+    create: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly enabled: boolean;
+      readonly environment: ResolvedProviderInstanceEnvironment;
+    }) => Effect.Effect<ProviderInstance, ProviderDriverError, HttpClient.HttpClient>,
+  ): AnyProviderDriver<HttpClient.HttpClient> => ({
+    driverKind,
+    metadata: { displayName: "Proxy fake" },
+    configSchema: Schema.Unknown,
+    defaultConfig: () => ({}),
+    create: (input) => create(input),
+  });
+
+  it.effect("puts proxy variables before the instance's own environment", () => {
+    const environments: Array<ResolvedProviderInstanceEnvironment> = [];
+    const driver = makeDriver((input) =>
+      Effect.gen(function* () {
+        environments.push(input.environment);
+        yield* HttpClient.HttpClient;
+        return { instanceId: input.instanceId, enabled: input.enabled } as ProviderInstance;
+      }),
+    );
+    const configMap: ProviderInstanceConfigMap = {
+      [instanceId]: {
+        driver: driverKind,
+        enabled: true,
+        proxy: { enabled: true, url: "http://127.0.0.1:8080" },
+        environment: [
+          { name: "HTTPS_PROXY", value: "http://instance.test:8080", sensitive: false },
+        ],
+      },
+    };
+
+    return Effect.gen(function* () {
+      const { registry } = yield* makeProviderInstanceRegistry({ drivers: [driver], configMap });
+
+      expect(yield* registry.getInstance(instanceId)).toBeDefined();
+      const values = environments[0]!
+        .filter((variable) => variable.name === "HTTPS_PROXY")
+        .map((variable) => variable.value);
+      expect(values).toEqual(["http://127.0.0.1:8080", "http://instance.test:8080"]);
+    }).pipe(Effect.provide(proxyLayer));
+  });
+
+  it.effect.each([true, false] as const)(
+    "uses a proxied HTTP client while creating the driver: %s",
+    (proxyEnabled) => {
+      let captured: HttpClient.HttpClient | undefined;
+      const driver = makeDriver((input) =>
+        Effect.gen(function* () {
+          captured = yield* HttpClient.HttpClient;
+          return { instanceId: input.instanceId, enabled: input.enabled } as ProviderInstance;
+        }),
+      );
+      const configMap: ProviderInstanceConfigMap = {
+        [instanceId]: {
+          driver: driverKind,
+          enabled: true,
+          ...(proxyEnabled ? { proxy: { enabled: true, url: "http://127.0.0.1:8080" } } : {}),
+        },
+      };
+
+      return Effect.gen(function* () {
+        const direct = yield* HttpClient.HttpClient;
+        yield* makeProviderInstanceRegistry({ drivers: [driver], configMap });
+
+        expect(captured).toBeDefined();
+        if (proxyEnabled) {
+          expect(captured).not.toBe(direct);
+        } else {
+          expect(captured).toBe(direct);
+        }
+      }).pipe(Effect.provide(proxyLayer));
+    },
+  );
+});
+
 const DisabledByDefaultConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });

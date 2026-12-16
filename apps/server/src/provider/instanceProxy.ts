@@ -10,6 +10,8 @@ import type * as Undici from "undici";
 const requireUndici = NodeModule.createRequire(import.meta.url);
 
 const dispatchers = new Map<string, unknown>();
+// A slow proxy node can outlast undici's 10 second connect default.
+const PROXY_CONNECT_TIMEOUT_MS = 30_000;
 
 /**
  * A `fetch` that goes through the instance's proxy. Node's built-in `fetch` refuses the npm
@@ -21,14 +23,16 @@ function makeProxiedFetch(proxy: ProviderInstanceProxy): typeof globalThis.fetch
   const key = `${proxy.url}\n${noProxy}`;
   let dispatcher = dispatchers.get(key) as Undici.Dispatcher | undefined;
   if (!dispatcher) {
-    // A proxy node is sometimes slow to open the tunnel; undici's 10 second default gives up first.
     dispatcher = new undici.EnvHttpProxyAgent({
       httpProxy: proxy.url,
       httpsProxy: proxy.url,
       noProxy,
-      connect: { timeout: 30_000 },
-      proxyTunnelTimeout: 30_000,
-    } as ConstructorParameters<typeof undici.EnvHttpProxyAgent>[0]);
+      allowH2: false,
+      connectTimeout: PROXY_CONNECT_TIMEOUT_MS,
+      // ProxyAgent's connector forces h2 and ignores allowH2; replace it for HTTPS proxies.
+      clientFactory: (origin) =>
+        new undici.Pool(origin, { allowH2: false, connectTimeout: PROXY_CONNECT_TIMEOUT_MS }),
+    });
     dispatchers.set(key, dispatcher);
   }
   const chosen = dispatcher;

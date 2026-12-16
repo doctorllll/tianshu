@@ -381,6 +381,11 @@ function ProviderProxySection(props: {
   };
   const commitUrl = (next: string) => {
     const trimmed = next.trim();
+    if (trimmed.length === 0) {
+      setInvalid(false);
+      if (props.proxy) props.onChange(undefined);
+      return;
+    }
     if (!PROXY_URL_PATTERN.test(trimmed)) {
       setInvalid(trimmed.length > 0);
       return;
@@ -392,7 +397,7 @@ function ProviderProxySection(props: {
     <SettingsRow
       title={gt("Use a proxy")}
       description={gt(
-        "Send this agent's traffic, and the app's quota and model requests for it, through a proxy. Applies after the agent restarts.",
+        "Send this agent's traffic through a proxy, including the app's quota checks for it. Applies after the agent restarts.",
       )}
       control={
         <Switch

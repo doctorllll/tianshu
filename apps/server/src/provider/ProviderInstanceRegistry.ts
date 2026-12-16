@@ -337,9 +337,8 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
           : withSettingsSecrets(typedConfig, secrets.config),
     })
     .pipe(Effect.provideService(Scope.Scope, childScope));
-  const createResult = yield* (
-    proxy ? created.pipe(Effect.provide(proxiedHttpClientLayer(proxy))) : created
-  ).pipe(Effect.result);
+  const create = created.pipe(Effect.provide(proxy ? proxiedHttpClientLayer(proxy) : Layer.empty));
+  const createResult = yield* create.pipe(Effect.result);
   if (createResult._tag === "Failure") {
     yield* Effect.logError("Failed to create provider instance", {
       instanceId: rawInstanceId,
