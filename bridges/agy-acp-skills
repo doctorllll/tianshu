@@ -1,0 +1,5 @@
+#!/bin/bash
+# Launcher for agy-acp-skills.py — point Tianshu Antigravity ACP at this file.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+exec /usr/bin/env python3 "$HERE/agy-acp-skills.py" "$@"
