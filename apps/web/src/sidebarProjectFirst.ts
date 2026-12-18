@@ -3,7 +3,8 @@ import { uiText } from "./i18n";
 import { useSyncExternalStore } from "react";
 import type { SidebarProjectSnapshot } from "./sidebarProjectGrouping";
 
-export type SidebarGrouping = "category" | "project" | "model";
+/** How the sidebar groups threads. "none" is no grouping at all: one flat list of every thread. */
+export type SidebarGrouping = "category" | "project" | "model" | "none";
 export interface PinnedProject {
   readonly key: string;
   readonly at: number;
@@ -33,7 +34,7 @@ export function sidebarProjectBuildOptions(grouping: SidebarGrouping): {
 }
 
 export function parseSidebarGrouping(raw: string | null): SidebarGrouping {
-  return raw === "model" ? "model" : raw === "project" ? "project" : "category";
+  return raw === "model" || raw === "project" || raw === "none" ? raw : "category";
 }
 
 export function parsePinnedProjects(raw: string | null): readonly PinnedProject[] {
@@ -106,6 +107,43 @@ export function mergeSnapshotsByProject(
     });
   }
   return [...merged.values()];
+}
+
+export const FLAT_THREADS_PROJECT_KEY = JSON.stringify(["project-first", "all-threads"]);
+/** The flat list has no per-project cap to lean on, so it shows a page of threads before "more". */
+export const FLAT_THREAD_PREVIEW_COUNT = 30;
+
+export function isFlatThreadsRow(project: Pick<SidebarProjectSnapshot, "projectKey">): boolean {
+  return project.projectKey === FLAT_THREADS_PROJECT_KEY;
+}
+
+/** One virtual row holding the threads of every project row, for the flat list. */
+export function buildFlatThreadsRow(
+  rows: readonly SidebarProjectSnapshot[],
+  displayName: string,
+): SidebarProjectSnapshot | null {
+  const base = rows[0];
+  if (!base) return null;
+  const keys = new Set<string>();
+  const members = new Map<string, SidebarProjectSnapshot["memberProjects"][number]>();
+  const refs = new Map<string, SidebarProjectSnapshot["memberProjectRefs"][number]>();
+  for (const row of rows) {
+    for (const key of row.providerThreadKeys ?? []) keys.add(key);
+    for (const member of row.memberProjects) members.set(member.physicalProjectKey, member);
+    for (const ref of row.memberProjectRefs) refs.set(JSON.stringify(ref), ref);
+  }
+  return {
+    ...base,
+    projectKey: FLAT_THREADS_PROJECT_KEY,
+    sourceProjectKey: FLAT_THREADS_PROJECT_KEY,
+    displayName,
+    providerLabel: PROJECT_FIRST_LABEL,
+    providerThreadKeys: keys,
+    memberProjects: [...members.values()],
+    memberProjectRefs: [...refs.values()],
+    groupedProjectCount: members.size,
+    pinned: false,
+  };
 }
 
 /** Pin key that survives the merge: the source project, not the per-model slice. */

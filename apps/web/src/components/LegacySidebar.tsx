@@ -267,7 +267,10 @@ import {
   threadProviderLabel,
 } from "../sidebarProviderGrouping";
 import {
+  FLAT_THREAD_PREVIEW_COUNT,
+  buildFlatThreadsRow,
   getPinnedProjects,
+  isFlatThreadsRow,
   isProjectFirst,
   PROJECT_FIRST_LABEL,
   mergeSnapshotsByProject,
@@ -522,6 +525,8 @@ const ThreadProviderLabelContext = createContext<ReadonlyMap<string, ThreadProvi
 type ThreadProjectTag = {
   readonly label: string;
   readonly colors: ProjectTagColors | null;
+  /** The flat list sets the tag at the row's lower right instead of under the title. */
+  readonly alignEnd?: boolean;
 };
 /** By-category rows name the project each thread comes from, by thread key; null elsewhere. */
 const ThreadProjectTagContext = createContext<ReadonlyMap<string, ThreadProjectTag> | null>(null);
@@ -971,6 +976,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   <span
                     className={cn(
                       "mt-0.5 w-fit max-w-full truncate rounded px-1 text-3xs leading-4",
+                      projectTag.alignEnd && "self-end",
                       projectTag.colors
                         ? "bg-(--project-tag-bg) text-(--project-tag-fg) dark:bg-(--project-tag-bg-dark) dark:text-(--project-tag-fg-dark)"
                         : "bg-sidebar-foreground/6 text-sidebar-muted-foreground",
@@ -1638,11 +1644,15 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           ),
         ))();
   const projectPreferenceKeys = (() => projectExpansionPreferenceKeys(project))();
-  const projectExpanded = useUiStateStore((state) =>
+  const storedProjectExpanded = useUiStateStore((state) =>
     project.providerLabel
       ? (state.projectExpandedById[project.projectKey] ?? false)
       : resolveProjectExpanded(state.projectExpandedById, projectPreferenceKeys),
   );
+  // The flat list has no project to fold away: it is always open.
+  const isFlatList = isFlatThreadsRow(project);
+  const projectExpanded = isFlatList || storedProjectExpanded;
+  const threadPreviewLimit = isFlatList ? FLAT_THREAD_PREVIEW_COUNT : sidebarThreadPreviewCount;
   const threadLastVisitedAts = useUiStateStore(
     useShallow((state) =>
       projectThreads.map(
@@ -1794,7 +1804,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     };
     const hasOverflowingThreads = visibleProjectThreads.some(
       (thread, index) =>
-        index >= sidebarThreadPreviewCount &&
+        index >= threadPreviewLimit &&
         scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) !== activeRootThreadKey,
     );
     const previewThreads =
@@ -1802,7 +1812,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
         ? visibleProjectThreads
         : sidebarPreviewThreads(
             visibleProjectThreads,
-            sidebarThreadPreviewCount,
+            threadPreviewLimit,
             acknowledgedErrors,
             activeRootThreadKey,
           );
@@ -2786,165 +2796,167 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   };
   return (
     <>
-      <ThreadProjectDropTarget project={project}>
-        <div className="group/project-header relative" data-project-item={project.projectKey}>
-          <SidebarMenuButton
-            ref={isManualProjectSorting ? dragHandleProps?.setActivatorNodeRef : undefined}
-            className={isManualProjectSorting ? "cursor-grab active:cursor-grabbing" : undefined}
-            {...(isManualProjectSorting && dragHandleProps ? dragHandleProps.attributes : {})}
-            {...(isManualProjectSorting && dragHandleProps ? dragHandleProps.listeners : {})}
-            onPointerDownCapture={handleProjectButtonPointerDownCapture}
-            onClick={handleProjectButtonClick}
-            onKeyDown={handleProjectButtonKeyDown}
-            onContextMenu={handleProjectButtonContextMenu}
-          >
-            {!projectExpanded &&
-            !projectAttentionReason &&
-            projectStatus &&
-            !isCategoryProjectKey(project.projectKey) ? (
+      {isFlatList ? null : (
+        <ThreadProjectDropTarget project={project}>
+          <div className="group/project-header relative" data-project-item={project.projectKey}>
+            <SidebarMenuButton
+              ref={isManualProjectSorting ? dragHandleProps?.setActivatorNodeRef : undefined}
+              className={isManualProjectSorting ? "cursor-grab active:cursor-grabbing" : undefined}
+              {...(isManualProjectSorting && dragHandleProps ? dragHandleProps.attributes : {})}
+              {...(isManualProjectSorting && dragHandleProps ? dragHandleProps.listeners : {})}
+              onPointerDownCapture={handleProjectButtonPointerDownCapture}
+              onClick={handleProjectButtonClick}
+              onKeyDown={handleProjectButtonKeyDown}
+              onContextMenu={handleProjectButtonContextMenu}
+            >
+              {!projectExpanded &&
+              !projectAttentionReason &&
+              projectStatus &&
+              !isCategoryProjectKey(project.projectKey) ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span
+                        aria-label={projectAttentionReason ?? projectStatus?.label}
+                        className={`-ml-0.5 relative inline-flex size-3.5 shrink-0 items-center justify-center ${projectAttentionReason ? "" : projectStatus?.colorClass}`}
+                      />
+                    }
+                  >
+                    <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover/project-header:opacity-0">
+                      {projectAttentionReason ? (
+                        <InboxStatusMark reason={projectAttentionReason} />
+                      ) : (
+                        <span
+                          className={`size-[9px] rounded-full ${projectStatus?.dotClass} ${projectStatus?.pulse ? "animate-status-pulse" : ""}`}
+                        />
+                      )}
+                    </span>
+                    <ChevronRightIcon className="absolute inset-0 m-auto size-3.5 text-icon-muted opacity-0 transition-opacity duration-150 group-hover/project-header:opacity-100" />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {projectAttentionReason ?? projectStatus?.label}
+                  </TooltipPopup>
+                </Tooltip>
+              ) : (
+                <ChevronRightIcon
+                  className={`-ml-0.5 size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 ${projectExpanded ? "rotate-90" : ""}`}
+                />
+              )}
+              <span className="flex shrink-0">
+                {/(workspace|automation)-collection/.test(project.projectKey) ||
+                isCategoryProjectKey(project.projectKey) ? (
+                  <span
+                    aria-hidden
+                    className="inline-flex size-4.5 items-center justify-center rounded-md bg-sidebar-control-surface text-2xs text-sidebar-muted-foreground"
+                  >
+                    {Array.from(project.displayName)[0]}
+                  </span>
+                ) : (
+                  <ProjectFavicon project={project} />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span
+                  className={cn(
+                    "truncate text-sm text-sidebar-foreground/90",
+                    // Category folders sit one level under their section label: regular weight.
+                    isCategoryProjectKey(project.projectKey)
+                      ? "font-normal text-sidebar-foreground/80"
+                      : "font-medium",
+                  )}
+                >
+                  {project.displayName}
+                </span>
+                {!projectAttentionReason &&
+                project.groupedProjectCount > 1 &&
+                !isCategoryProjectKey(project.projectKey) &&
+                !/(workspace|automation)-collection/.test(project.projectKey) ? (
+                  <span className="shrink-0 text-secondary-label text-3xs">
+                    {project.groupedProjectCount}
+                    {uiText("projects")}
+                  </span>
+                ) : null}
+              </span>
+              {isCategoryProjectKey(project.projectKey) ? (
+                // A folded category hints at what is inside: running (blue) and waiting (orange).
+                !projectExpanded && (categoryRunning || projectAttentionReason) ? (
+                  <span
+                    className="ml-auto flex shrink-0 items-center gap-1"
+                    aria-label={[
+                      categoryRunning ? uiText("Work in progress") : null,
+                      projectAttentionReason ? inboxLabel(projectAttentionReason) : null,
+                    ]
+                      .filter(Boolean)
+                      .join(uiText(", "))}
+                  >
+                    {categoryRunning ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+                    {projectAttentionReason ? (
+                      <span
+                        className={`size-1.5 rounded-full ${projectAttentionReason === "\u8FD0\u884C\u5931\u8D25" ? "bg-destructive" : "bg-warning"}`}
+                      />
+                    ) : null}
+                  </span>
+                ) : null
+              ) : (
+                <InboxGroupBadge threadKeys={project.providerThreadKeys} />
+              )}
+              {/* Keeps the name clear of the environment badge and new-thread button overlaid on
+      the row's end (two slots on touch, where both stay visible). */}
+              <span aria-hidden className="w-4 shrink-0 max-sm:w-10" />
+            </SidebarMenuButton>
+            {/* Environment badge – visible by default, crossfades with the
+        "new thread" button on hover using the same pointer-events +
+        opacity pattern as the thread row archive/timestamp swap. */}
+            {project.environmentPresence === "remote-only" && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <span
-                      aria-label={projectAttentionReason ?? projectStatus?.label}
-                      className={`-ml-0.5 relative inline-flex size-3.5 shrink-0 items-center justify-center ${projectAttentionReason ? "" : projectStatus?.colorClass}`}
+                      aria-label={
+                        project.allRemoteMembersAreDesktopLocal
+                          ? uiText("Local sandbox project")
+                          : uiText("Remote project")
+                      }
+                      className="pointer-events-none absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-icon-muted transition-opacity duration-150 max-sm:right-7 group-hover/project-header:opacity-0 group-focus-within/project-header:opacity-0 max-sm:group-hover/project-header:opacity-100 max-sm:group-focus-within/project-header:opacity-100"
                     />
                   }
                 >
-                  <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover/project-header:opacity-0">
-                    {projectAttentionReason ? (
-                      <InboxStatusMark reason={projectAttentionReason} />
-                    ) : (
-                      <span
-                        className={`size-[9px] rounded-full ${projectStatus?.dotClass} ${projectStatus?.pulse ? "animate-status-pulse" : ""}`}
-                      />
-                    )}
-                  </span>
-                  <ChevronRightIcon className="absolute inset-0 m-auto size-3.5 text-icon-muted opacity-0 transition-opacity duration-150 group-hover/project-header:opacity-100" />
+                  <EnvironmentMachineIcon kind={environmentMachine} className="size-3" />
                 </TooltipTrigger>
                 <TooltipPopup side="top">
-                  {projectAttentionReason ?? projectStatus?.label}
+                  {project.allRemoteMembersAreDesktopLocal
+                    ? uiText("Local sandbox: {0}", {
+                        "0": project.remoteEnvironmentLabels.join(", "),
+                      })
+                    : uiText("Remote environment: {0}", {
+                        "0": project.remoteEnvironmentLabels.join(", "),
+                      })}
                 </TooltipPopup>
               </Tooltip>
-            ) : (
-              <ChevronRightIcon
-                className={`-ml-0.5 size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 ${projectExpanded ? "rotate-90" : ""}`}
-              />
             )}
-            <span className="flex shrink-0">
-              {/(workspace|automation)-collection/.test(project.projectKey) ||
-              isCategoryProjectKey(project.projectKey) ? (
-                <span
-                  aria-hidden
-                  className="inline-flex size-4.5 items-center justify-center rounded-md bg-sidebar-control-surface text-2xs text-sidebar-muted-foreground"
-                >
-                  {Array.from(project.displayName)[0]}
-                </span>
-              ) : (
-                <ProjectFavicon project={project} />
-              )}
-            </span>
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span
-                className={cn(
-                  "truncate text-sm text-sidebar-foreground/90",
-                  // Category folders sit one level under their section label: regular weight.
-                  isCategoryProjectKey(project.projectKey)
-                    ? "font-normal text-sidebar-foreground/80"
-                    : "font-medium",
-                )}
-              >
-                {project.displayName}
-              </span>
-              {!projectAttentionReason &&
-              project.groupedProjectCount > 1 &&
-              !isCategoryProjectKey(project.projectKey) &&
-              !/(workspace|automation)-collection/.test(project.projectKey) ? (
-                <span className="shrink-0 text-secondary-label text-3xs">
-                  {project.groupedProjectCount}
-                  {uiText("projects")}
-                </span>
-              ) : null}
-            </span>
-            {isCategoryProjectKey(project.projectKey) ? (
-              // A folded category hints at what is inside: running (blue) and waiting (orange).
-              !projectExpanded && (categoryRunning || projectAttentionReason) ? (
-                <span
-                  className="ml-auto flex shrink-0 items-center gap-1"
-                  aria-label={[
-                    categoryRunning ? uiText("Work in progress") : null,
-                    projectAttentionReason ? inboxLabel(projectAttentionReason) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(uiText(", "))}
-                >
-                  {categoryRunning ? <span className="size-1.5 rounded-full bg-primary" /> : null}
-                  {projectAttentionReason ? (
-                    <span
-                      className={`size-1.5 rounded-full ${projectAttentionReason === "\u8FD0\u884C\u5931\u8D25" ? "bg-destructive" : "bg-warning"}`}
-                    />
-                  ) : null}
-                </span>
-              ) : null
-            ) : (
-              <InboxGroupBadge threadKeys={project.providerThreadKeys} />
-            )}
-            {/* Keeps the name clear of the environment badge and new-thread button overlaid on
-      the row's end (two slots on touch, where both stay visible). */}
-            <span aria-hidden className="w-4 shrink-0 max-sm:w-10" />
-          </SidebarMenuButton>
-          {/* Environment badge – visible by default, crossfades with the
-        "new thread" button on hover using the same pointer-events +
-        opacity pattern as the thread row archive/timestamp swap. */}
-          {project.environmentPresence === "remote-only" && (
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <span
-                    aria-label={
-                      project.allRemoteMembersAreDesktopLocal
-                        ? uiText("Local sandbox project")
-                        : uiText("Remote project")
-                    }
-                    className="pointer-events-none absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-icon-muted transition-opacity duration-150 max-sm:right-7 group-hover/project-header:opacity-0 group-focus-within/project-header:opacity-0 max-sm:group-hover/project-header:opacity-100 max-sm:group-focus-within/project-header:opacity-100"
-                  />
+                  <div className="pointer-events-none absolute top-[calc(50%+1px)] right-0.5 -translate-y-1/2 opacity-0 transition-opacity duration-150 max-sm:pointer-events-auto max-sm:opacity-100 group-hover/project-header:pointer-events-auto group-hover/project-header:opacity-100 group-focus-within/project-header:pointer-events-auto group-focus-within/project-header:opacity-100">
+                    <button
+                      type="button"
+                      aria-label={uiText("New conversation (⌥ to choose a folder)")}
+                      data-testid="new-thread-button"
+                      className={SIDEBAR_ICON_ACTION_BUTTON_CLASS}
+                      onClick={handleCreateThreadClick}
+                    >
+                      <SquarePenIcon className="size-3.5" />
+                    </button>
+                  </div>
                 }
-              >
-                <EnvironmentMachineIcon kind={environmentMachine} className="size-3" />
-              </TooltipTrigger>
+              />
               <TooltipPopup side="top">
-                {project.allRemoteMembersAreDesktopLocal
-                  ? uiText("Local sandbox: {0}", {
-                      "0": project.remoteEnvironmentLabels.join(", "),
-                    })
-                  : uiText("Remote environment: {0}", {
-                      "0": project.remoteEnvironmentLabels.join(", "),
-                    })}
+                {uiText("New conversation (⌥ to choose a folder)")}
               </TooltipPopup>
             </Tooltip>
-          )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <div className="pointer-events-none absolute top-[calc(50%+1px)] right-0.5 -translate-y-1/2 opacity-0 transition-opacity duration-150 max-sm:pointer-events-auto max-sm:opacity-100 group-hover/project-header:pointer-events-auto group-hover/project-header:opacity-100 group-focus-within/project-header:pointer-events-auto group-focus-within/project-header:opacity-100">
-                  <button
-                    type="button"
-                    aria-label={uiText("New conversation (⌥ to choose a folder)")}
-                    data-testid="new-thread-button"
-                    className={SIDEBAR_ICON_ACTION_BUTTON_CLASS}
-                    onClick={handleCreateThreadClick}
-                  >
-                    <SquarePenIcon className="size-3.5" />
-                  </button>
-                </div>
-              }
-            />
-            <TooltipPopup side="top">
-              {uiText("New conversation (⌥ to choose a folder)")}
-            </TooltipPopup>
-          </Tooltip>
-        </div>
-      </ThreadProjectDropTarget>
+          </div>
+        </ThreadProjectDropTarget>
+      )}
       <SidebarProjectThreadList
         projectKey={project.projectKey}
         projectExpanded={projectExpanded}
@@ -3260,27 +3272,30 @@ export function ProjectSortMenu({
             <MenuRadioItem value="category">{uiText("By category")}</MenuRadioItem>
             <MenuRadioItem value="project">{uiText("By project")}</MenuRadioItem>
             <MenuRadioItem value="model">{uiText("By model")}</MenuRadioItem>
+            <MenuRadioItem value="none">{uiText("No grouping (flat list)")}</MenuRadioItem>
           </MenuRadioGroup>
         </MenuGroup>
-        <MenuGroup>
-          <div className="px-2 pt-2 pb-1 sm:text-xs font-medium text-muted-foreground">
-            {uiText("Sort projects")}
-          </div>
-          <MenuRadioGroup
-            value={projectSortOrder}
-            onValueChange={(value) => {
-              onProjectSortOrderChange(value as SidebarProjectSortOrder);
-            }}
-          >
-            {(Object.entries(SIDEBAR_SORT_LABELS) as Array<[SidebarProjectSortOrder, string]>).map(
-              ([value, label]) => (
+        {grouping === "none" ? null : (
+          <MenuGroup>
+            <div className="px-2 pt-2 pb-1 sm:text-xs font-medium text-muted-foreground">
+              {uiText("Sort projects")}
+            </div>
+            <MenuRadioGroup
+              value={projectSortOrder}
+              onValueChange={(value) => {
+                onProjectSortOrderChange(value as SidebarProjectSortOrder);
+              }}
+            >
+              {(
+                Object.entries(SIDEBAR_SORT_LABELS) as Array<[SidebarProjectSortOrder, string]>
+              ).map(([value, label]) => (
                 <MenuRadioItem key={value} value={value}>
                   {label}
                 </MenuRadioItem>
-              ),
-            )}
-          </MenuRadioGroup>
-        </MenuGroup>
+              ))}
+            </MenuRadioGroup>
+          </MenuGroup>
+        )}
         <MenuGroup>
           <div className="px-2 pt-2 pb-1 sm:text-xs font-medium text-muted-foreground">
             {uiText("Sort threads")}
@@ -3300,41 +3315,43 @@ export function ProjectSortMenu({
             ))}
           </MenuRadioGroup>
         </MenuGroup>
-        <MenuGroup>
-          <div className="px-2 pt-2 pb-1 text-muted-foreground sm:text-xs font-medium">
-            {uiText("Visible threads")}
-          </div>
-          <div className="px-2 py-1">
-            <NumberField
-              aria-label={uiText("Visible thread count")}
-              className="w-28"
-              max={MAX_SIDEBAR_THREAD_PREVIEW_COUNT}
-              min={MIN_SIDEBAR_THREAD_PREVIEW_COUNT}
-              onValueChange={handleThreadPreviewCountChange}
-              size="sm"
-              step={1}
-              value={threadPreviewCount}
-            >
-              <NumberFieldGroup>
-                <NumberFieldDecrement
-                  aria-label={uiText("Decrease visible thread count")}
-                  className="[&_svg]:size-3.5"
-                />
-                <NumberFieldInput
-                  aria-label={uiText("Visible thread count")}
-                  inputMode="numeric"
-                  onKeyDownCapture={(event) => {
-                    event.stopPropagation();
-                  }}
-                />
-                <NumberFieldIncrement
-                  aria-label={uiText("Increase visible thread count")}
-                  className="[&_svg]:size-3.5"
-                />
-              </NumberFieldGroup>
-            </NumberField>
-          </div>
-        </MenuGroup>
+        {grouping === "none" ? null : (
+          <MenuGroup>
+            <div className="px-2 pt-2 pb-1 text-muted-foreground sm:text-xs font-medium">
+              {uiText("Visible threads")}
+            </div>
+            <div className="px-2 py-1">
+              <NumberField
+                aria-label={uiText("Visible thread count")}
+                className="w-28"
+                max={MAX_SIDEBAR_THREAD_PREVIEW_COUNT}
+                min={MIN_SIDEBAR_THREAD_PREVIEW_COUNT}
+                onValueChange={handleThreadPreviewCountChange}
+                size="sm"
+                step={1}
+                value={threadPreviewCount}
+              >
+                <NumberFieldGroup>
+                  <NumberFieldDecrement
+                    aria-label={uiText("Decrease visible thread count")}
+                    className="[&_svg]:size-3.5"
+                  />
+                  <NumberFieldInput
+                    aria-label={uiText("Visible thread count")}
+                    inputMode="numeric"
+                    onKeyDownCapture={(event) => {
+                      event.stopPropagation();
+                    }}
+                  />
+                  <NumberFieldIncrement
+                    aria-label={uiText("Increase visible thread count")}
+                    className="[&_svg]:size-3.5"
+                  />
+                </NumberFieldGroup>
+              </NumberField>
+            </div>
+          </MenuGroup>
+        )}
       </MenuPopup>
     </Menu>
   );
@@ -3698,6 +3715,8 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
   const handleThreadPreviewCountChange = (count: SidebarThreadPreviewCount) => {
     updateSettings({ sidebarThreadPreviewCount: count });
   };
+  const flatRow =
+    sidebarGrouping === "none" ? (sortedProjects.find(isFlatThreadsRow) ?? null) : null;
   const renderProjectItem = (project: SidebarProjectSnapshot, dragDisabled: boolean) => (
     <SortableProjectItem
       key={project.projectKey}
@@ -3800,7 +3819,9 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
               ? uiText("Categories")
               : sidebarGrouping === "project"
                 ? uiText("Projects")
-                : uiText("Models / projects")}
+                : sidebarGrouping === "none"
+                  ? uiText("Threads")
+                  : uiText("Models / projects")}
           </span>
           {/* Tools appear on hover or focus; touch screens keep them visible. */}
           <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/cap:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100 motion-reduce:transition-none">
@@ -3935,6 +3956,10 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                   </Link>
                 </aside>
               ) : null}
+            </div>
+          ) : flatRow ? (
+            <div ref={observeSidebarList}>
+              <SidebarMenu ref={observeSidebarList}>{renderProjectItem(flatRow, true)}</SidebarMenu>
             </div>
           ) : projectSections ? (
             <>
@@ -4447,11 +4472,20 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
         modelSelection={categorySettings.suggestionModel}
       />
     ) : null;
+  const flatThreadsRow =
+    sidebarGrouping === "none" && projectSections
+      ? buildFlatThreadsRow(
+          [...projectSections.pinned, ...projectSections.recent, ...projectSections.more],
+          uiText("Threads"),
+        )
+      : null;
   const sortedProjects = categorySections
     ? categorySections.flatMap((section) => section.projects)
-    : projectSections
-      ? [...projectSections.pinned, ...projectSections.recent, ...projectSections.more]
-      : providerSortedProjects;
+    : flatThreadsRow
+      ? [flatThreadsRow]
+      : projectSections
+        ? [...projectSections.pinned, ...projectSections.recent, ...projectSections.more]
+        : providerSortedProjects;
   const threadProviderLabels = projectSections
     ? new Map(
         sidebarThreads.map((thread) => {
@@ -4474,7 +4508,9 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
       )
     : null;
   const threadProjectNameLabels =
-    sidebarGrouping === "category" ? threadProjectLabels(sidebarThreads, threadProjectName) : null;
+    sidebarGrouping === "category" || sidebarGrouping === "none"
+      ? threadProjectLabels(sidebarThreads, threadProjectName)
+      : null;
   const projectColorSlots = useProjectColorSlots(
     threadProjectNameLabels
       ? [...threadProjectNameLabels.values()]
@@ -4484,16 +4520,20 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
   );
   const threadProjectTagMap = (() => {
     if (!threadProjectNameLabels) return null;
+    const alignEnd = sidebarGrouping === "none";
     const colorsByProject = new Map<string, ProjectTagColors | null>();
     return new Map<string, ThreadProjectTag>(
       [...threadProjectNameLabels].map(([threadKey, entry]) => {
         if (isNoProjectLabel(entry.label))
-          return [threadKey, { label: uiText("No project"), colors: null }];
+          return [threadKey, { label: uiText("No project"), colors: null, alignEnd }];
         if (!colorsByProject.has(entry.projectKey)) {
           const slot = projectColorSlots[entry.projectKey];
           colorsByProject.set(entry.projectKey, slot === undefined ? null : projectTagColors(slot));
         }
-        return [threadKey, { label: entry.label, colors: colorsByProject.get(entry.projectKey)! }];
+        return [
+          threadKey,
+          { label: entry.label, colors: colorsByProject.get(entry.projectKey)!, alignEnd },
+        ];
       }),
     );
   })();
@@ -4523,9 +4563,13 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
           sidebarThreadSortOrder,
         ).filter((thread) => !subtaskTree.parentByKey.has(subtaskThreadKey(thread))),
       );
-      const projectExpanded = project.providerLabel
-        ? (projectExpandedById[project.projectKey] ?? false)
-        : resolveProjectExpanded(projectExpandedById, projectExpansionPreferenceKeys(project));
+      const isFlatList = isFlatThreadsRow(project);
+      const threadPreviewLimit = isFlatList ? FLAT_THREAD_PREVIEW_COUNT : sidebarThreadPreviewCount;
+      const projectExpanded = isFlatList
+        ? true
+        : project.providerLabel
+          ? (projectExpandedById[project.projectKey] ?? false)
+          : resolveProjectExpanded(projectExpandedById, projectExpansionPreferenceKeys(project));
       const activeThreadKey = routeThreadKey ?? undefined;
       const pinnedCollapsedThread =
         !projectExpanded && activeThreadKey
@@ -4542,7 +4586,7 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
       const isThreadListExpanded = expandedThreadListsByProject.has(project.projectKey);
       const hasOverflowingThreads = projectThreads.some(
         (thread, index) =>
-          index >= sidebarThreadPreviewCount &&
+          index >= threadPreviewLimit &&
           scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) !== activeThreadKey,
       );
       const previewThreads =
@@ -4550,7 +4594,7 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
           ? projectThreads
           : sidebarPreviewThreads(
               projectThreads,
-              sidebarThreadPreviewCount,
+              threadPreviewLimit,
               acknowledgedErrors,
               routeThreadKey,
             );

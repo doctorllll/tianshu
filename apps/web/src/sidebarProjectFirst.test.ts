@@ -1,11 +1,16 @@
 import { testUiLocale } from "../test/uiLocale";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  FLAT_THREADS_PROJECT_KEY,
+  FLAT_THREAD_PREVIEW_COUNT,
   PROJECT_FIRST_LABEL,
+  buildFlatThreadsRow,
+  isFlatThreadsRow,
   mergeSnapshotsByProject,
   parsePinnedProjects,
   parseSidebarGrouping,
   partitionProjects,
+  sidebarProjectBuildOptions,
   togglePinnedProject,
 } from "./sidebarProjectFirst";
 import type { SidebarProjectSnapshot } from "./sidebarProjectGrouping";
@@ -31,6 +36,7 @@ describe("preferences", () => {
     expect(parseSidebarGrouping("garbage")).toBe("category");
     expect(parseSidebarGrouping("project")).toBe("project");
     expect(parseSidebarGrouping("model")).toBe("model");
+    expect(parseSidebarGrouping("none")).toBe("none");
   });
   it("ignores corrupt or duplicate pinned entries and round-trips pin/unpin", () => {
     using _locale = testUiLocale("zh-CN");
@@ -145,5 +151,49 @@ describe("partitionProjects", () => {
       pinned: [{ key: "p:置顶A", at: 1 }],
     });
     expect(names(sections.pinned)).toEqual(["空", "置顶A"]);
+  });
+});
+
+describe("the flat thread list", () => {
+  const row = (name: string, threads: string[], member = name) =>
+    snap(name, {
+      sourceProjectKey: `src:${name}`,
+      providerLabel: PROJECT_FIRST_LABEL,
+      providerThreadKeys: new Set(threads),
+      memberProjects: [{ physicalProjectKey: `phys:${member}` }] as never,
+      memberProjectRefs: [{ environmentId: "env", projectId: member }] as never,
+      pinned: true,
+    });
+  it("puts every project's threads into one row, each thread once", () => {
+    using _locale = testUiLocale("zh-CN");
+    const flat = buildFlatThreadsRow(
+      [row("a", ["t1", "t2"]), row("b", ["t3"]), row("c", ["t2", "t4"], "a")],
+      "全部",
+    )!;
+    expect(isFlatThreadsRow(flat)).toBe(true);
+    expect(flat.projectKey).toBe(FLAT_THREADS_PROJECT_KEY);
+    expect(flat.displayName).toBe("全部");
+    expect([...flat.providerThreadKeys!].toSorted()).toEqual(["t1", "t2", "t3", "t4"]);
+    // The members and refs of the same project are not listed twice.
+    expect(flat.memberProjects.map((member) => member.physicalProjectKey)).toEqual([
+      "phys:a",
+      "phys:b",
+    ]);
+    expect(flat.memberProjectRefs).toHaveLength(2);
+    expect(flat.groupedProjectCount).toBe(2);
+    expect(flat.pinned).toBe(false);
+  });
+  it("has nothing to show without any project", () => {
+    expect(buildFlatThreadsRow([], "全部")).toBeNull();
+  });
+  it("is told apart from a project row", () => {
+    expect(isFlatThreadsRow(snap("a"))).toBe(false);
+  });
+  it("lists real projects and shows more than the per-project preview", () => {
+    expect(sidebarProjectBuildOptions("none")).toEqual({
+      workspaceCollections: false,
+      groupScratchProjects: true,
+    });
+    expect(FLAT_THREAD_PREVIEW_COUNT).toBeGreaterThan(15);
   });
 });

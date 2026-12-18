@@ -7677,6 +7677,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Bug fixes": "修复问题",
   "By category": "按分类",
   "By model": "按模型",
+  "No grouping (flat list)": "无分类（平铺）",
   "By project": "只按项目",
   "Can’t start": "无法启动",
   Categories: "分类",
