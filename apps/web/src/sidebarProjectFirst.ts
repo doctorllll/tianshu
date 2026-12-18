@@ -20,6 +20,18 @@ export function isProjectFirst(project: Pick<SidebarProjectSnapshot, "providerLa
   return project.providerLabel === PROJECT_FIRST_LABEL;
 }
 
+/**
+ * Only the category view uses workspace collections (fixed names picked by folder path); the
+ * others list real projects, and folder-less conversations share one "No project" row.
+ */
+export function sidebarProjectBuildOptions(grouping: SidebarGrouping): {
+  readonly workspaceCollections: boolean;
+  readonly groupScratchProjects: boolean;
+} {
+  const byCollection = grouping === "category";
+  return { workspaceCollections: byCollection, groupScratchProjects: !byCollection };
+}
+
 export function parseSidebarGrouping(raw: string | null): SidebarGrouping {
   return raw === "model" ? "model" : raw === "project" ? "project" : "category";
 }

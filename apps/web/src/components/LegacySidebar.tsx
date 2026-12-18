@@ -274,6 +274,7 @@ import {
   partitionProjects,
   projectPinKey,
   setSidebarGrouping,
+  sidebarProjectBuildOptions,
   togglePinnedProjectKey,
   usePinnedProjects,
   useSidebarGrouping,
@@ -3622,6 +3623,9 @@ function buildCategorySections(
     return rows.length ? [{ group, projects: rows }] : [];
   });
 }
+// The folder-less home is stored under its English name; it is no project of its own, so its
+// tag stays grey and takes no colour.
+const isNoProjectLabel = (label: string) => label === "No project";
 const SidebarProjectsContent = memo(function SidebarProjectsContent(
   props: SidebarProjectsContentProps,
 ) {
@@ -4122,13 +4126,20 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
       ],
     });
   })();
+  const storedGrouping = useSidebarGrouping();
+  const sidebarGrouping =
+    categorySettings.preset === "project" && storedGrouping === "category"
+      ? "project"
+      : storedGrouping;
+  // Only the category view sorts projects into collections; the others list the projects themselves.
+  const projectBuildOptions = sidebarProjectBuildOptions(sidebarGrouping);
   // Build a mapping from physical project key → logical project key for
   // cross-environment grouping.  Projects that share a repositoryIdentity
   // canonicalKey are treated as one logical project in the sidebar.
   const physicalToLogicalKey = (() => {
     return buildPhysicalToLogicalProjectKeyMap({
       projects: orderedProjects,
-      workspaceCollections: true,
+      ...projectBuildOptions,
       legacyCategoryRules: categorySettings.legacyRules,
       settings: projectGroupingSettings,
       primaryEnvironmentId,
@@ -4144,14 +4155,18 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
   const sidebarProjects = (() => {
     return buildSidebarProjectSnapshots({
       projects: orderedProjects,
-      workspaceCollections: true,
+      ...projectBuildOptions,
       legacyCategoryRules: categorySettings.legacyRules,
       settings: projectGroupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
       isDesktopLocalEnvironment: (environmentId) => desktopLocalEnvironmentIds.has(environmentId),
       isWslEnvironment: (environmentId) => wslEnvironmentIds.has(environmentId),
-    });
+    }).map((project) =>
+      projectBuildOptions.groupScratchProjects && isNoProjectLabel(project.displayName)
+        ? { ...project, displayName: uiText("No project") }
+        : project,
+    );
   })();
   const sidebarProjectByKey = (() =>
     new Map(sidebarProjects.map((project) => [project.projectKey, project] as const)))();
@@ -4310,11 +4325,6 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
       placements,
       categorySettings.legacyRules,
     ))();
-  const storedGrouping = useSidebarGrouping();
-  const sidebarGrouping =
-    categorySettings.preset === "project" && storedGrouping === "category"
-      ? "project"
-      : storedGrouping;
   const pinnedProjects = usePinnedProjects();
   const isManualProjectSorting = sidebarProjectSortOrder === "manual";
   // Project rows only age out by the clock, so a slow tick is enough to move one into "more".
@@ -4465,9 +4475,6 @@ export default function LegacySidebar(props: { routeReveal: SidebarRouteReveal }
     : null;
   const threadProjectNameLabels =
     sidebarGrouping === "category" ? threadProjectLabels(sidebarThreads, threadProjectName) : null;
-  // The folder-less home is stored under its English name; it is no project of its own, so its
-  // tag stays grey and takes no colour.
-  const isNoProjectLabel = (label: string) => label === "No project";
   const projectColorSlots = useProjectColorSlots(
     threadProjectNameLabels
       ? [...threadProjectNameLabels.values()]

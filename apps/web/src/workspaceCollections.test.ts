@@ -11,6 +11,7 @@ import {
 import { derivePhysicalProjectKey, deriveLogicalProjectKeyFromSettings } from "./logicalProject";
 import { groupSidebarByProvider } from "./sidebarProviderGrouping";
 import { recentProjectRecords } from "./recentProjectRecords";
+import { mergeSnapshotsByProject, sidebarProjectBuildOptions } from "./sidebarProjectFirst";
 import type { Project, SidebarThreadSummary } from "./types";
 const env = EnvironmentId.make("local");
 const settings = {
@@ -208,5 +209,87 @@ describe("workspace collections and recent projects", () => {
       "recent",
     ]);
     expect(recentProjectRecords(groups, threads)[1]?.project.memberProjectRefs).toHaveLength(2);
+  });
+});
+
+describe("the by-project and by-model views list real projects", () => {
+  // Folders outside the fixed collection layout, like most checkouts.
+  const projects = [
+    project("alpha", "/Users/a/code/alpha"),
+    project("beta", "/Users/a/code/beta"),
+    project("gamma", "/Users/a/Documents/公司管理/gamma"),
+    { ...project("home", "/Users/a/.app/scratch"), title: "No project", isScratch: true as const },
+    {
+      ...project("home2", "/Users/a/.app/scratch/2"),
+      title: "No project",
+      isScratch: true as const,
+    },
+  ];
+  const threads = [
+    thread("t-alpha", "alpha", "2026-10-03T00:00:00Z"),
+    thread("t-beta", "beta", "2026-10-04T00:00:00Z"),
+    thread("t-gamma", "gamma", "2026-10-05T00:00:00Z"),
+    thread("t-home", "home", "2026-10-06T00:00:00Z"),
+    thread("t-home2", "home2", "2026-10-07T00:00:00Z"),
+  ];
+  const rows = (grouping: "category" | "project" | "model") => {
+    const input = {
+      projects,
+      settings,
+      primaryEnvironmentId: env,
+      resolveEnvironmentLabel: () => null,
+      ...sidebarProjectBuildOptions(grouping),
+    };
+    const snapshots = buildSidebarProjectSnapshots(input);
+    return {
+      snapshots,
+      physicalToLogical: buildPhysicalToLogicalProjectKeyMap(input),
+      merged: mergeSnapshotsByProject(groupSidebarByProvider(snapshots, threads, new Map())),
+    };
+  };
+  const threadIds = (row: { providerThreadKeys?: ReadonlySet<string> }) =>
+    [...(row.providerThreadKeys ?? [])]
+      .map((key) => key.split(":").at(-1))
+      .toSorted()
+      .join(",");
+
+  it("gives every project its own row instead of one catch-all", () => {
+    using _locale = testUiLocale("zh-CN");
+    const { merged } = rows("project");
+    const byName = new Map(merged.map((row) => [row.displayName, threadIds(row)]));
+    expect(byName.get("alpha")).toBe("t-alpha");
+    expect(byName.get("beta")).toBe("t-beta");
+    expect(byName.get("gamma")).toBe("t-gamma");
+    expect(byName.has("其他项目")).toBe(false);
+    // Folder-less conversations still share one row, under the name they are stored with.
+    expect([...byName.entries()].filter(([name]) => name === "No project")).toEqual([
+      ["No project", "t-home,t-home2"],
+    ]);
+  });
+
+  it("lists real projects in the by-model view too", () => {
+    using _locale = testUiLocale("zh-CN");
+    const names = rows("model").merged.map((row) => row.displayName);
+    expect(names).toEqual(expect.arrayContaining(["alpha", "beta", "gamma"]));
+    expect(names).not.toContain("其他项目");
+  });
+
+  it("keeps the by-category view on the collection rows", () => {
+    using _locale = testUiLocale("zh-CN");
+    const { merged } = rows("category");
+    const names = merged.map((row) => row.displayName);
+    expect(names).toContain("其他项目");
+    expect(names).toContain("公司管理");
+    expect(names).not.toContain("alpha");
+  });
+
+  it("maps every project onto a row key the snapshots really have", () => {
+    using _locale = testUiLocale("zh-CN");
+    for (const grouping of ["category", "project", "model"] as const) {
+      const { snapshots, physicalToLogical } = rows(grouping);
+      const keys = new Set(snapshots.map((row) => row.projectKey));
+      expect(physicalToLogical.size).toBe(projects.length);
+      for (const key of physicalToLogical.values()) expect(keys.has(key)).toBe(true);
+    }
   });
 });
