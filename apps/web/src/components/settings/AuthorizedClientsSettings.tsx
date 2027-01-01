@@ -1,11 +1,10 @@
-
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, msg } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -198,7 +197,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
       options.push({
         id: endpoint.id,
         preferenceKey: endpointDefaultPreferenceKey(endpoint),
-        label: endpoint.label,
+        label: advertisedLabel(endpoint, m),
         url,
         detail: endpointShareHint(endpoint, url, m),
         qrShareable: isQrShareableEndpoint(endpoint),
@@ -920,6 +919,23 @@ export const PairingClientsList = memo(function PairingClientsList({
     </>
   );
 });
+// Keep the original endpoint label for preference keys and network operations.
+function advertisedLabel(endpoint: AdvertisedEndpoint, m: ReturnType<typeof useMessages>) {
+  if (endpoint.id.startsWith("desktop-loopback:") && endpoint.label === "This machine")
+    return m(msg("This machine"));
+  if (endpoint.id.startsWith("desktop-lan:") && endpoint.label === "Local network")
+    return m(msg("Local network"));
+  if (endpoint.id.startsWith("tailscale-ip:") && endpoint.label === "Tailscale IP")
+    return m(msg("Tailscale IP"));
+  if (endpoint.id.startsWith("tailscale-magicdns:") && endpoint.label === "Tailscale HTTPS")
+    return m(msg("Tailscale HTTPS", { $context: "network endpoint" }));
+  if (endpoint.id.startsWith("manual:") && endpoint.label === "Custom HTTPS")
+    return m(msg("Custom HTTPS"));
+  if (endpoint.id.startsWith("manual:") && endpoint.label === "Custom endpoint")
+    return m(msg("Custom endpoint"));
+  return endpoint.label;
+}
+
 type AdvertisedEndpointListRowProps = {
   endpoint: AdvertisedEndpoint;
   isDefault: boolean;
@@ -953,7 +969,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
       <div className="flex min-h-7 min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <div className="flex min-h-7 min-w-0 flex-1 items-center gap-3">
           <h3 className="shrink-0 text-sm leading-5 font-medium text-foreground">
-            {endpoint.label}
+            {advertisedLabel(endpoint, m)}
           </h3>
           {shouldShowEndpointUrl ? (
             <Tooltip>

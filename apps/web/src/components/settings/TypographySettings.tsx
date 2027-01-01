@@ -585,6 +585,7 @@ function FontFamilySettingsRow({
 }
 
 function SidebarTypographyRows() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -593,7 +594,7 @@ function SidebarTypographyRows() {
     <>
       <FontFamilySettingsRow
         {...searchableSetting("sidebar-font")}
-        resetLabel={uiText("Reset sidebar font")}
+        resetLabel={gt("Reset sidebar font")}
         description={uiText(
           "Applies to the sidebar. Leave it blank to use the interface font. Text sizes scale proportionally.",
         )}

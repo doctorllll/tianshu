@@ -14,6 +14,7 @@ import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({
+  app: { isPackaged: true, getLoginItemSettings: () => ({ openAtLogin: false }) },
   webContents: { getAllWebContents: vi.fn(() => []) },
 }));
 
@@ -193,6 +194,11 @@ const checkForUpdatesFromMacMenu = (
     if (!Array.isArray(appMenu?.submenu)) {
       throw new Error("Expected the macOS app menu submenu to be an array.");
     }
+    assert.ok(
+      appMenu.submenu.some(
+        (item) => item.label === "Connect phone…" && typeof item.click === "function",
+      ),
+    );
     const checkForUpdates = appMenu.submenu.find((item) => item.label === "Check for Updates...");
     if (typeof checkForUpdates?.click !== "function") {
       throw new Error("Expected Check for Updates... menu item to have a click handler.");

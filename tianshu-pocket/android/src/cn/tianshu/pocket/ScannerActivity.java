@@ -47,7 +47,53 @@ import org.json.JSONObject;
 public final class ScannerActivity extends Activity implements TextureView.SurfaceTextureListener {
     private static final int CAMERA=41, PHOTO=42, FILL=-1, WRAP=-2;
     private static final int BASE=0xff101c30, WHITE=0xffffffff, MUTED=0xffc1d1e9;
-    private static final String AIM="将电脑上的配对二维码放入框内";
+    static final String WEB_ONLY="web-only", WEB_SCAN="web-scan";
+    static final String REMOTE_ONLY="remote-only";
+    private static final String NATIVE_SCAN="native-scan";
+    private boolean webOnly,remoteOnly;
+    // Native pairing material never goes into an Intent or the saved state.
+    private static String pendingQr;
+    private static int nativeReceipt;
+    private static long validUntil;
+
+    static Intent qrResult(String qr) {
+        int id=++nativeReceipt;
+        pendingQr=qr;
+        validUntil=android.os.SystemClock.elapsedRealtime()+30000;
+        new Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            if(nativeReceipt==id)pendingQr=null;
+        },30000);
+        return new Intent().putExtra(NATIVE_SCAN,id);
+    }
+
+    static String takeQr(Intent data) {
+        int id=data==null?0:data.getIntExtra(NATIVE_SCAN,0);
+        if(id==0||id!=nativeReceipt)return null;
+        String value=pendingQr;
+        pendingQr=null;
+        return android.os.SystemClock.elapsedRealtime()<validUntil?value:null;
+    }
+    private String aim;
+    // Do not put the web pairing fragment into result extras, saved state or a clipboard.
+    // The two private activities exchange only an expiring in-process receipt.
+    private static Machine.Scan pending;
+    private static int receipt;
+    static Machine.Scan take(int id) {
+        if(id==0||id!=receipt)return null;
+        Machine.Scan value=pending;
+        pending=null;
+        return value;
+    }
+    private static int deposit(Machine.Scan scan) {
+        if(pending!=null)pending.discard();
+        pending=scan;
+        final int id=++receipt;
+        new Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            Machine.Scan expired=take(id);
+            if(expired!=null)expired.discard();
+        },30000);
+        return id;
+    }
     private final HandlerThread worker=new HandlerThread("PocketScanner");
     private Handler io;
     private TextureView preview;
@@ -68,6 +114,11 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        webOnly=getIntent().getBooleanExtra(WEB_ONLY,false);
+        remoteOnly=getIntent().getBooleanExtra(REMOTE_ONLY,false);
+        aim=webOnly?"扫描网页配对码或私网网址二维码"
+                :remoteOnly?"请扫描这台电脑的随行配对码":"请扫描电脑上的随行配对码";
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         setResult(RESULT_CANCELED);
         worker.start();
         io=new Handler(worker.getLooper());
@@ -93,10 +144,10 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
         TextView cancel=text("取消",15,WHITE,false);
         cancel.setOnClickListener(v->finish());
         header.addView(cancel,dp(72),FILL);
-        header.addView(text("扫码配对",19,WHITE,true),new LinearLayout.LayoutParams(0,FILL,1));
+        header.addView(text(webOnly?"网页配对":"扫码配对",19,WHITE,true),new LinearLayout.LayoutParams(0,FILL,1));
         header.addView(new View(this),dp(72),FILL);
         root.addView(header,FILL,dp(58));
-        status=text(AIM,15,MUTED,false);
+        status=text(aim,15,MUTED,false);
         status.setPadding(dp(16),dp(8),dp(16),dp(17));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(status,FILL,WRAP);
@@ -254,7 +305,7 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
         int degrees=rotation==Surface.ROTATION_90?90:rotation==Surface.ROTATION_180?180:
                 rotation==Surface.ROTATION_270?270:0;
         SurfaceTexture target=surface;
-        if(!status.getText().toString().startsWith("图片"))status.setText(AIM);
+        if(!status.getText().toString().startsWith("图片"))status.setText(aim);
         io.post(()->open(id,target,degrees));
     }
     private void stop() {
@@ -372,7 +423,7 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
                     return;
                 }
                 if(qr!=null)runOnUiThread(()->{
-                    if(id==epoch)status.setText("请使用电脑端天枢随行生成的配对二维码。");
+                    if(id==epoch)status.setText(webOnly?"请使用网页配对码。":remoteOnly?"请使用该电脑的独立随行配对码。":"请使用随行配对码。旧网页码请从「更多」打开。");
                 });
                 if(focusOnce&&frames%12==0)focus(id);
                 if(id==epoch)io.postDelayed(()->next(id),120);
@@ -392,17 +443,25 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
         return null;
     }
     private boolean valid(String qr) {
-        if(qr==null||qr.length()>4000||!qr.startsWith("ts1:"))return false;
+        if(qr==null||qr.length()>4000)return false;
+        if(!qr.startsWith("ts1:"))return webOnly&&Machine.scan(qr)!=null;
+        if(webOnly)return false;
         String body=qr.substring(4).trim();
         if(!body.startsWith("{")||!body.endsWith("}"))return false;
-        try {new JSONObject(body);return true;}catch(Exception | StackOverflowError ignored){return false;}
+        try {
+            JSONObject obj=new JSONObject(body);
+            if(RemoteActivity.accepts(qr))return true;
+            return !remoteOnly&&Machine.canPairHost(obj.optString("direct",""));
+        }catch(Exception | StackOverflowError ignored){return false;}
     }
     private void deliver(String qr) {
         if(finished||destroyed||isFinishing())return;
         finished=true;
         imageResult=null;
         stop();
-        setResult(RESULT_OK,new Intent().putExtra("qr",qr));
+        Machine.Scan web=Machine.scan(qr);
+        if(web!=null)setResult(RESULT_OK,new Intent().putExtra(WEB_SCAN,deposit(web)));
+        else if(!webOnly&&qr.startsWith("ts1:"))setResult(RESULT_OK,qrResult(qr));
         finish();
     }
 
@@ -440,7 +499,7 @@ public final class ScannerActivity extends Activity implements TextureView.Surfa
                     if(resumed)deliver(qr);else imageResult=qr;
                 }else{
                     maybeStart();
-                    status.setText("图片中未找到配对二维码，请选择包含完整、清晰二维码的图片。");
+                    status.setText(webOnly?"图片中未找到受支持的私网网页二维码。":"图片中未找到配对二维码，请选择包含完整、清晰二维码的图片。");
                 }
             });
         });

@@ -1,3 +1,9 @@
+import { withOperationTarget, splitOperationTarget } from "../operation/operationTarget";
+import {
+  chatOperationError,
+  readChatOperationTarget,
+  setChatOperationTarget,
+} from "./chatOperationTarget";
 import type { SendFeedbackState } from "./SendFeedback";
 import { acknowledgeInboxMessage } from "../../inboxStrip";
 import { msg } from "gt-react";
@@ -200,6 +206,8 @@ type UsageLimitsPanel = ReturnType<typeof useUsageLimitsPanel>;
 type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
+  readonly operationTargetId: string;
+  readonly automaticEnvironment: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -307,6 +315,8 @@ interface ComposerSendInput {
  */
 export function useComposerSend(input: ComposerSendInput) {
   const {
+    operationTargetId,
+    automaticEnvironment,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -429,6 +439,15 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
+  // A detached send and a connection retry must never inherit a later choice.
+  const operationTargetChanged = () =>
+    operationTargetId !== readChatOperationTarget(routeThreadKey) ||
+    (operationTargetId !== "" &&
+      !appAtomRegistry
+        .get(environmentServerConfigsAtom)
+        .get(environmentId)
+        ?.operationTargets?.some((target) => target.id === operationTargetId));
+
   const onSend = async function sendMessage(
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -448,6 +467,25 @@ export function useComposerSend(input: ComposerSendInput) {
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     const promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
+    const markedTarget = splitOperationTarget(promptAtSend.trimEnd()).id;
+    if (operationTargetChanged() || (markedTarget && markedTarget !== operationTargetId)) {
+      toastManager.add({ type: "warning", title: chatOperationError("unavailable") });
+      return;
+    }
+    if (operationTargetId && (automaticEnvironment || needsLoadBalancing)) {
+      toastManager.add({ type: "warning", title: chatOperationError("automatic") });
+      return;
+    }
+    if (
+      operationTargetId &&
+      (/^\/[^\s/]+(?:\s|$)/.test(promptAtSend.trimStart()) ||
+        queuedRunEdit.isEditing ||
+        dispatchMode === "steer" ||
+        dispatchMode === "restart")
+    ) {
+      toastManager.add({ type: "warning", title: chatOperationError("unsupported") });
+      return;
+    }
     if (
       usageLimitsOffered &&
       usageLimitsKey !== null &&
@@ -753,6 +791,13 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
+    if (
+      operationTargetId &&
+      (multipleModelSelections !== null || sendCtx.shownPendingApprovalIds.length > 0)
+    ) {
+      toastManager.add({ type: "warning", title: chatOperationError("unsupported") });
+      return;
+    }
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -1022,6 +1067,10 @@ export function useComposerSend(input: ComposerSendInput) {
       dispatchMode,
       freshContext: freshArm !== undefined,
     });
+    if (operationTargetId && baseBranchForWorktree) {
+      toastManager.add({ type: "warning", title: chatOperationError("unsupported") });
+      return;
+    }
     if (missingWorktreeBaseBranch) {
       setThreadError(
         threadIdForSend,
@@ -1050,13 +1099,16 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    const outgoingMessageText = formatOutgoingPrompt({
-      provider: ctxSelectedProvider,
-      model: ctxSelectedModel,
-      models: ctxSelectedProviderModels,
-      effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-    });
+    const outgoingMessageText = withOperationTarget(
+      formatOutgoingPrompt({
+        provider: ctxSelectedProvider,
+        model: ctxSelectedModel,
+        models: ctxSelectedProviderModels,
+        effort: ctxSelectedPromptEffort,
+        text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      }),
+      operationTargetId,
+    );
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     if (
       isCurrentRouteThread() &&
@@ -1182,6 +1234,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const attachmentCapabilitiesBeforeDispatch = readLiveAttachmentCapabilities();
+    const operationError = operationTargetChanged() ? chatOperationError("unavailable") : null;
     if (draftChangedDuringPreparation()) {
       sendInFlightRef.current = false;
       setThreadError(
@@ -1195,12 +1248,14 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      operationError !== null ||
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
       sendInFlightRef.current = false;
       setThreadError(
         threadIdForSend,
-        attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
+        operationError ??
+          attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
           m(msg("This connection cannot change threads.")),
       );
       setDockedDraftHeroThreadKey((currentThreadKey) =>
@@ -1480,6 +1535,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const turnAttachmentsResult = await settlePromise(async () => {
       const turnAttachments = await turnAttachmentsPromise;
+      if (operationTargetChanged()) throw new Error(chatOperationError("unavailable"));
       const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
       if (liveFileBlockReason !== null) {
         throw new Error(liveFileBlockReason);
@@ -1490,7 +1546,7 @@ export function useComposerSend(input: ComposerSendInput) {
       failure = turnAttachmentsResult;
     }
 
-    if (failure === null && compactBeforeSend) {
+    if (failure === null && compactBeforeSend && !operationTargetId) {
       const compactResult = await startThreadTurn({
         environmentId,
         input: {
@@ -1584,6 +1640,10 @@ export function useComposerSend(input: ComposerSendInput) {
         },
       } satisfies Parameters<typeof startThreadTurn>[0];
       const acceptRetry = async () => {
+        if (operationTargetChanged()) {
+          setThreadError(threadIdForSend, chatOperationError("unavailable"));
+          return;
+        }
         setSendFeedback((current) =>
           current?.messageId === messageIdForSend
             ? { ...current, stage: "connecting", error: "" }
@@ -1711,13 +1771,20 @@ export function useComposerSend(input: ComposerSendInput) {
 
     if (failure !== null) {
       if (isLocalDraftThread && draftId && draftThread) {
-        restoreFailedDraftThread(
-          draftId,
-          draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
-            ? newThreadId()
-            : threadIdForSend,
-        );
+        const retryThreadId = wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
+          ? newThreadId()
+          : threadIdForSend;
+        if (
+          operationTargetId &&
+          retryThreadId !== threadIdForSend &&
+          !setChatOperationTarget(
+            scopedThreadKey(scopeThreadRef(environmentId, retryThreadId)),
+            operationTargetId,
+          )
+        ) {
+          toastManager.add({ type: "error", title: chatOperationError("storage") });
+        }
+        restoreFailedDraftThread(draftId, draftThread, retryThreadId);
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
       const sendError = squashAtomCommandFailure(failure);
@@ -1829,7 +1896,11 @@ export function useComposerSend(input: ComposerSendInput) {
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
     const refresh =
-      args[3] || sendInFlightRef.current || readPendingEnvironmentChange() !== null
+      operationTargetId ||
+      operationTargetChanged() ||
+      args[3] ||
+      sendInFlightRef.current ||
+      readPendingEnvironmentChange() !== null
         ? null
         : refreshBeforeSend();
     if (refresh === null) return onSend(...args);

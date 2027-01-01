@@ -1,3 +1,6 @@
+import { getTranslationsSnapshot } from "gt-react";
+import { getActiveLocale, setActiveLocale } from "~/i18n/messages";
+import { testUiLocale } from "../../../test/uiLocale";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -121,4 +124,35 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
     .element(screen.getByRole("button", { name: "Session Mode: Plan" }))
     .toBeInTheDocument();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
+});
+
+it("localizes model options without changing the provider selection", async () => {
+  using _locale = testUiLocale("zh-CN");
+  const previous = getActiveLocale();
+  await getTranslationsSnapshot("zh");
+  setActiveLocale("zh");
+  try {
+    let selection: ReadonlyArray<ProviderOptionSelection> | undefined;
+    const traits = traitsInput([], (next) => {
+      selection = next;
+    });
+    await using screen = await render(
+      <div data-model-picker-effort>
+        <ComposerEffortColumn traits={traits} />
+      </div>,
+      { router: false },
+    );
+    const levels = screen.getByRole("radiogroup", { name: "思考" });
+    const high = levels.getByRole("radio", { name: "高" });
+    await expect
+      .element(screen.getByRole("button", { name: "会话模式: 跳过权限确认" }))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("switch", { name: "自动批准工具调用" }))
+      .toBeInTheDocument();
+    await userEvent.click(high);
+    expect(selection).toContainEqual({ id: "thought_level", value: "high" });
+  } finally {
+    setActiveLocale(previous);
+  }
 });

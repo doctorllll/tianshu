@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect";
+import { msg } from "gt-i18n";
+import { m } from "../../i18n/messages.ts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import {
@@ -32,8 +34,11 @@ export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
         ),
       catch: () =>
         new CodexAuthCallbackError({
-          detail:
-            "Could not receive ChatGPT sign-in on this computer. Try again or paste the redirect URL.",
+          detail: m(
+            msg(
+              "Could not receive ChatGPT sign-in on this computer. Try again or paste the redirect URL.",
+            ),
+          ),
         }),
     });
     const window = yield* windows.currentMainOrFirst;
@@ -49,6 +54,7 @@ export const cancelProviderAuthCallback = DesktopIpc.makeIpcMethod({
   handler: (authorizationUrl) =>
     Effect.try({
       try: () => cancelCodexAuthCallback(authorizationUrl),
-      catch: () => new CodexAuthCallbackError({ detail: "Invalid ChatGPT sign-in request." }),
+      catch: () =>
+        new CodexAuthCallbackError({ detail: m(msg("Invalid ChatGPT sign-in request.")) }),
     }),
 });

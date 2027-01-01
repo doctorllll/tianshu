@@ -4,7 +4,13 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { apkSummary, bridgeFingerprint, createApkStore, resolveBundledApk } from "./apk.mjs";
+import {
+  verifiedApkBytes,
+  apkSummary,
+  bridgeFingerprint,
+  createApkStore,
+  resolveBundledApk,
+} from "./apk.mjs";
 
 function fakeApkBytes(tag = "v1") {
   return Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("fake-apk-" + tag)]);
@@ -43,6 +49,9 @@ NodeTest.test("resolves verified APK from pocket-manifest.json and exposes apkSu
     NodeAssert.equal(resolved.versionName, "0.5.2");
     NodeAssert.equal(resolved.sha256, sha256);
     NodeAssert.equal(resolved.size, bytes.length);
+    NodeAssert.deepEqual(verifiedApkBytes(resolved), bytes);
+    NodeFS.writeFileSync(resolved.path, fakeApkBytes("b9"));
+    NodeAssert.equal(verifiedApkBytes(resolved), null);
     NodeAssert.deepEqual(apkSummary(resolved), {
       versionCode: 108,
       versionName: "0.5.2",
@@ -54,33 +63,29 @@ NodeTest.test("resolves verified APK from pocket-manifest.json and exposes apkSu
   }
 });
 
-NodeTest.test(
-  "rejects tampered manifest digest and falls back without auto-update versionCode",
-  () => {
-    const root = makeTempRoot();
-    try {
-      const bytes = fakeApkBytes("tamper");
-      NodeFS.writeFileSync(NodePath.join(root, "builds", "Tianshu-Pocket-0.5.2.apk"), bytes);
-      NodeFS.writeFileSync(
-        NodePath.join(root, "builds", "pocket-manifest.json"),
-        JSON.stringify({
-          versionCode: 108,
-          versionName: "0.5.2",
-          sha256: "0".repeat(64),
-          size: bytes.length,
-          fileName: "Tianshu-Pocket-0.5.2.apk",
-        }),
-      );
+NodeTest.test("rejects tampered manifest digest without falling back to an older APK", () => {
+  const root = makeTempRoot();
+  try {
+    const bytes = fakeApkBytes("tamper");
+    NodeFS.writeFileSync(NodePath.join(root, "builds", "Tianshu-Pocket-0.5.2.apk"), bytes);
+    NodeFS.writeFileSync(
+      NodePath.join(root, "builds", "pocket-manifest.json"),
+      JSON.stringify({
+        versionCode: 108,
+        versionName: "0.5.2",
+        sha256: "0".repeat(64),
+        size: bytes.length,
+        fileName: "Tianshu-Pocket-0.5.2.apk",
+      }),
+    );
 
-      const resolved = resolveBundledApk(root);
-      NodeAssert.ok(resolved);
-      NodeAssert.equal(resolved.versionCode, 0);
-      NodeAssert.equal(apkSummary(resolved), null);
-    } finally {
-      NodeFS.rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
+    const resolved = resolveBundledApk(root);
+    NodeAssert.equal(resolved, null);
+    NodeAssert.equal(apkSummary(resolved), null);
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 NodeTest.test(
   "createApkStore refreshes when pocket-manifest.json updates and bridgeFingerprint is stable",

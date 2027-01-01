@@ -161,7 +161,12 @@ export function FirstRunGate({
 
   // Setup opens by itself only from the home route. A direct link, such as
   // Settings, opens as asked so setup can never lock a user out of the app.
-  const wizardOwnsRoute = pathname === "/";
+  // A phone with limited scopes cannot finish desktop setup. Treat this as
+  // a deep link, keeping normal onboarding enabled for the regular home route.
+  const explicitPhoneStart = useLocation({
+    select: (location) => new URLSearchParams(location.searchStr).get("pocketStart") === "1",
+  });
+  const wizardOwnsRoute = pathname === "/" && !explicitPhoneStart;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
   useEffect(() => {
     if (decision === "wizard" && wizardOwnsRoute) {

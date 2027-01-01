@@ -1,3 +1,5 @@
+import { useGT, useMessages } from "gt-react";
+import { modelOptionText, modelTraitsLabel } from "./ModelOptionText";
 import { useUiText } from "~/i18n/useUiText";
 
 import {
@@ -124,7 +126,7 @@ function CosmicLevelDot(props: { level: CosmicLevel }) {
 /** Translated tier label for the effort tier pill inside the model trigger. */
 function CosmicTierPill(props: { level: CosmicLevel | null; word: string }) {
   const uiText = useUiText();
-  const label = uiText(props.word);
+  const label = modelTraitsLabel(props.word);
   return (
     <Tooltip>
       <TooltipTrigger render={<span data-v9-cosmic-tier-pill />}>
@@ -216,9 +218,9 @@ export function describeComposerEffort(
       traits.reportedModelSelection,
     );
   if (!word && !glyph && sliderLevel === null && !fast && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label };
+    return { suffix: null, detail: modelTraitsLabel(display.label) };
   return {
-    detail: display.label,
+    detail: modelTraitsLabel(display.label),
     suffix: (
       <span
         className={cn(
@@ -247,7 +249,7 @@ export function describeComposerEffort(
             data-composer-secondary-trait
             className="max-w-24 truncate text-xs"
           >
-            {contextWindow}
+            {modelOptionText(contextWindow)}
           </span>
         ) : null}
       </span>
@@ -270,6 +272,7 @@ function ColumnRow(props: {
   disabled?: boolean;
   onPick: () => void;
 }) {
+  const uiText = useUiText();
   const rowProps = {
     type: "button",
     role: "radio",
@@ -285,14 +288,14 @@ function ColumnRow(props: {
   } as const;
   const content = (
     <>
-      <span className="min-w-0 flex-1 truncate">{props.label}</span>
+      <span className="min-w-0 flex-1 truncate">{modelOptionText(props.label)}</span>
       {props.selected ? (
         <>
-          {props.isDefault ? <span className="sr-only">Default</span> : null}
+          {props.isDefault ? <span className="sr-only">{uiText("Default")}</span> : null}
           <CheckIcon aria-hidden="true" className="size-3.5" />
         </>
       ) : props.isDefault ? (
-        <span className="text-muted-foreground/70 text-xs">Default</span>
+        <span className="text-muted-foreground/70 text-xs">{uiText("Default")}</span>
       ) : null}
     </>
   );
@@ -301,7 +304,7 @@ function ColumnRow(props: {
     <Tooltip>
       <TooltipTrigger render={<button {...rowProps} />}>{content}</TooltipTrigger>
       <TooltipPopup side="right" className="max-w-56">
-        {props.description}
+        {modelOptionText(props.description)}
       </TooltipPopup>
     </Tooltip>
   );
@@ -334,8 +337,10 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
           const value = traits.currentLabel(descriptor);
           return value ? (
             <div key={descriptor.id}>
-              <div className={COLUMN_LABEL}>{descriptor.label}</div>
-              <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">{value}</div>
+              <div className={COLUMN_LABEL}>{modelOptionText(descriptor.label)}</div>
+              <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
+                {modelOptionText(value)}
+              </div>
             </div>
           ) : null;
         })}
@@ -380,11 +385,16 @@ type TraitsSelection = ReturnType<typeof useTraitsSelection>;
 
 function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; locked: boolean }) {
   const uiText = useUiText();
+  const resolve = useMessages();
   const { control, traits } = props;
   const { descriptor } = control;
   if (control.kind === "boolean") {
     return (
-      <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+      <div
+        role="radiogroup"
+        aria-label={modelOptionText(descriptor.label)}
+        className="flex flex-col gap-0.5"
+      >
         {([true, false] as const).map((value) => (
           <ColumnRow
             key={String(value)}
@@ -408,35 +418,41 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
     // slider-style switcher (its own radiogroup) is not nested inside this one.
     <div
       role={asSlider ? undefined : "radiogroup"}
-      aria-label={asSlider ? undefined : descriptor.label}
+      aria-label={asSlider ? undefined : modelOptionText(descriptor.label)}
       className="flex flex-col gap-0.5"
     >
       {locked ? (
         <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
-          {uiText(ULTRATHINK_IN_BODY_NOTE)}
+          {resolve(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
       {asSlider ? (
         <CosmicEffortSlider
-          label={descriptor.label}
+          label={modelOptionText(descriptor.label)}
           options={choices}
           value={value}
           disabled={locked}
           onChange={(nextId) => traits.changeSelect(control.descriptor, nextId)}
         >
           {/* V9 tier scale: the level radios themselves, laid out under the track. */}
-          <div role="radiogroup" aria-label={descriptor.label} data-cosmic-tier-scale>
+          <div
+            role="radiogroup"
+            aria-label={modelOptionText(descriptor.label)}
+            data-cosmic-tier-scale
+          >
             {choices.map((option, index) => {
               const selected = option.id === value;
-              const translatedLabel = uiText(option.label);
+              const translatedLabel = modelOptionText(option.label);
               return (
                 <HintButton
                   key={option.id}
-                  hint={option.description}
+                  hint={option.description && modelOptionText(option.description)}
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-label={option.isDefault ? `${translatedLabel} (Default)` : translatedLabel}
+                  aria-label={
+                    option.isDefault ? `${translatedLabel} ${uiText("(Default)")}` : translatedLabel
+                  }
                   disabled={locked}
                   data-effort-row
                   data-effort-level
@@ -488,7 +504,7 @@ const OPTION_ROW = cn(COLUMN_ROW, "h-auto py-1");
 function OptionRowText(props: { label: string; value: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate text-muted-foreground text-xs">{props.label}</span>
+      <span className="truncate text-muted-foreground text-xs">{modelOptionText(props.label)}</span>
       <span className="truncate">{props.value}</span>
     </span>
   );
@@ -504,12 +520,13 @@ function OptionMenuRow(props: {
   /** Holds the column's tab stop when the model has no levels. */
   tabStop: boolean;
 }) {
+  const uiText = useUiText();
   const { descriptor, traits } = props;
   const [open, setOpen] = useState(false);
   const popupRef = useRef<HTMLDivElement>(null);
   const choices = selectableProviderOptionChoices(descriptor);
   const value = traits.selectValue(descriptor);
-  const current = choices.find((choice) => choice.id === value)?.label ?? "";
+  const current = modelOptionText(choices.find((choice) => choice.id === value)?.label ?? "");
   return (
     <Menu
       open={open}
@@ -532,7 +549,7 @@ function OptionMenuRow(props: {
             type="button"
             data-effort-row
             tabIndex={props.tabStop ? 0 : -1}
-            aria-label={`${descriptor.label}: ${current}`}
+            aria-label={`${modelOptionText(descriptor.label)}: ${current}`}
             className={cn(OPTION_ROW, "data-popup-open:bg-foreground/[0.09]")}
             onKeyDown={(event) => {
               if (event.key !== "ArrowRight") return;
@@ -567,7 +584,7 @@ function OptionMenuRow(props: {
         }}
       >
         <MenuRadioGroup
-          aria-label={descriptor.label}
+          aria-label={modelOptionText(descriptor.label)}
           value={value}
           onValueChange={(next: string) => {
             if (next !== value) traits.changeSelect(descriptor, next);
@@ -577,15 +594,15 @@ function OptionMenuRow(props: {
             <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
               <span className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{choice.label}</span>
+                  <span className="truncate">{modelOptionText(choice.label)}</span>
                   {choice.description ? (
                     <span className="line-clamp-2 text-muted-foreground text-xs">
-                      {choice.description}
+                      {modelOptionText(choice.description)}
                     </span>
                   ) : null}
                 </span>
                 {choice.isDefault ? (
-                  <span className="text-muted-foreground/70 text-xs">Default</span>
+                  <span className="text-muted-foreground/70 text-xs">{uiText("Default")}</span>
                 ) : null}
                 <MenuRadioItemIndicator />
               </span>
@@ -603,16 +620,17 @@ function OptionSwitchRow(props: {
   traits: TraitsSelection;
   tabStop: boolean;
 }) {
+  const uiText = useUiText();
   const { descriptor, traits } = props;
   const checked = descriptor.currentValue === true;
   return (
     <label className={cn(OPTION_ROW, "has-focus-visible:bg-foreground/[0.09]")}>
-      <OptionRowText label={descriptor.label} value={checked ? "On" : "Off"} />
+      <OptionRowText label={descriptor.label} value={checked ? uiText("On") : uiText("Off")} />
       <Switch
         size="sm"
         checked={checked}
         onCheckedChange={(next) => traits.changeBoolean(descriptor.id, next)}
-        aria-label={descriptor.label}
+        aria-label={modelOptionText(descriptor.label)}
         data-effort-row
         tabIndex={props.tabStop ? 0 : -1}
       />
@@ -621,8 +639,11 @@ function OptionSwitchRow(props: {
 }
 
 function NoEffortRow() {
+  const gt = useGT();
   return (
-    <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">No effort levels</div>
+    <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">
+      {gt("No effort levels")}
+    </div>
   );
 }
 
@@ -661,14 +682,14 @@ function SpeedSegment(props: {
       {props.label === "Fast" || props.label === "Ultrafast" ? (
         <FastBolt ultra={props.label === "Ultrafast"} />
       ) : null}
-      {props.label}
+      {modelOptionText(props.label)}
     </>
   );
   if (!props.description) return <button {...buttonProps}>{content}</button>;
   return (
     <Tooltip>
       <TooltipTrigger render={<button {...buttonProps} />}>{content}</TooltipTrigger>
-      <TooltipPopup side="top">{props.description}</TooltipPopup>
+      <TooltipPopup side="top">{modelOptionText(props.description)}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -683,7 +704,7 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
   return (
     <div
       role="radiogroup"
-      aria-label={speedSelect?.label ?? fastToggle?.label}
+      aria-label={modelOptionText(speedSelect?.label ?? fastToggle?.label ?? "Speed")}
       className="flex rounded-lg bg-input/40 p-0.5"
     >
       {speedSelect
@@ -725,7 +746,7 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
         onClick={() => traits.changeBoolean(ultracodeToggle.id, !on)}
       >
         <WorkflowIcon aria-hidden="true" className="size-3" />
-        {ultracodeToggle.label}
+        {modelOptionText(ultracodeToggle.label)}
       </button>
     </div>
   );

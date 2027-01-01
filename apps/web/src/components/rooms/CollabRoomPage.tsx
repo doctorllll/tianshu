@@ -48,6 +48,8 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type RefObject,
+  lazy,
+  Suspense,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -56,6 +58,8 @@ import {
 } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { RightPanelSheet } from "~/components/RightPanelSheet";
+import { FileSurfaceLoading } from "~/components/files/fileSurfaceChrome";
 import { extractVibeLearningContext } from "~/components/vibe-learning/vibeLearningContext";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -108,10 +112,12 @@ import {
   useThreadProjection,
   useThreadShell,
 } from "~/state/entities";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentProviders, useEnvironment } from "~/state/environments";
+import { useRoomEnvironmentId } from "./roomRoute";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { type ChatFileAttachment } from "~/types";
 
 import {
   activeTurnsOf,
@@ -141,6 +147,21 @@ import {
 import { memberRequestsOf, type RoomPanelTab, RoomSidePanel } from "./RoomSidePanel";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const FilePreviewPanel = lazy(() => import("~/components/files/FilePreviewPanel"));
+const AttachmentFilePreview = lazy(() =>
+  import("~/components/files/AttachmentFilePreview").then(({ AttachmentFilePreview }) => ({
+    default: AttachmentFilePreview,
+  })),
+);
+type OpenRoomFile = (threadId: ThreadId, path: string, line?: number) => void;
+type OpenAttachment = (attachment: ChatFileAttachment) => void;
+interface RoomFile {
+  readonly threadId: ThreadId;
+  readonly path: string | null;
+  readonly line: number | null;
+  readonly requestId: number;
+  readonly folderTrail: string | undefined;
+}
 const HOP_LIMIT_CHOICES = ["4", "8", "12", "20", "30"] as const;
 
 const handleOf = (provider: ServerProvider | undefined, fallback: string) =>
@@ -306,6 +327,8 @@ function MessageRow(props: {
   cwd: string | undefined;
   durationMs: number | null;
   memberThreadId?: ThreadId | undefined;
+  onOpenFile: OpenRoomFile;
+  onOpenAttachment: OpenAttachment;
   pending: ReadonlyArray<string>;
   canContinue: boolean;
   continuing: boolean;
@@ -429,6 +452,7 @@ function MessageRow(props: {
         <UploadedMessageAttachments
           environmentId={props.environmentId}
           attachments={message.attachments}
+          onOpenAttachment={props.onOpenAttachment}
         />
       ) : null}
       {message.text !== "" || !message.attachments?.length ? (
@@ -481,7 +505,19 @@ function MessageRow(props: {
           {fromUser ? (
             message.text
           ) : (
-            <ChatMarkdown text={message.text} cwd={props.cwd} environmentId={props.environmentId} />
+            <ChatMarkdown
+              text={message.text}
+              cwd={props.cwd}
+              environmentId={props.environmentId}
+              threadRef={
+                props.memberThreadId
+                  ? scopeThreadRef(props.environmentId, props.memberThreadId)
+                  : undefined
+              }
+              onOpenFileInPanel={(path, line) => {
+                if (props.memberThreadId) props.onOpenFile(props.memberThreadId, path, line);
+              }}
+            />
           )}
         </div>
       ) : null}
@@ -496,6 +532,7 @@ function ActiveSpeakerBubble(props: {
   startedAtIso: string;
   cwd: string | undefined;
   onActivity: () => void;
+  onOpenFile: OpenRoomFile;
 }) {
   const uiText = useUiText();
   const isZh = isChineseLocale(useLocale());
@@ -578,6 +615,8 @@ function ActiveSpeakerBubble(props: {
             text={progress.streamingText}
             cwd={props.cwd}
             environmentId={props.environmentId}
+            threadRef={ref}
+            onOpenFileInPanel={(path, line) => props.onOpenFile(props.member.threadId, path, line)}
             isStreaming
           />
         </div>
@@ -600,6 +639,8 @@ function Timeline(props: {
   room: CollabRoom;
   environmentId: EnvironmentId;
   cwd: string | undefined;
+  onOpenFile: OpenRoomFile;
+  onOpenAttachment: OpenAttachment;
   continuing: boolean;
   onContinue: (targets: ReadonlyArray<string>) => void;
   onQuoteReply: (memberName: string, messageText: string) => void;
@@ -651,6 +692,8 @@ function Timeline(props: {
             message={message}
             environmentId={props.environmentId}
             cwd={props.cwd}
+            onOpenFile={props.onOpenFile}
+            onOpenAttachment={props.onOpenAttachment}
             durationMs={computeTurnDurationMs(props.room.messages, index)}
             memberThreadId={
               message.member !== null ? threadIdByMember.get(message.member) : undefined
@@ -675,6 +718,7 @@ function Timeline(props: {
               startedAtIso={props.room.messages.at(-1)?.at ?? props.room.updatedAt}
               cwd={props.cwd}
               onActivity={scrollToEndIfStuck}
+              onOpenFile={props.onOpenFile}
             />
           );
         })}
@@ -1557,6 +1601,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   const remove = useAtomCommand(collabRooms.remove, { reportFailure: false });
   const startVibeLearning = useAtomCommand(vibeLearning.start, { reportFailure: false });
   const envSettings = useEnvironmentSettings(props.environmentId);
+  const machine = useEnvironment(props.environmentId);
   const [forcedPanelTab, setForcedPanelTab] = useState<RoomPanelTab | undefined>(undefined);
   const [selectedLearnSessionId, setSelectedLearnSessionId] = useState<string | null>(null);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
@@ -1583,7 +1628,21 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   );
   const [overlayOpen, setOverlayOpen] = useState(false);
   const panelOpen = narrow ? overlayOpen : panelPreferred;
+  const [file, setFile] = useState<RoomFile | { attachment: ChatFileAttachment } | null>(null);
+  const closeFile = () => setFile(null);
+  const openFile = (threadId: ThreadId, path: string, line?: number, folderTrail?: string) =>
+    setFile((previous) => ({
+      threadId,
+      path: path === "." || path === "" ? null : path,
+      line: line ?? null,
+      requestId: previous && "requestId" in previous ? previous.requestId + 1 : 1,
+      folderTrail,
+    }));
   const togglePanel = () => {
+    if (file) {
+      closeFile();
+      return;
+    }
     if (narrow) setOverlayOpen((open) => !open);
     else setPanelPreferred((open) => !open);
   };
@@ -1594,6 +1653,12 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
     const command = resolveShortcutCommand(event, keybindings, {
       context: roomShortcutContext(),
     });
+    if (file && command === "rightPanel.close") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFile();
+      return;
+    }
     if (command !== "rightPanel.toggle") return;
     event.preventDefault();
     event.stopPropagation();
@@ -1601,6 +1666,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
   });
   const onPanelMenuAction = useEffectEvent((action: string) => {
     if (action === "rightPanel.toggle") togglePanel();
+    if (file && action === "rightPanel.close") closeFile();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the document shortcut and desktop menu action that toggle the room panel
   useEffect(() => {
@@ -1631,6 +1697,73 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
       candidate.environmentId === props.environmentId && candidate.id === room.projectId,
   );
   const cwd = project?.workspaceRoot;
+  const fileRef =
+    file && "threadId" in file ? scopeThreadRef(props.environmentId, file.threadId) : null;
+  const filePanel = file ? (
+    <aside
+      className="bg-background flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l"
+      aria-label={uiText("Files")}
+      data-collab-room-file-panel=""
+    >
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b ps-4 pe-2">
+        <FileIcon className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium" dir="auto">
+          {"attachment" in file
+            ? file.attachment.name
+            : file.path?.split("/").at(-1) || project?.title || uiText("Files")}
+        </span>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={uiText("Close panel")}
+          onClick={closeFile}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      {"attachment" in file ? (
+        <Suspense fallback={<FileSurfaceLoading />}>
+          <AttachmentFilePreview
+            key={file.attachment.id}
+            name={file.attachment.name}
+            mimeType={file.attachment.mimeType}
+            sizeBytes={file.attachment.sizeBytes}
+            asset={{ environmentId: props.environmentId, attachmentId: file.attachment.id }}
+            htmlRender={file.attachment.htmlRender === true}
+          />
+        </Suspense>
+      ) : project && fileRef && room.members.some((member) => member.threadId === file.threadId) ? (
+        <Suspense fallback={<FileSurfaceLoading />}>
+          <FilePreviewPanel
+            key={file.threadId}
+            previewOnly
+            environmentId={props.environmentId}
+            cwd={project.workspaceRoot}
+            projectId={project.id}
+            projectName={project.title}
+            relativePath={file.path}
+            threadRef={fileRef}
+            composerDraftTarget={fileRef}
+            keybindings={keybindings}
+            availableEditors={[]}
+            openInShortcutEnabled={false}
+            revealLine={file.line}
+            revealRequestId={file.requestId}
+            onOpenFile={(path) => openFile(file.threadId, path)}
+            onNavigateFolder={(path, trail) => openFile(file.threadId, path, undefined, trail)}
+            folderTrail={file.folderTrail}
+            onPendingChange={() => undefined}
+            selectedFilePending={false}
+            workspaceMutationId={room.updatedAt}
+          />
+        </Suspense>
+      ) : (
+        <p className="text-muted-foreground p-4 text-sm">
+          {uiText("Unable to load file preview.")}
+        </p>
+      )}
+    </aside>
+  ) : null;
   const firstMemberModelSelection =
     structures.find((structure) => structure !== null)?.projection.thread.modelSelection ?? null;
   const openRoomVibeLearn = (payload: {
@@ -1639,6 +1772,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
     readonly surroundingContext: string;
     readonly messageId: string;
   }) => {
+    closeFile();
     if (narrow) setOverlayOpen(true);
     else setPanelPreferred(true);
     setForcedPanelTab("learn");
@@ -1701,7 +1835,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <WorkspacePageHeader
           electron={isElectron}
-          reserveNativeControls={isElectron && (!panelOpen || narrow)}
+          reserveNativeControls={isElectron && ((!panelOpen && !file) || narrow)}
           className="gap-2 border-b"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -1713,7 +1847,12 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
                     size="icon-xs"
                     aria-label={uiText("All collaboration rooms")}
                     data-collab-room-hub-link=""
-                    onClick={() => void navigate({ to: "/rooms" })}
+                    onClick={() =>
+                      void navigate({
+                        to: "/rooms",
+                        search: { roomEnvironmentId: props.environmentId },
+                      })
+                    }
                   />
                 }
               >
@@ -1723,6 +1862,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
             </Tooltip>
             {project !== undefined ? (
               <span className="hidden @[520px]/quota-header:inline-block bg-muted text-muted-foreground max-w-28 shrink-0 truncate rounded px-1.5 py-0.5 text-2xs">
+                {machine?.label ? machine.label + " · " : ""}
                 {projectDisplayTitle(project, uiText)}
               </span>
             ) : null}
@@ -1848,10 +1988,10 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
               <TooltipTrigger
                 render={
                   <Button
-                    variant={panelOpen ? "secondary" : "ghost"}
+                    variant={panelOpen || file ? "secondary" : "ghost"}
                     size="sm"
                     aria-label={uiText("Toggle collaboration panel")}
-                    aria-pressed={panelOpen}
+                    aria-pressed={panelOpen || file !== null}
                     data-collab-room-panel-toggle=""
                     className="relative"
                     onClick={togglePanel}
@@ -2001,6 +2141,8 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           room={room}
           environmentId={props.environmentId}
           cwd={cwd}
+          onOpenFile={openFile}
+          onOpenAttachment={(attachment) => setFile({ attachment })}
           continuing={continuing}
           onContinue={handleContinue}
           onQuoteReply={(memberName, messageText) =>
@@ -2051,27 +2193,42 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
           </DialogPopup>
         </Dialog>
       </div>
+      {filePanel ? (
+        narrow ? (
+          <RightPanelSheet animationDurationMs={180} open onClose={closeFile}>
+            {filePanel}
+          </RightPanelSheet>
+        ) : (
+          <div className="min-h-0 w-[min(48%,54rem)] shrink-0">{filePanel}</div>
+        )
+      ) : null}
       {panelOpen ? (
-        <RoomSidePanel
-          environmentId={props.environmentId}
-          room={room}
-          structures={structures}
-          requests={requests}
-          cwd={cwd}
-          overlay={narrow}
-          canRemoveMembers={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
-          canAddMember={room.members.length < COLLAB_ROOM_MAX_MEMBERS}
-          activeTab={forcedPanelTab}
-          onTabChange={setForcedPanelTab}
-          learnSessionId={selectedLearnSessionId}
-          onSelectLearnSession={setSelectedLearnSessionId}
-          defaultLearnModelSelection={firstMemberModelSelection}
-          onAddMember={() => setAddingMember(true)}
-          onAttachFiles={(files) => composerRef.current?.attachFiles(files)}
-          onClose={togglePanel}
-          onMention={(name) => composerRef.current?.insertDraft(`@${name} `)}
-          onRemoveMember={removeMember}
-        />
+        <div className={filePanel ? "hidden" : "contents"}>
+          <RoomSidePanel
+            environmentId={props.environmentId}
+            room={room}
+            structures={structures}
+            requests={requests}
+            cwd={cwd}
+            overlay={narrow}
+            canRemoveMembers={room.members.length > COLLAB_ROOM_MIN_MEMBERS}
+            canAddMember={room.members.length < COLLAB_ROOM_MAX_MEMBERS}
+            activeTab={forcedPanelTab}
+            onTabChange={setForcedPanelTab}
+            learnSessionId={selectedLearnSessionId}
+            onSelectLearnSession={setSelectedLearnSessionId}
+            defaultLearnModelSelection={firstMemberModelSelection}
+            onAddMember={() => setAddingMember(true)}
+            onAttachFiles={(files) => composerRef.current?.attachFiles(files)}
+            onOpenFileInPanel={(path, line) => {
+              const first = room.members[0];
+              if (first) openFile(first.threadId, path, line);
+            }}
+            onClose={togglePanel}
+            onMention={(name) => composerRef.current?.insertDraft(`@${name} `)}
+            onRemoveMember={removeMember}
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -2081,7 +2238,7 @@ function RoomView(props: { room: CollabRoom; environmentId: EnvironmentId }) {
 export function CollabRoomPage() {
   const uiText = useUiText();
   const { roomId } = useParams({ from: "/_chat/rooms/$roomId" });
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useRoomEnvironmentId();
   const room = useCollabRooms(environmentId).find((candidate) => candidate.id === roomId);
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -2094,7 +2251,11 @@ export function CollabRoomPage() {
             {uiText("This room is not here. It may have been removed.")}
           </p>
         ) : (
-          <RoomView room={room} environmentId={environmentId} />
+          <RoomView
+            key={JSON.stringify([environmentId, room.id])}
+            room={room}
+            environmentId={environmentId}
+          />
         )}
       </div>
     </SidebarInset>

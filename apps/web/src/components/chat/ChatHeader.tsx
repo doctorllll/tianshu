@@ -108,10 +108,17 @@ export const ChatHeader = memo(function ChatHeader({
     AuthOrchestrationOperateScope,
   );
   const rooms = useCollabRooms(isServerThread ? activeThreadEnvironmentId : null);
-  const activeThreadRoom = isServerThread
-    ? rooms.find((room) => room.members.some((member) => member.threadId === activeThreadId))
-    : undefined;
   const activeThreadShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  const activeThreadRoom = isServerThread
+    ? rooms.find((room) =>
+        room.members.some(
+          (member) =>
+            member.threadId === activeThreadId ||
+            (activeThreadShell?.lineage.relationshipToParent === "subagent" &&
+              activeThreadShell.lineage.parentThreadId === member.threadId),
+        ),
+      )
+    : undefined;
   const [collabDialogThreadId, setCollabDialogThreadId] = useState<ThreadId | null>(null);
   const collabDialogOpen = collabDialogThreadId === activeThreadId;
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
@@ -446,6 +453,7 @@ export const ChatHeader = memo(function ChatHeader({
                   void navigate({
                     to: "/rooms/$roomId",
                     params: { roomId: activeThreadRoom.id },
+                    search: { roomEnvironmentId: activeThreadEnvironmentId },
                   })
                 }
                 className="text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-6 max-w-44 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs transition-colors"

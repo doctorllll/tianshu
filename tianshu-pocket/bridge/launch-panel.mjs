@@ -9,6 +9,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 const root = NodeURL.fileURLToPath(new URL("../", import.meta.url));
 async function main() {
   const auto = process.argv.includes("--auto");
+  const returnPanel = !auto || process.argv.includes("--return-panel");
   if (auto) {
     try {
       if (!JSON.parse(NodeFS.readFileSync(priv + "start.json", "utf8")).enabled) return;
@@ -32,7 +33,7 @@ async function main() {
       runningFingerprint !== expectedFingerprint ||
       (expectedVersionCode > 0 && runningVersionCode < expectedVersionCode);
     if (!stale) {
-      if (!auto) process.stdout.write(initial.url);
+      if (returnPanel) process.stdout.write(initial.url);
       return;
     }
     await stopPanel(initial.url);
@@ -53,7 +54,7 @@ async function main() {
     await NodeTimersPromises.setTimeout(175);
     const current = await availablePanel();
     if (current) {
-      if (!auto) process.stdout.write(current);
+      if (returnPanel) process.stdout.write(current);
       return;
     }
     if (child.exitCode !== null && i > 9) break;

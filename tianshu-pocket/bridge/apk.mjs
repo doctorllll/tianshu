@@ -4,7 +4,6 @@ import * as NodePath from "node:path";
 
 const MAX_APK_BYTES = 100 * 1024 * 1024;
 const ZIP_LOCAL_FILE_MAGIC = 0x04034b50;
-const SAFE_APK_FILENAME = /^[A-Za-z0-9._-]+\.apk$/;
 const SAFE_VERSION_NAME = /^[0-9A-Za-z._+-]{1,40}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
@@ -19,7 +18,7 @@ export function readPocketPackageVersion(root) {
 }
 
 function hashAndVerifyApk(filePath, expectedSize, expectedSha) {
-  const stat = NodeFS.statSync(filePath);
+  const stat = NodeFS.lstatSync(filePath);
   if (!stat.isFile() || stat.size < 4 || stat.size > MAX_APK_BYTES) return null;
   if (expectedSize !== undefined && stat.size !== expectedSize) return null;
   const bytes = NodeFS.readFileSync(filePath);
@@ -31,10 +30,11 @@ function hashAndVerifyApk(filePath, expectedSize, expectedSha) {
 
 export function resolveBundledApk(root) {
   const buildsDir = NodePath.join(root, "builds");
-  const pkgVersion = readPocketPackageVersion(root);
   const manifestPath = NodePath.join(buildsDir, "pocket-manifest.json");
   if (NodeFS.existsSync(manifestPath)) {
     try {
+      const source = NodeFS.lstatSync(manifestPath);
+      if (!source.isFile() || source.size > 4096) return null;
       const parsed = JSON.parse(NodeFS.readFileSync(manifestPath, "utf8"));
       const versionCode = parsed?.versionCode;
       const versionName = parsed?.versionName;
@@ -42,16 +42,16 @@ export function resolveBundledApk(root) {
       const size = parsed?.size;
       const fileName = parsed?.fileName;
       if (
-        Number.isInteger(versionCode) &&
+        Number.isSafeInteger(versionCode) &&
         versionCode > 0 &&
         typeof versionName === "string" &&
-        SAFE_VERSION_NAME.test(versionName) &&
+        /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(versionName) &&
         SHA256_HEX.test(sha256) &&
         Number.isInteger(size) &&
         size > 4 &&
         size <= MAX_APK_BYTES &&
         typeof fileName === "string" &&
-        SAFE_APK_FILENAME.test(fileName)
+        fileName === `Tianshu-Pocket-${versionName}.apk`
       ) {
         const filePath = NodePath.join(buildsDir, fileName);
         const verified = hashAndVerifyApk(filePath, size, sha256);
@@ -69,42 +69,20 @@ export function resolveBundledApk(root) {
     } catch {}
   }
 
-  let entries = [];
-  try {
-    entries = NodeFS.readdirSync(buildsDir);
-  } catch {
-    return null;
-  }
-  const preferred = [
-    `Tianshu-Pocket-${pkgVersion}.apk`,
-    "Tianshu-Pocket.apk",
-    ...entries
-      .filter((name) => /^Tianshu-Pocket-[A-Za-z0-9._-]+\.apk$/.test(name))
-      .sort()
-      .reverse(),
-  ];
-  const seen = new Set();
-  for (const fileName of preferred) {
-    if (seen.has(fileName) || !SAFE_APK_FILENAME.test(fileName)) continue;
-    seen.add(fileName);
-    const filePath = NodePath.join(buildsDir, fileName);
-    if (!NodeFS.existsSync(filePath)) continue;
-    try {
-      const verified = hashAndVerifyApk(filePath);
-      if (!verified) continue;
-      const match = /^Tianshu-Pocket-([0-9A-Za-z._+-]+)\.apk$/.exec(fileName);
-      const versionName = match && SAFE_VERSION_NAME.test(match[1]) ? match[1] : pkgVersion;
-      return {
-        path: filePath,
-        fileName,
-        versionCode: 0,
-        versionName,
-        sha256: verified.sha256,
-        size: verified.size,
-      };
-    } catch {}
-  }
+  // A missing or invalid release manifest must never serve an older APK.
   return null;
+}
+
+export function verifiedApkBytes(info) {
+  const stat = NodeFS.lstatSync(info.path);
+  if (!stat.isFile() || stat.size !== info.size || stat.size > MAX_APK_BYTES) return null;
+  const bytes = NodeFS.readFileSync(info.path);
+  if (
+    bytes.length !== info.size ||
+    NodeCrypto.createHash("sha256").update(bytes).digest("hex") !== info.sha256
+  )
+    return null;
+  return bytes;
 }
 
 export function apkSummary(info) {

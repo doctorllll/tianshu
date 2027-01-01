@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
 import {
   decodeGoKeyringSecret,
@@ -74,6 +74,8 @@ const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
     keyringSecret?: string;
     /** Reads the OS keyring instead of `keyringSecret`. */
     nativeKeyring?: boolean;
+    /** The first this many quota summary requests fail as broken connections. */
+    summaryTransportFailures?: number;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -93,43 +95,55 @@ const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
     );
   if (!options.missingToken) yield* writeToken(options.refreshToken ?? "refresh-a");
   const requests: Array<{ url: string; body: string }> = [];
+  let transportFailures = options.summaryTransportFailures ?? 0;
   const http = HttpClient.make((request, url, _signal, fiber) =>
-    Effect.sync(() => {
-      const init = Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit);
-      expect(init?.redirect).toBe("manual");
-      const body =
-        request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
-      requests.push({ url: request.url, body });
-      if (request.url.endsWith("/token")) {
-        expect(new URLSearchParams(body).get("grant_type")).toBe("refresh_token");
-        return HttpClientResponse.fromWeb(
-          request,
-          Response.json(
-            { access_token: "access-token", expires_in: 3600 },
-            { status: options.tokenStatus ?? 200 },
+    (request.url.endsWith(":retrieveUserQuotaSummary") && transportFailures-- > 0
+      ? Effect.sync(() => requests.push({ url: request.url, body: "" })).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({ request, description: "stalled" }),
+              }),
+            ),
           ),
-        );
-      }
-      expect(request.headers.authorization).toBe("Bearer access-token");
-      if (request.url.endsWith("/userinfo")) {
-        return HttpClientResponse.fromWeb(
-          request,
-          options.userId
-            ? Response.json({ id: options.userId, email: "someone@example.com" })
-            : Response.json({}, { status: 403 }),
-        );
-      }
-      expect(JSON.parse(body)).toEqual(options.missingToken ? {} : { project: "project-id" });
-      expect(request.headers["user-agent"]).toMatch(/^antigravity\/hub\/2\.24\.0 /);
-      return HttpClientResponse.fromWeb(
-        request,
-        request.url.endsWith(":retrieveUserQuotaSummary")
-          ? Response.json(options.summaryByHost?.[url.host] ?? options.summary ?? summary, {
-              status: options.summaryStatusByHost?.[url.host] ?? options.summaryStatus ?? 200,
-            })
-          : Response.json(options.models ?? { models: {} }),
-      );
-    }).pipe(
+        )
+      : Effect.sync(() => {
+          const init = Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit);
+          expect(init?.redirect).toBe("manual");
+          const body =
+            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+          requests.push({ url: request.url, body });
+          if (request.url.endsWith("/token")) {
+            expect(new URLSearchParams(body).get("grant_type")).toBe("refresh_token");
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json(
+                { access_token: "access-token", expires_in: 3600 },
+                { status: options.tokenStatus ?? 200 },
+              ),
+            );
+          }
+          expect(request.headers.authorization).toBe("Bearer access-token");
+          if (request.url.endsWith("/userinfo")) {
+            return HttpClientResponse.fromWeb(
+              request,
+              options.userId
+                ? Response.json({ id: options.userId, email: "someone@example.com" })
+                : Response.json({}, { status: 403 }),
+            );
+          }
+          expect(JSON.parse(body)).toEqual(options.missingToken ? {} : { project: "project-id" });
+          expect(request.headers["user-agent"]).toMatch(/^antigravity\/hub\/2\.24\.0 /);
+          return HttpClientResponse.fromWeb(
+            request,
+            request.url.endsWith(":retrieveUserQuotaSummary")
+              ? Response.json(options.summaryByHost?.[url.host] ?? options.summary ?? summary, {
+                  status: options.summaryStatusByHost?.[url.host] ?? options.summaryStatus ?? 200,
+                })
+              : Response.json(options.models ?? { models: {} }),
+          );
+        })
+    ).pipe(
       Effect.tap(() =>
         request.url.endsWith("/userinfo") && options.userInfoAt !== undefined
           ? TestClock.setTime(options.userInfoAt)
@@ -568,6 +582,38 @@ describe("Antigravity subscription limits", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("retries a broken connection once", () =>
+    Effect.gen(function* () {
+      const { probe, requests } = yield* fixture({ summaryTransportFailures: 1 });
+      const limits = yield* probe;
+      expect(limits.unavailable).toBeUndefined();
+      expect(limits.windows).toHaveLength(4);
+      const summaries = requests.filter((r) => r.url.endsWith(":retrieveUserQuotaSummary"));
+      expect(summaries.map((r) => new URL(r.url).host)).toEqual([
+        "daily-cloudcode-pa.googleapis.com",
+        "daily-cloudcode-pa.googleapis.com",
+        "cloudcode-pa.googleapis.com",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("gives up after a second broken connection on every endpoint", () =>
+    Effect.gen(function* () {
+      const { probe, requests } = yield* fixture({ summaryTransportFailures: 4 });
+      const limits = yield* probe;
+      expect(limits.unavailable?.reason).toBe("probeFailed");
+      expect(requests.filter((r) => r.url.endsWith(":retrieveUserQuotaSummary"))).toHaveLength(4);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("does not retry an error answer from Google", () =>
+    Effect.gen(function* () {
+      const { probe, requests } = yield* fixture({ summaryStatus: 503 });
+      yield* probe;
+      expect(requests.filter((r) => r.url.endsWith(":retrieveUserQuotaSummary"))).toHaveLength(2);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("re-reads changed credentials and clears cached access after sign-out", () =>
     Effect.gen(function* () {
       const { probe, clear, requests, writeToken, tokenPath } = yield* fixture();
@@ -696,15 +742,22 @@ describe("Antigravity subscription limits", () => {
       yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-09T12:00:00Z")));
       const keyringSecret = (expiry: string) =>
         JSON.stringify({ token: { access_token: "access-token", refresh_token: "r", expiry } });
-      // Google account instances keep their own sign-in; the shared entry belongs to another app.
+      // A Google account instance prefers its own token file; the 1.5.30 CLI writes none, so with
+      // no file it reads the shared keyring entry instead of showing no limits.
       const personal = yield* fixture({
         missingToken: true,
         keyringSecret: keyringSecret("2026-10-09T14:00:00Z"),
       });
-      expect((yield* personal.probe).unavailable?.message).toBe(
+      expect((yield* personal.probe).unavailable?.message).not.toBe(
         "Sign in with Google to see Antigravity limits.",
       );
-      expect(personal.requests).toEqual([]);
+      expect(personal.requests.length).toBeGreaterThan(0);
+      // Without a keyring entry it is still signed out.
+      const signedOutPersonal = yield* fixture({ missingToken: true });
+      expect((yield* signedOutPersonal.probe).unavailable?.message).toBe(
+        "Sign in with Google to see Antigravity limits.",
+      );
+      expect(signedOutPersonal.requests).toEqual([]);
 
       const signedIn = yield* fixture({
         authMethod: "oauth-business",

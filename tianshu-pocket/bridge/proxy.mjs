@@ -32,7 +32,7 @@ function immutableClientFile(req, r) {
     !cache.some((v) => /^(?:no-store|private|no-cache)(?:=|$)/.test(v))
   );
 }
-function phonePage(html) {
+export function phonePage(html) {
   // The desktop animation is independent of React and intentionally adds a
   // several-second delay. Remove only the fixed launch element and script;
   // the renderer, user messages and file previews are not changed.

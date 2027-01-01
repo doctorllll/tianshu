@@ -5,7 +5,9 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  type ServerProvider,
   ScheduledTaskId,
   ThreadId,
   type ScheduledTask,
@@ -16,6 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
+import { withOperationTarget } from "../operation/operationTarget";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 
 const environmentId = EnvironmentId.make("laptop");
@@ -59,16 +62,45 @@ const state = vi.hoisted(() => ({
   connected: true,
   tasksLoaded: true,
   secondary: false,
+  pinned: false,
   remove: vi.fn(),
+  upsert: vi.fn(),
+  prompt: "",
+  targets: [] as Array<{ id: string; label: string }>,
 }));
 const secondaryId = EnvironmentId.make("secondary");
+const device = { id: "lab", label: "Fixture workstation" };
+const providerFixture = Atom.make<ReadonlyArray<ServerProvider>>([
+  {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: ["gpt-5.4", "gpt-5.5"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: {},
+    })),
+    slashCommands: [],
+    skills: [],
+  },
+]);
 const permissions = new Map<string, Atom.Writable<boolean>>();
 
 function setup() {
   state.connected = true;
   state.tasksLoaded = true;
+  state.targets = [];
+  state.prompt = task.prompt;
+  state.upsert.mockReset().mockReturnValue(Effect.succeed(task));
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.secondary = false;
+  state.pinned = false;
   permissions.clear();
   permissions.set(environmentId, Atom.make(true));
   permissions.set(secondaryId, Atom.make(true));
@@ -90,7 +122,10 @@ function environment() {
     label: "Laptop",
     connection: { phase: state.connected ? "connected" : "disconnected" },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: { platform: "linux", capabilities: { oneTimeSchedules: true } },
+          operationTargets: state.targets,
+        }
       : null,
   };
 }
@@ -99,7 +134,9 @@ vi.mock(import("./SettingsScopeContext"), async (original) => {
   const scope = () => {
     const entry = environment();
     return {
-      scope: { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
+      scope: state.pinned
+        ? { kind: "environment", environmentId, members: [], environmentIds: [environmentId] }
+        : { kind: "all", label: "All", members: [], environmentIds: [environmentId] },
       environments: state.secondary ? [entry, secondaryEnvironment()] : [entry],
       connectedEnvironments: state.connected
         ? state.secondary
@@ -127,8 +164,10 @@ vi.mock(import("../../state/server"), async (original) => {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
       },
+      providersValueAtom: (() => providerFixture) as never,
       upsertScheduledTask: {
         ...actual.serverEnvironment.upsertScheduledTask,
+        run: state.upsert,
         permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
       },
     },
@@ -148,7 +187,7 @@ vi.mock(import("../../state/query"), async (original) => ({
     data:
       request === null || request === threadFamilyRead
         ? request
-        : { tasks: state.tasksLoaded ? [task] : [] },
+        : { tasks: state.tasksLoaded ? [{ ...task, prompt: state.prompt }] : [] },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -279,4 +318,78 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(dialog.getByRole("heading", { name: "New task" })).toBeInTheDocument();
     await expect.element(name).toHaveValue("My draft");
   });
+});
+
+it("switches the execution computer only after the user selects a different target", async () => {
+  setup();
+  state.secondary = true;
+  await using screen = await render(<ScheduledTasksSettings />);
+  await screen.getByRole("button", { name: "New task" }).click();
+  const machine = page.getByLabelText("Runs on");
+  await expect.element(machine).toHaveTextContent("Laptop");
+  await machine.click();
+  await page.getByRole("option", { name: /Secondary/ }).click();
+  await expect.element(machine).toHaveTextContent("Secondary");
+});
+it("never silently routes a pinned task to a permitted secondary computer", async () => {
+  setup();
+  state.secondary = true;
+  state.pinned = true;
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <ScheduledTasksSettings />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "New task" })).toBeEnabled();
+  await act(() => registry.set(permissions.get(environmentId)!, false));
+  await expect.element(screen.getByRole("button", { name: "New task" })).toBeDisabled();
+});
+
+it("keeps the agent on its host when editing an operation on a different computer", async () => {
+  setup();
+  state.targets = [device];
+  state.prompt = withOperationTarget(task.prompt, device.id);
+  await using screen = await render(<ScheduledTasksSettings />);
+  await expect.element(screen.getByText(/Fixture workstation/)).toBeVisible();
+  await expect.element(screen.getByText(/Review open issues/)).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Actions for Review issues" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const prompt = dialog.getByRole("textbox", { name: "Prompt" });
+  await expect.element(prompt).toHaveValue(task.prompt);
+  await expect.element(dialog.getByLabelText("Runs on")).toHaveTextContent("Laptop");
+  await userEvent.fill(prompt, "Inspect the queue");
+  await dialog.getByRole("button", { name: "Save task" }).click();
+  await vi.waitFor(() =>
+    expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      environmentId,
+      input: expect.objectContaining({
+        id: task.id,
+        prompt: withOperationTarget("Inspect the queue", device.id),
+        threadId: task.threadId,
+      }),
+    }),
+  );
+});
+
+it("requires an explicit choice when an operation target disappears", async () => {
+  setup();
+  state.prompt = withOperationTarget(task.prompt, device.id);
+  await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save task" });
+  await expect.element(save).toBeDisabled();
+  await expect.element(dialog.getByRole("textbox", { name: "Prompt" })).toHaveValue(task.prompt);
+  expect(state.upsert).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Use the agent’s own computer" }).click();
+  await expect.element(save).toBeEnabled();
+  await save.click();
+  await vi.waitFor(() =>
+    expect(state.upsert).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      environmentId,
+      input: expect.objectContaining({ id: task.id, prompt: task.prompt }),
+    }),
+  );
 });

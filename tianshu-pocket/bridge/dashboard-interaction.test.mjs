@@ -50,7 +50,7 @@ async function setup(t, search = "", initialStatus = 200) {
       w.document.addEventListener("click", (event) => {
         const a = event.target.closest("a");
         if (a && !event.defaultPrevented) {
-          links.push(a.pathname);
+          links.push(a.pathname + (a.id === "newChat" ? a.search : ""));
           event.preventDefault();
         }
       });
@@ -178,21 +178,14 @@ NodeTest.test("recovery never restores a private search on another desktop", opt
   NodeAssert.equal(get("#selected").textContent, "全部项目");
 });
 
-NodeTest.test(
-  "project-specific new chat warns before opening the recent project",
-  options,
-  async (t) => {
-    const { get, click, links } = await setup(t);
-    click("#projects");
-    click("[data-index='1']");
-    click("#newChat");
-    NodeAssert.deepEqual(links, []);
-    NodeAssert.match(get("#sheetBody").textContent, /甲项目.*最近.*项目/);
-    click("#sheetBody a");
-    NodeAssert.deepEqual(links, ["/"]);
-    NodeAssert.equal(get("#sheet").open, false);
-  },
-);
+NodeTest.test("new chat opens the explicit project and agent picker", options, async (t) => {
+  const { get, click, links } = await setup(t);
+  click("#projects");
+  click("[data-index='1']");
+  click("#newChat");
+  NodeAssert.deepEqual(links, ["/?pocketStart=1"]);
+  NodeAssert.equal(get("#sheet").open, false);
+});
 
 NodeTest.test("About requires support from the installed Android app", options, async (t) => {
   const { window, get, click, links } = await setup(t);

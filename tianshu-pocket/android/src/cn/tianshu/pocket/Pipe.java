@@ -16,7 +16,8 @@ final class Pipe implements Closeable {
     private final ServerSocket listener;
     private final SSLSocketFactory factory;
     private final long pairingRevision;
-    private final String nonce, host;
+    private final String nonce, host, cookieName;
+    private final RemoteLink gateway;
     volatile String remote;
     private final Context app;
     private final Runnable failure;
@@ -28,24 +29,39 @@ final class Pipe implements Closeable {
     final String local;
     private final Set<Socket> sockets=Collections.newSetFromMap(new ConcurrentHashMap<Socket,Boolean>());
     private final ExecutorService workers=Executors.newFixedThreadPool(12);
-    private volatile boolean closed;
+    private volatile boolean closed,started;
 
     Pipe(Context context,String chosen,Runnable onFailure) throws Exception {
+        this(context,chosen,onFailure,null);
+    }
+    Pipe(Context context,RemoteLink link,Runnable onFailure) throws Exception {
+        this(context,link.site,onFailure,link);
+    }
+    private Pipe(Context context,String chosen,Runnable onFailure,RemoteLink link) throws Exception {
+        gateway=link;
         app=context.getApplicationContext();
         failure=onFailure;
         remote=chosen;
         new URL(remote);
-        pairingRevision=Link.revision();
-        Link.access(pairingRevision);
-        factory=Link.factory(context);
+        pairingRevision=gateway==null?Link.revision():0;
+        accessFor(chosen);
+        factory=gateway==null?Link.factory(context):gateway.factory;
         byte[] value=new byte[32];new SecureRandom().nextBytes(value);
         nonce=Base64.getUrlEncoder().withoutPadding().encodeToString(value);
         listener=new ServerSocket(0,16,InetAddress.getByName("127.0.0.1"));
         host="127.0.0.1:"+listener.getLocalPort();
         local="http://"+host;
+        // Cookies ignore ports. A second WebView must never replace the host's nonce.
+        cookieName=(gateway==null?"pocketView":"pocketRemote")+listener.getLocalPort();
+    }
+    private String accessFor(String site)throws IOException{
+        if(gateway==null)return Link.access(pairingRevision);
+        if(!gateway.site.equals(site))throw new IOException();
+        return gateway.access();
     }
     void reroute(String next,boolean reset){
-        if(closed||(!reset&&next.equalsIgnoreCase(remote)))return;
+        if(closed||(gateway!=null&&!gateway.site.equals(next))||(!reset&&next.equalsIgnoreCase(remote)))return;
+        if(gateway!=null)drainIdle();
         remote=next;
         epoch++;
         // Reconnect the live event channel. Let in-flight HTTP commands finish on the old route.
@@ -56,9 +72,10 @@ final class Pipe implements Closeable {
         if(!closed&&now>=before&&nextReport.compareAndSet(before,now+3000))failure.run();
     }
     void start(){
+        started=true;
         CookieManager manager=CookieManager.getInstance();
         manager.setAcceptCookie(true);
-        manager.setCookie(local,"pocketView="+nonce+"; HttpOnly; Path=/; SameSite=Lax");
+        manager.setCookie(local,cookieName+"="+nonce+"; HttpOnly; Path=/; SameSite=Lax");
         new Thread(()->{
             while(!closed)try{
                 Socket next=listener.accept();
@@ -79,6 +96,8 @@ final class Pipe implements Closeable {
         try{listener.close();}catch(IOException ignored){}
         for(Socket s:sockets)dispose(s);
         workers.shutdownNow();
+        if(started)CookieManager.getInstance().setCookie(local,
+                cookieName+"=; Max-Age=0; HttpOnly; Path=/; SameSite=Lax");
     }
     private static String line(InputStream in)throws IOException{
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -102,11 +121,77 @@ final class Pipe implements Closeable {
             out.write(buf,0,count);out.flush();length-=count;
         }
     }
+    // Reuse a few authenticated peer channels for the static JS fanout. They never
+    // carry a command, the host's credential, or another machine's requests.
+    private static final class Idle {
+        final SSLSocket tls;
+        final long at=android.os.SystemClock.elapsedRealtime();
+        Idle(SSLSocket tls){this.tls=tls;}
+    }
+    private final ArrayDeque<Idle> idle=new ArrayDeque<>();
+    private void drainIdle(){
+        synchronized(idle){while(!idle.isEmpty())dispose(idle.remove().tls);}
+    }
+    private SSLSocket borrow(){
+        synchronized(idle){
+            while(!idle.isEmpty()){
+                Idle item=idle.removeLast();
+                if(!item.tls.isClosed()&&android.os.SystemClock.elapsedRealtime()-item.at<3500)return item.tls;
+                dispose(item.tls);
+            }
+        }
+        return null;
+    }
+    private void peerBundle(OutputStream out,String path,String site)throws Exception{
+        for(int attempt=0;attempt<2;attempt++){
+            SSLSocket tls=attempt==0?borrow():null;
+            boolean reused=tls!=null,committed=false;
+            try{
+                if(tls==null){
+                    tls=gateway.transport.connect();
+                    sockets.add(tls);
+                }
+                if(closed)return;
+                tls.setSoTimeout(24_000);
+                PeerHttp.write(tls.getOutputStream(),"GET "+path+" HTTP/1.1\r\nHost: "+
+                        new URL(site).getAuthority()+"\r\nAccept-Encoding: identity\r\nCookie: __Host-pocket="+
+                        accessFor(site)+"\r\nConnection: keep-alive\r\n\r\n");
+                InputStream in=new BufferedInputStream(tls.getInputStream());
+                PeerHttp.Response reply=new PeerHttp.Response(in);
+                if(reply.status!=200){
+                    if(reply.status==401||reply.status>=500)reportFailure();
+                    int code=reply.status>=400?reply.status:403;
+                    write(out,"HTTP/1.1 "+code+" Response\r\nConnection: close\r\nContent-Length: 0\r\nCache-Control: no-store\r\n\r\n");
+                    return;
+                }
+                int size=reply.length(64*1024*1024);
+                String type=reply.get("content-type");
+                if(type.isEmpty()||!reply.get("content-encoding").isEmpty())throw new IOException();
+                String cache=reply.get("cache-control");
+                if(!cache.contains("immutable")||cache.contains("no-store"))cache="private, no-store";
+                committed=true;
+                write(out,"HTTP/1.1 200 OK\r\nContent-Type: "+type+"\r\nContent-Length: "+size+
+                        "\r\nCache-Control: "+cache+"\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
+                PeerHttp.copy(in,out,size);
+                out.flush();
+                synchronized(idle){
+                    if(!closed&&idle.size()<4&&"keep-alive".equalsIgnoreCase(reply.get("connection"))){
+                        idle.addLast(new Idle(tls));
+                        tls=null;
+                    }
+                }
+                return;
+            }catch(IOException failure){
+                if(closed||committed||!reused)throw failure;
+                // A stale idle socket can be replaced once for this immutable GET.
+            }finally{dispose(tls);}
+        }
+    }
     // Android's HTTPS pool reuses authenticated TLS sessions across the many hashed JS chunks.
     // This path is restricted to immutable static GETs, with no redirects or user API calls.
     private void bundle(OutputStream out,String path,String site) throws Exception {
         for (int attempt=0;attempt<2;attempt++) {
-            if(closed||!Link.isPaired(app))return;
+            if(closed||gateway!=null||!Link.isPaired(app))return;
             boolean committed=false,consumed=false;
             HttpsURLConnection c=(HttpsURLConnection)new URL(site+path).openConnection(Proxy.NO_PROXY);
             c.setSSLSocketFactory(factory);
@@ -114,7 +199,7 @@ final class Pipe implements Closeable {
             c.setConnectTimeout(Link.isDirect(app,site)?2600:5600);
             c.setReadTimeout(24000);
             c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("Cookie","__Host-pocket="+Link.access(pairingRevision));
+            c.setRequestProperty("Cookie","__Host-pocket="+accessFor(site));
             c.setRequestProperty("Accept-Encoding","gzip, identity");
             try {
                 int status=c.getResponseCode();
@@ -155,7 +240,7 @@ final class Pipe implements Closeable {
                 consumed=true;
                 return;
             }catch(IOException err) {
-                if(closed||committed||attempt!=0||!Link.isPaired(app))throw err;
+                if(closed||committed||attempt!=0||gateway!=null||!Link.isPaired(app))throw err;
                 reportFailure();
                 site=Link.connect(app);
             }finally{if(!consumed)c.disconnect();}
@@ -191,33 +276,49 @@ final class Pipe implements Closeable {
                     case "host": if(!host.equals(v)||rightHost)return;rightHost=true;continue;
                     case "origin": if(!local.equals(v)||origin)return;origin=true;continue;
                     case "sec-fetch-site": if(!v.equals("none")&&!v.equals("same-origin"))return;continue;
-                    case "cookie": for(String c:v.split(";"))if(c.trim().equals("pocketView="+nonce))valid=true;continue;
+                    case "cookie": for(String c:v.split(";"))if(c.trim().equals(cookieName+"="+nonce))valid=true;continue;
                     case "content-length": if(size>=0||!v.matches("[0-9]{1,9}"))return;size=Long.parseLong(v);if(size>33554432)return;break;
                     case "upgrade": if(!v.equalsIgnoreCase("websocket"))return;ws=true;continue;
                     case "transfer-encoding":case "expect":return;
-                    case "authorization":case "connection":case "proxy-connection":case "referer":continue;
+                    case "x-tianshu-fleet":case "authorization":case "connection":case "proxy-connection":case "referer":continue;
                     default:break;
                 }
                 req.append(h).append("\r\n");
             }
             if(!rightHost||!valid||closed||(ws&&!origin)){write(out,"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");return;}
             if(!ws&&size<=0&&line.startsWith("GET ")&&BUNDLE.matcher(path).matches()){
-                bundle(out,path,site);
+                // Even public chunks require this listener's nonce and current pairing.
+                if(gateway==null&&!Link.isPaired(app))return;
+                accessFor(site);
+                if(ClientAssets.serve(app,path,out))return;
+                if(gateway==null)bundle(out,path,site);
+                else{
+                    upstreamPending=true;
+                    peerBundle(out,path,site);
+                    upstreamPending=false;
+                }
                 return;
             }
             req.append("Host: ").append(target.getAuthority()).append("\r\n");
             if(origin)req.append("Origin: ").append(site).append("\r\n");
-            req.append("Cookie: __Host-pocket=").append(Link.access(pairingRevision)).append("\r\n");
+            req.append("Cookie: __Host-pocket=").append(accessFor(site)).append("\r\n");
             req.append(ws?"Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n":"Connection: close\r\n\r\n");
-            int port=target.getPort()<0?443:target.getPort();
-            tcp=new Socket();sockets.add(tcp);
-            if(closed)return;
             upstreamPending=true;
-            tcp.setTcpNoDelay(true);tcp.setKeepAlive(true);
-            tcp.connect(new InetSocketAddress(target.getHost(),port),Link.isDirect(app,site)?2400:5500);
-            tls=(SSLSocket)factory.createSocket(tcp,target.getHost(),port,true);
-            SSLParameters params=tls.getSSLParameters();
-            params.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(params);tls.setSoTimeout(10000);tls.startHandshake();tls.setSoTimeout(45000);
+            if(gateway!=null){
+                tls=gateway.transport.connect();
+                tcp=tls;
+                sockets.add(tcp);
+            }else{
+                int port=target.getPort()<0?443:target.getPort();
+                tcp=new Socket();sockets.add(tcp);
+                if(closed)return;
+                tcp.setTcpNoDelay(true);tcp.setKeepAlive(true);
+                tcp.connect(new InetSocketAddress(target.getHost(),port),Link.isDirect(app,site)?2400:5500);
+                tls=(SSLSocket)factory.createSocket(tcp,target.getHost(),port,true);
+                SSLParameters params=tls.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(params);tls.setSoTimeout(10000);tls.startHandshake();tls.setSoTimeout(45000);
+            }
+            if(closed)return;
             final OutputStream upstream=tls.getOutputStream();
             write(upstream,req.toString());
             stream(in,upstream,size);
@@ -226,12 +327,21 @@ final class Pipe implements Closeable {
             upstreamPending=false;
             if(status.startsWith("HTTP/1.1 401 ")||status.startsWith("HTTP/1.1 5"))reportFailure();
             StringBuilder hdr=new StringBuilder(status+"\r\n");
+            if(gateway!=null&&!ws){
+                hdr.append("Content-Security-Policy: default-src 'self'; connect-src 'self' ws://")
+                   .append(host).append("; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; ")
+                   .append("style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; ")
+                   .append("worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\r\n");
+            }
             for(;;){
                 String h=line(answer);
                 if(h.isEmpty())break;
                 if(hdr.length()>65536)return;
                 if(h.regionMatches(true,0,"Set-Cookie:",0,11)||h.regionMatches(true,0,"Cache-Control:",0,14))continue;
-                if(h.regionMatches(true,0,"Content-Security-Policy:",0,24))h=h.replace("wss://"+target.getAuthority(),"ws://"+host);
+                if(h.regionMatches(true,0,"Content-Security-Policy:",0,24)){
+                    h=h.replace("wss://"+target.getAuthority(),"ws://"+host);
+                    if(gateway!=null)h=h.replace("connect-src 'self' blob: data:","connect-src 'self' ws://"+host+" blob: data:");
+                }
                 hdr.append(h).append("\r\n");
             }
             write(out,hdr.append("Cache-Control: private, no-store\r\n\r\n").toString());

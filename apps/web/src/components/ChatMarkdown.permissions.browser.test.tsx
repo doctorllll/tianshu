@@ -16,6 +16,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 
 const state = vi.hoisted(() => ({
   allowed: true,
+  openPreference: "panel",
   listeners: new Set<() => void>(),
   openEditor: vi.fn(),
   link: vi.fn(),
@@ -86,7 +87,8 @@ vi.mock(import("../remoteOpen"), async (original) => ({
 vi.mock(import("../hooks/useLocalStorage"), async (original) => ({
   ...(await original()),
   useLocalStorage: (() => ["vscode", vi.fn()]) as never,
-  getLocalStorageItem: (() => "vscode") as never,
+  getLocalStorageItem: ((key: string) =>
+    key === "tianshu:file-open:v1" ? state.openPreference : "vscode") as never,
 }));
 vi.mock(import("../localApi"), async (original) => ({
   ...(await original()),
@@ -130,6 +132,7 @@ const serverConfig = {
 function setup() {
   using stack = new DisposableStack();
   state.allowed = true;
+  state.openPreference = "panel";
   state.listeners.clear();
   state.pullRequests = [];
   state.openEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -187,11 +190,17 @@ it("removes host actions after revocation while keeping file preview and copying
   using _setup = setup();
   await using screen = await renderMarkdown("[Readme](docs/readme.md)");
   await screen.openContextMenu();
-  expect(offeredActions()).toEqual(["open", "reveal", "copy-relative", "copy-full"]);
+  expect(offeredActions()).toEqual([
+    "preview-panel",
+    "open",
+    "reveal",
+    "copy-relative",
+    "copy-full",
+  ]);
   await setAllowed(false);
   state.choose.mockResolvedValue("copy-full");
   await screen.openContextMenu();
-  expect(offeredActions()).toEqual(["copy-relative", "copy-full"]);
+  expect(offeredActions()).toEqual(["preview-panel", "copy-relative", "copy-full"]);
   await vi.waitFor(() => expect(state.copy).toHaveBeenCalledWith("/work/docs/readme.md"));
   await act(async () => screen.anchor().click());
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/readme.md", undefined);
@@ -323,4 +332,37 @@ it("preserves keyboard activation of a file-options button", async () => {
   }
   await userEvent.click(button);
   await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
+});
+
+it("routes clicks on a document to the chosen target and never the prior editor", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown("[交付件](/work/docs/report.docx)");
+  await act(async () => screen.anchor().click());
+  expect(state.openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "docs/report.docx", undefined);
+  expect(state.openEditor).not.toHaveBeenCalled();
+  state.openPreference = "system";
+  await act(async () => screen.anchor().click());
+  expect(state.openEditor).toHaveBeenCalledExactlyOnceWith({
+    environmentId: threadRef.environmentId,
+    input: { cwd: "/work/docs/report.docx", editor: "file-manager" },
+  });
+  state.openPreference = "finder";
+  await act(async () => screen.anchor().click());
+  expect(state.openEditor).toHaveBeenLastCalledWith({
+    environmentId: threadRef.environmentId,
+    input: { cwd: "/work/docs/report.docx", editor: "file-manager", reveal: true },
+  });
+});
+
+it("does not send phone taps to desktop tools even with a desktop preference", async () => {
+  using _setup = setup();
+  using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Linux; Android 14; wv");
+  state.openPreference = "system";
+  await using screen = await renderMarkdown("[预览](/work/docs/test.html)");
+  await act(async () => screen.anchor().click());
+  expect(state.openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "docs/test.html", undefined);
+  await screen.openContextMenu();
+  expect(offeredActions()).not.toContain("open");
+  expect(offeredActions()).not.toContain("reveal");
+  expect(state.openEditor).not.toHaveBeenCalled();
 });

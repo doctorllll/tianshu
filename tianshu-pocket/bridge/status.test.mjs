@@ -343,3 +343,22 @@ NodeTest.test(
     NodeAssert.equal(result.threads[0].runId, "");
   },
 );
+NodeTest.test("scratch identity follows the configured root, not a user project title", () => {
+  const summary = summarizeShell(
+    {
+      projects: [
+        { id: "a", title: "No project", workspaceRoot: "/example/sample" },
+        { id: "b", title: "Temporary", workspaceRoot: "/example/scratch" },
+      ],
+      threads: [],
+    },
+    "env",
+    null,
+    ["/example/scratch"],
+  );
+  NodeAssert.deepEqual(summary.projects, [
+    { id: "a", title: "No project" },
+    { id: "b", title: "Temporary", scratch: true },
+  ]);
+  NodeAssert.equal(JSON.stringify(summary).includes("/example/"), false);
+});

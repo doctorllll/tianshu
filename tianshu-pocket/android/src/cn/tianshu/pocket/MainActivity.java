@@ -53,16 +53,99 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int INK=0xff19253a, MUTED=0xff596b85, BG=0xfff4f6f9, PAPER=0xffffffff;
     private static final int BLUE=0xff2856ac, RULE=0xffdce3ed, GREEN=0xff057760;
-    private static final int FILL=-1, WRAP=-2, ASK_ALERTS=17;
+    private static final int FILL=-1, WRAP=-2, ASK_ALERTS=17, PICK_MACHINE=82;
+    private final java.util.Map<String,InlineComputer> computers=new java.util.LinkedHashMap<>();
+    private InlineComputer selected;
+    private LinearLayout shell;
+    private android.widget.FrameLayout stage;
+    private InlineDraft hostDraft;
+    private PocketHome dashboard;
+    private LinearLayout topBar;
+    private boolean inEditor;
+    void returnHomeAfterFailure(){if(!closed&&dashboard!=null)homeScreen();}
+    void toastHome(String text){toast(text);}
+    private void homeScreen(){
+        if(!Link.isPaired(this)||closed)return;
+        if(dashboard==null){
+            try{dashboard=new PocketHome(this);}
+            catch(java.io.IOException failure){toast("首页资源未就绪，请检查安装包。");return;}
+            stage.addView(dashboard.view,FILL,FILL);
+            dashboard.view.setElevation(dp(10));
+        }
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(selected!=null)selected.pane.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        inEditor=false;
+        pendingHostPage=null;
+        hostDraft.pause();
+        if(selected!=null)selected.pause();
+        topBar.setVisibility(View.GONE);
+        dashboard.show();
+        homeTheme();
+    }
+    private void leaveHome(){
+        if(dashboard!=null)dashboard.hide();
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        for(InlineComputer peer:computers.values())peer.pane.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        topBar.setVisibility(View.VISIBLE);
+    }
+    void applyMode(WebView v){
+        if(v==null||dashboard==null||closed)return;
+        String m=dashboard.mode();
+        if(!m.matches("light|dark|system"))return;
+        v.evaluateJavascript("if(typeof window.__pocketAppearance==='function')window.__pocketAppearance('"+m+"')",null);
+    }
+    void homeTheme(){
+        if(dashboard==null)return;
+        boolean night="dark".equals(dashboard.mode())||("system".equals(dashboard.mode())&&
+            (getResources().getConfiguration().uiMode&48)==32);
+        int color=night?0xff101622:PAPER;
+        shell.setBackgroundColor(color);
+        getWindow().setStatusBarColor(color);
+        getWindow().setNavigationBarColor(color);
+        getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        topBar.setBackgroundColor(color);
+        for(int i=0;i<topBar.getChildCount();i++)if(topBar.getChildAt(i) instanceof TextView)
+            ((TextView)topBar.getChildAt(i)).setTextColor(night?0xffb0ceff:BLUE);
+        applyMode(full);applyMode(tasks);
+        for(InlineComputer peer:computers.values())peer.applyMode();
+    }
+    void homeTools(String op){
+        if("manage".equals(op))startActivityForResult(new Intent(this,MachinesActivity.class),PICK_MACHINE);
+        if("watch".equals(op))watch();
+        if("about".equals(op))About.show(this);
+        if("update".equals(op))checkOrStartApkUpdate();
+    }
+    void goToThread(WebView v,String local,String path){
+        v.evaluateJavascript("typeof window.__pocketNavigate==='function'&&window.__pocketNavigate("+org.json.JSONObject.quote(path)+")",ok->{
+            if(!closed&&!"true".equals(ok)&&selected!=null&&selected.pane==v.getParent())v.loadUrl(local+path);
+        });
+    }
+    void homeOpen(Machine m,String path){
+        if(m!=null&&Machine.indexOf(MachinesActivity.choices(this),m.origin)<0){toast("电脑列表已变化");return;}
+        leaveHome();inEditor=true;
+        if(m==null)hostPage(path);
+        else{
+            selectComputer(m.origin,MainActivity.SCHEDULES.equals(path),path);
+        }
+        updateBar();
+    }
+    private boolean fullPresented,tasksFromList;
+    private TextView tasksButton;
+    private boolean hostConnected,secureBeforePeer;
+    private static final String HOST="随行主机";
+
     private Pipe pipe;
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout root;
     private String origin, pending;
+    static final String START_CHAT="/?pocketStart=1", SCHEDULES="/settings/scheduled-tasks";
+    // Only explicit, built-in destinations are queued. No prompts or credentials.
+    private String pendingHostPage;
     private boolean busy, closed;
-    private WebView web,desk,full;
+    private WebView web,desk,full,tasks;
     private ProgressBar progress;
     private int navigation,fullFloor;
-    private String failedDesk,failedFull;
+    private String failedDesk,failedFull,failedTasks;
     private WebView retriedView;
     private String retriedUrl;
     private int retriedNavigation;
@@ -71,53 +154,58 @@ public final class MainActivity extends Activity {
     private int missed;
     private long lastCrash;
     private final Runnable retryConnect=()->{
-        if(!closed&&resumed&&!busy&&web==null&&reconnecting){
+        if(!closed&&resumed&&selected==null&&!busy&&web==null&&reconnecting){
             if(Link.isPaired(this))connect(null,null,null,null);
             else{reconnecting=false;pairPage("电脑授权已结束，请重新扫码。");}
         }
     };
     private final Runnable repeatProbe=()->probe(web,true);
     private final Runnable warm=()->{
-        if(!closed&&resumed&&desk!=null&&web==desk&&full==null&&Link.isPaired(this)&&desk.getUrl()!=null&&"/pocket/".equals(Uri.parse(desk.getUrl()).getPath())){
+        if(!closed&&resumed&&selected==null&&desk!=null&&web==desk&&full==null&&Link.isPaired(this)&&desk.getUrl()!=null&&"/pocket/".equals(Uri.parse(desk.getUrl()).getPath())){
             full=createView();full.loadUrl(origin+"/rooms/");
         }
     };
-    private TextView alerts,warning,updateBanner,route,up,home,brandTitle;
+    private TextView warning,updateBanner,home,brandTitle;
     private boolean pendingActivity,downloadingUpdate,pendingInstallPermission;
     private ConnectivityManager.NetworkCallback networks;
     private final SharedPreferences.OnSharedPreferenceChangeListener watchChange=(prefs,key)->{
-        if ("watch".equals(key)||"watchEnabled".equals(key)) updateWatch();
+        updateBar();
         if (web!=null&&!Link.isPaired(this))lostSession();
     };
 
     private final Runnable recheck=new Runnable(){
         @Override public void run(){
-            if(closed||web==null)return;
+            if(closed||selected!=null||web==null)return;
             if(!Link.isPaired(MainActivity.this)){lostSession();return;}
             probe(web,false);root.postDelayed(this,20000);
         }
     };
     private void lostSession(){
         if(closed||web==null)return;
-        web.clearCache(true);dropWeb();pending=null;pendingActivity=false;origin=null;
+        forgetHostStorage();dropWeb();pending=null;pendingActivity=false;origin=null;
         WatchService.stopWatching(this);
         Link.forget(this);
         ApkProvider.updateFile(this).delete();
         getSystemService(NotificationManager.class).cancelAll();
-        CookieManager.getInstance().removeAllCookies(null);
-        WebStorage.getInstance().deleteAllData();
         pairPage("电脑授权已结束，请重新扫码。");
     }
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        shell=column();
+        shell.setBackgroundColor(PAPER);
+        createBar();
+        stage=new android.widget.FrameLayout(this);
+        shell.addView(stage,new LinearLayout.LayoutParams(FILL,0,1));
+        hostDraft=new InlineDraft(this,stage);
         root=column();
+        stage.addView(root,FILL,FILL);
         root.setBackgroundColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (Build.VERSION.SDK_INT>=30) {
             getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((view,insets)->{
+            shell.setOnApplyWindowInsetsListener((view,insets)->{
                 Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
                 view.setPadding(i.left,i.top,i.right,i.bottom);
                 return WindowInsets.CONSUMED;
@@ -125,22 +213,225 @@ public final class MainActivity extends Activity {
         }
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
-        setContentView(root);
+        setContentView(shell);
         if (Build.VERSION.SDK_INT>=33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         Link.prefs(this).registerOnSharedPreferenceChangeListener(watchChange);
         watchNetworks();
         if (Link.isPaired(this)) {
-            consumeNotification(getIntent());
+            if(!consumeNotification(getIntent()))homeScreen();
             connect(null,null,null,null);
         } else {
             if(Link.prefs(this).contains("sealed")){
                 Link.forget(this);
-                CookieManager.getInstance().removeAllCookies(null);
-                WebStorage.getInstance().deleteAllData();
             }
             pairPage(null);
         }
+        updateBar();
+    }
+    private void forgetHostStorage(){
+        if(origin!=null)WebStorage.getInstance().deleteOrigin(origin);
+        // Pipe.close() expires this listener's nonce. Independent peers share the cookie jar.
+    }
+    private void createBar(){
+        LinearLayout bar=row();topBar=bar;
+        bar.setPadding(dp(6),0,dp(4),0);
+        bar.setBackgroundColor(PAPER);
+        brandTitle=tap(HOST+" ▾",v->chooseMachine());
+        brandTitle.setEllipsize(TextUtils.TruncateAt.END);
+        brandTitle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        brandTitle.setPadding(dp(10),0,dp(4),0);
+        brandTitle.setTextSize(16);
+        brandTitle.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol)updateBar();
+        });
+        bar.addView(brandTitle,new LinearLayout.LayoutParams(0,FILL,1));
+        home=tap("历史",v->{
+            if(dashboard!=null&&Link.isPaired(this)){homeScreen();return;}
+            if(web!=null&&web==desk)returnToChat();else hostPage(null);
+        });
+        bar.addView(home,WRAP,FILL);
+        tasksButton=tap("定时任务",v->{
+            if(selected!=null)selected.show(!selected.scheduled());
+            else if(web!=null&&web==tasks)returnFromTasks();
+            else hostPage(SCHEDULES);
+        });
+        bar.addView(tasksButton,WRAP,FILL);
+        TextView menu=tap("•••",this::more);
+        menu.setContentDescription("更多");
+        bar.addView(menu,dp(46),FILL);
+        shell.addView(bar,FILL,dp(50));
+        updateBar();
+    }
+    private String hostRoute(){
+        if(!Link.isPaired(this))return "未配对";
+        if(!hostConnected||pipe==null)return busy?"连接中":"未连接";
+        if(selected!=null)return "已配对";
+        return Link.isDirect(this,pipe.remote)?"直连":"中转";
+    }
+    private void updateBar(){
+        if(closed||brandTitle==null)return;
+        boolean host=selected==null;
+        String name=host?HOST:selected.machine.name;
+        String route=host?hostRoute():selected.route();
+        float room=brandTitle.getWidth()-brandTitle.getPaddingLeft()-brandTitle.getPaddingRight()
+                -brandTitle.getPaint().measureText(" ▾")-dp(2);
+        CharSequence visible=room>0?TextUtils.ellipsize(name,brandTitle.getPaint(),room,TextUtils.TruncateAt.END):name;
+        brandTitle.setText(visible+" ▾");
+        brandTitle.setContentDescription(name+"，"+route+"，切换电脑");
+        boolean paired=Link.isPaired(this);
+        home.setVisibility(host&&paired?View.VISIBLE:View.GONE);
+        home.setText(web!=null&&web==desk?(fullPresented?"回对话":"新对话"):"历史");
+        tasksButton.setVisibility(dashboard==null&&(!host||paired)?View.VISIBLE:View.GONE);
+        if(dashboard!=null&&paired){home.setText("返回列表");home.setVisibility(View.VISIBLE);}
+        boolean schedule=host?web!=null&&web==tasks:selected.scheduled();
+        tasksButton.setText(schedule?(host&&tasksFromList?"回列表":"回对话"):"定时任务");
+    }
+    private void chooseMachine(){
+        if(isFinishing()||closed)return;
+        android.widget.PopupMenu choices=new android.widget.PopupMenu(this,brandTitle);
+        android.view.Menu menu=choices.getMenu();
+        menu.add((selected==null?"✓  ":"")+HOST+"  ·  "+hostRoute()).setOnMenuItemClickListener(item->{
+            if(dashboard!=null&&inEditor){
+                if(selected!=null)dashboard.chooseForDraft(null,selected.scheduled());
+                return true;
+            }
+            selectHost();
+            if(web==null&&!busy&&Link.isPaired(this))connect(null,null,null,null);
+            return true;
+        });
+        ArrayList<Machine> list=MachinesActivity.choices(this);
+        for(Machine option:list){
+            boolean active=selected!=null&&selected.machine.origin.equals(option.origin);
+            String label=option.name;
+            // Never route by a label: a local alias can collide with a directory suggestion.
+            for(Machine other:list)if((other!=option&&other.name.equalsIgnoreCase(label))||HOST.equalsIgnoreCase(label)){
+                label+=" ("+Uri.parse(option.origin).getHost()+")";break;
+            }
+            String state=active?selected.route():RemoteLink.paired(this,option)?"已配对":"待授权";
+            menu.add((active?"✓  ":"")+label+"  ·  "+state).setOnMenuItemClickListener(item->{
+                if(dashboard!=null&&inEditor){
+                    if(!active)dashboard.chooseForDraft(option,selected==null?web==tasks:selected.scheduled());
+                }else selectComputer(option.origin,null);
+                return true;
+            });
+        }
+        if(list.isEmpty())menu.add(Link.isPaired(this)?"暂无其他电脑":"配对后可同步电脑").setEnabled(false);
+        choices.show();
+    }
+    private void more(View anchor){
+        android.widget.PopupMenu popup=new android.widget.PopupMenu(this,anchor);
+        android.view.Menu menu=popup.getMenu();
+        InlineDraft draft=selected==null?hostDraft:selected.draft;
+        if(draft.hasStored())menu.add("查看暂存文字").setOnMenuItemClickListener(i->{draft.review();return true;});
+        if(selected!=null){
+            menu.add("重新连接当前电脑").setOnMenuItemClickListener(i->{if(selected!=null)selected.retry();return true;});
+            if(Link.isPaired(this))menu.add("主机历史").setOnMenuItemClickListener(i->{hostPage(null);return true;});
+        }else if(web!=null){
+            menu.add("重新检查线路").setOnMenuItemClickListener(i->{reconnect();return true;});
+            menu.add("刷新当前页面").setOnMenuItemClickListener(i->{confirmRefresh();return true;});
+        }
+        menu.add("管理电脑").setOnMenuItemClickListener(i->{
+            startActivityForResult(new Intent(this,MachinesActivity.class),PICK_MACHINE);
+            return true;
+        });
+        menu.add("扫码配对").setOnMenuItemClickListener(i->{
+            startActivityForResult(new Intent(this,ScannerActivity.class),81);
+            return true;
+        });
+        if(Link.isPaired(this)){
+            menu.add("主机任务提醒 · "+(watching()?"已开启":WatchService.wanted(this)?"已暂停":"已关闭"))
+                    .setOnMenuItemClickListener(i->{watch();return true;});
+            if(web!=null){
+                Link.ApkUpdate upd=Link.availableUpdate(this);
+                menu.add(upd==null?"检查随行更新":"立即更新随行（"+upd.versionName+"）")
+                        .setOnMenuItemClickListener(i->{checkOrStartApkUpdate();return true;});
+            }
+            if(selected==null&&!busy)menu.add("清除主机配对…").setOnMenuItemClickListener(i->{confirmForget();return true;});
+        }
+        menu.add("关于天枢随行").setOnMenuItemClickListener(i->{About.show(this);return true;});
+        popup.show();
+    }
+    private void confirmRefresh(){
+        WebView target=web;
+        new AlertDialog.Builder(this).setTitle("刷新当前页面？")
+            .setMessage("未发送的内容可能丢失。已发出的操作不会自动重发，请先核对任务进度。")
+            .setNegativeButton("取消",null).setPositiveButton("刷新",(d,i)->{
+                if(selected==null&&target!=null&&web==target&&web.getUrl()!=null&&web.getUrl().startsWith(origin+"/")){
+                    navigation++;
+                    if(web==desk)failedDesk=null;else if(web==tasks)failedTasks=null;else failedFull=null;
+                    web.reload();
+                }
+            }).show();
+    }
+    private void selectHost(){
+        if(selected==null)return;
+        selected.pause();
+        selected.pane.setVisibility(View.GONE);
+        selected=null;
+        if(!secureBeforePeer)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        root.setVisibility(View.VISIBLE);
+        if(web!=null&&resumed){
+            web.onResume();web.requestFocus();
+            if(web==full)hostDraft.resume();
+            root.removeCallbacks(recheck);root.post(recheck);
+            autoWatch();
+        }
+        updateBar();
+    }
+    private void hostPage(String path){
+        selectHost();
+        pending=null;pendingActivity=false;
+        pendingHostPage=path;
+        if(!Link.isPaired(this)){
+            if(!busy)pairPage("请先扫描主机上的随行配对码。");
+        }else if(web!=null)openHostPage();
+        else if(!busy)connect(null,null,null,null);
+    }
+    private void returnFromTasks(){
+        if(tasksFromList)openDesk();else returnToChat();
+    }
+    private void returnToChat(){
+        if(fullPresented&&full!=null&&failedFull==null){
+            navigation++;
+            display(full);
+        }else hostPage(START_CHAT);
+    }
+    private void selectComputer(String endpoint,Boolean schedule){selectComputer(endpoint,schedule,null);}
+    private void selectComputer(String endpoint,Boolean schedule,String requested){
+        ArrayList<Machine> available=MachinesActivity.choices(this);
+        int pos=Machine.indexOf(available,endpoint);
+        if(pos<0){toast("电脑列表已更新，请重新选择。");return;}
+        Machine target=available.get(pos);
+        InlineComputer next=computers.get(endpoint);
+        if(next==null){
+            next=new InlineComputer(this,target,stage,this::updateBar);
+            computers.put(endpoint,next);
+            stage.addView(next.pane,FILL,FILL);
+        }
+        next.rename(target);
+        if(next!=selected){
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(shell.getWindowToken(),0);
+            if(selected!=null){
+                selected.pause();
+                selected.pane.setVisibility(View.GONE);
+            }else{
+                secureBeforePeer=(getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0;
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                hostDraft.pause();
+                if(web!=null)web.onPause();
+                root.setVisibility(View.GONE);
+                root.removeCallbacks(recheck);
+                root.removeCallbacks(warm);
+                root.removeCallbacks(repeatProbe);
+                root.removeCallbacks(retryConnect);
+            }
+            selected=next;
+            selected.pane.setVisibility(View.VISIBLE);
+        }
+        if(requested!=null)next.openPath(requested);else if(schedule!=null)next.show(schedule);
+        if(resumed)next.resume();
+        updateBar();
     }
     private boolean consumeNotification(Intent intent) {
         boolean recent=intent.getBooleanExtra("recentActivity",false);
@@ -149,6 +440,7 @@ public final class MainActivity extends Activity {
         intent.removeExtra("threadId");
         String validId=id!=null && id.length()>0 && id.length()<=512 ? id : null;
         if (validId==null && !recent) return false;
+        pendingHostPage=null;
         pending=validId;
         pendingActivity=recent && validId==null;
         return true;
@@ -158,6 +450,8 @@ public final class MainActivity extends Activity {
         setIntent(intent);
         if(!Link.isPaired(this)){pendingActivity=false;return;}
         if(!consumeNotification(intent))return;
+        leaveHome();inEditor=true;
+        selectHost();
         if (web!=null) openDesk();
         else if (!busy) connect(null,null,null,null);
     }
@@ -247,6 +541,7 @@ public final class MainActivity extends Activity {
         brand.addView(name,grow());
         brand.addView(tap("关于",v->About.show(this)));
         add(inner,brand,0);
+        updateBar();
         add(inner,label(title,25,INK,true),26);
         add(inner,label(sub,14,MUTED,false),9);
         return inner;
@@ -260,8 +555,10 @@ public final class MainActivity extends Activity {
         return fallback;
     }
     private void pairPage(String error) {
+        leaveHome();inEditor=false;
+        pendingHostPage=null;
         reconnecting=false;root.removeCallbacks(retryConnect);
-        LinearLayout page=page("连接你的电脑","首次配对时，请将手机和电脑连到同一局域网。");
+        LinearLayout page=page("连接随行工作台","首次配对时，请将手机和电脑连到同一局域网。");
         LinearLayout guide=column();
         guide.setPadding(dp(18),dp(17),dp(18),dp(17));
         guide.setBackground(box(PAPER,19,RULE));
@@ -269,25 +566,48 @@ public final class MainActivity extends Activity {
         add(guide,label("01    打开电脑天枢的「手机连接」",16,INK,true),0);
         add(guide,label("选择配对二维码，下载安装用的二维码不能用于配对。",14,MUTED,false),7);
         add(guide,label("02    扫码进入工作台",16,INK,true),20);
-        add(guide,label("无官方云服务。手机优先局域网直连电脑；如需外出使用，请在电脑端配置自建中转服务器。",14,MUTED,false),7);
+        add(guide,label("首页会合并已授权电脑的对话。新建时可选电脑和项目，也可以直接开始临时会话。",14,MUTED,false),7);
         if(error!=null)add(page,label(error,14,0xffa82e39,false),14);
         add(page,mainButton("扫描电脑二维码",v->startActivityForResult(new Intent(this,ScannerActivity.class),81)),22);
         add(page,label("只扫描自己电脑的配对码。配对后可查看项目、发起任务和审批。所有对话及协作室默认提醒，首次使用请允许通知。",13,MUTED,false),13);
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=81||result!=RESULT_OK||data==null||busy)return;
+        if(request==PICK_MACHINE&&result!=MachinesActivity.PAIR_HOST){
+            if(result==MachinesActivity.DESK&&dashboard!=null){homeScreen();return;}
+            if(result==MachinesActivity.PEER||result==MachinesActivity.PEER_SCHEDULES||result==MachinesActivity.NEW_CHAT||result==MachinesActivity.SCHEDULES){leaveHome();inEditor=true;}
+            if(result==MachinesActivity.PEER||result==MachinesActivity.PEER_SCHEDULES){
+                if(data!=null)selectComputer(data.getStringExtra("origin"),result==MachinesActivity.PEER_SCHEDULES);
+            }else if(result==MachinesActivity.NEW_CHAT){selectHost();returnToChat();}
+            else if(result==MachinesActivity.SCHEDULES)hostPage(SCHEDULES);
+            else if(result==MachinesActivity.DESK)hostPage(null);
+            return;
+        }
+        if(request!=PICK_MACHINE&&(request!=81||result!=RESULT_OK))return;
+        if(data==null)return;
         try{
-            String qr=data.getStringExtra("qr");
+            String qr=ScannerActivity.takeQr(data);
             if(qr==null||qr.length()>4000||!qr.startsWith("ts1:"))throw new Exception();
+            if(RemoteActivity.accepts(qr)){
+                RemoteActivity.pair(this,qr);
+                return;
+            }
+            if(busy||Link.isPaired(this)){
+                toast("随行主机已连接或正在连接，未更换配对。");
+                return;
+            }
             org.json.JSONObject obj=new org.json.JSONObject(qr.substring(4));
+            if(!Machine.canPairHost(obj.getString("direct")))throw new Exception();
             long remain=obj.getLong("until")-System.currentTimeMillis();
             if(remain<=0||remain>20*60*1000){pairPage("二维码已过期，请在电脑上刷新后再扫。");return;}
             String host=obj.getString("direct");
-            String ip=new java.net.URI(host).getHost();
-            if(ip==null||!ip.matches("(10[.]|192[.]168[.]|172[.](1[6-9]|2[0-9]|3[01])[.])[0-9.]+"))throw new Exception();
+            selectHost();
+            pendingHostPage=null;
             connect(host,obj.getString("relay"),obj.getString("code"),obj.getString("cert"));
-        }catch(Exception error){pairPage("二维码无效，请扫描电脑上天枢随行生成的新二维码。");}
+        }catch(Exception | StackOverflowError error){
+            if(busy||Link.isPaired(this))toast("二维码无效，未更换配对。");
+            else pairPage("二维码无效，请扫描电脑上天枢随行生成的新二维码。");
+        }
     }
     private void connect(String host,String relay,String code,String cert) {
         if (closed||busy) return;
@@ -306,12 +626,18 @@ public final class MainActivity extends Activity {
                 String url=Link.connect(getApplicationContext());
                 Pipe next=new Pipe(getApplicationContext(),url,()->runOnUiThread(()->probe(web,false)));
                 runOnUiThread(()->{
-                    if(closed||isFinishing()||!Link.isPaired(this)){next.close();busy=false;return;}
+                    if(closed||isFinishing()||!Link.isPaired(this)){
+                        next.close();busy=false;
+                        if(!closed&&!isFinishing())pairPage("电脑授权已结束，请重新扫码。");
+                        return;
+                    }
                     busy=false;
                     reconnecting=false;
+                    hostConnected=true;
                     pipe=next;
                     origin=pipe.local;
                     pipe.start();
+                    if(code!=null&&!inEditor)homeScreen();
                     showWeb();
                 });
             } catch(Exception ex) {
@@ -325,7 +651,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     reconnecting=true;
-                    if(resumed)root.postDelayed(retryConnect,9000);
+                    if(resumed&&selected==null)root.postDelayed(retryConnect,9000);
                     LinearLayout p=page("正在尝试恢复连接",issue(ex,"请确认电脑没有休眠，且天枢随行正在运行。若配对已失效，请重新扫码。"));
                     add(p,mainButton("立即重试",v->connect(null,null,null,null)),24);
                     add(p,tap("清除本机配对",v->confirmForget()),8);
@@ -335,18 +661,16 @@ public final class MainActivity extends Activity {
     }
     private void confirmForget() {
         new AlertDialog.Builder(this).setTitle("清除本机配对？")
-            .setMessage("这会停止提醒，清除手机上的连接凭证和网页缓存。电脑上的任务会继续。\n\n如需重新扫码，请先在电脑「手机连接」中选择「解除手机授权」。仅清除本机配对不会撤销电脑端授权。")
+            .setMessage("这会停止主机提醒并清除手机上的主机授权。其他电脑的独立配对保留。电脑上的任务会继续。\n\n如需重新扫码，请先在电脑「手机连接」中选择「解除手机授权」。仅清除本机配对不会撤销电脑端授权。")
             .setNegativeButton("取消",null).setPositiveButton("清除本机配对",(dialog,id)->{
 
                 reconnecting=false;root.removeCallbacks(retryConnect);
                 WatchService.stopWatching(this);
                 getSystemService(NotificationManager.class).cancelAll();
-                if (web!=null) web.clearCache(true);
+                forgetHostStorage();
                 dropWeb();
                 Link.forget(this);
                 ApkProvider.updateFile(this).delete();
-                WebStorage.getInstance().deleteAllData();
-                CookieManager.getInstance().removeAllCookies(null);
                 pending=null;pendingActivity=false;
                 origin=null;
                 pairPage(null);
@@ -372,36 +696,54 @@ public final class MainActivity extends Activity {
         navigation++;
         if(pipe!=null){pipe.close();pipe=null;}
         web=null;
-        up=home=brandTitle=alerts=null;
+        hostConnected=false;
+        updateBar();
         warning=updateBanner=null;
         downloadingUpdate=false;
         pendingInstallPermission=false;
-        disposeView(desk);disposeView(full);
-        desk=null;full=null;
-        failedDesk=failedFull=null;
+        hostDraft.leave();
+        fullPresented=false;
+        disposeView(desk);disposeView(full);disposeView(tasks);
+        desk=null;full=null;tasks=null;
+        failedDesk=failedFull=failedTasks=null;
         retriedView=null;retriedUrl=null;
     }
     private boolean atDesk(String url){
         return url!=null&&url.startsWith(origin+"/pocket/")&&"/pocket/".equals(Uri.parse(url).getPath());
     }
-    private void updateBar(WebView view,String url){
-        if(view!=web||up==null)return;
-        boolean secondary=view==full||(url!=null&&!atDesk(url));
-        up.setVisibility(secondary?View.VISIBLE:View.GONE);
-        home.setVisibility(secondary?View.VISIBLE:View.GONE);
-        brandTitle.setVisibility(secondary?View.GONE:View.VISIBLE);
-    }
     private void display(WebView target){
-        if(web!=target&&web!=null)web.setVisibility(View.GONE);
+        if(target!=full)hostDraft.pause();
+        if(web!=target&&web!=null){web.onPause();web.setVisibility(View.GONE);}
         web=target;
-        updateBar(target,target.getUrl());
+        updateBar();
         target.setVisibility(View.VISIBLE);
         progress.setProgress(target.getProgress());
         progress.setVisibility(target.getProgress()<100?View.VISIBLE:View.INVISIBLE);
-        if(resumed)target.onResume();
-        target.requestFocus();
+        if(resumed&&selected==null){
+            target.onResume();target.requestFocus();
+            if(target==full)hostDraft.resume();
+        }
+    }
+    private void openHostPage(){
+        String path=pendingHostPage;
+        pendingHostPage=null;
+        if(path==null){openDesk();return;}
+        if(SCHEDULES.equals(path)){
+            navigation++;
+            if(web==null||web!=tasks)tasksFromList=web==null||web==desk;
+            if(tasks==null)tasks=createView();
+            display(tasks);
+            if(tasks.getUrl()==null||failedTasks!=null){
+                failedTasks=null;
+                tasks.loadUrl(origin+SCHEDULES);
+            }
+            return;
+        }
+        if(web==null)display(desk);
+        openFull(path);
     }
     private void openDesk() {
+        pendingHostPage=null;
         if(desk==null)return;
         int key=++navigation;
         String id=pending;
@@ -424,7 +766,20 @@ public final class MainActivity extends Activity {
         if(web==null||!path.startsWith("/")||path.startsWith("//")||path.indexOf('\\')>=0)return;
         root.removeCallbacks(warm);
         int key=++navigation;
-        if(full==null||failedFull!=null){
+        fullPresented=true;
+        if(path.startsWith(START_CHAT)){
+            boolean reuse=full!=null&&failedFull==null;
+            if(full==null)full=createView();
+            failedFull=null;
+            display(full);
+            fullFloor=Math.max(0,full.copyBackForwardList().getCurrentIndex()+(reuse?0:1));
+            hostDraft.prepareFor(path);
+            hostDraft.bind(full,origin,reuse);
+            if(selected!=null||!resumed)hostDraft.pause();
+            return;
+        }
+        hostDraft.leave();
+        if(full==null||failedFull!=null||path.contains("?")){
             if(full==null)full=createView();
             failedFull=null;
             display(full);
@@ -457,57 +812,7 @@ public final class MainActivity extends Activity {
     }
     private void showWeb() {
         root.removeAllViews();
-        LinearLayout bar=row();
-        bar.setPadding(dp(2),0,dp(4),0);
-        bar.setBackgroundColor(PAPER);
-        up=tap("‹",v->navigateUp());
-        up.setTextSize(28);
-        up.setContentDescription("返回上一级");
-        bar.addView(up,dp(48),FILL);
-        home=tap("工作台",v->openDesk());
-        home.setContentDescription("回到工作台");
-        bar.addView(home,WRAP,FILL);
-        brandTitle=label("天枢随行",17,INK,true);
-        brandTitle.setSingleLine(true);
-        brandTitle.setPadding(dp(14),0,dp(6),0);
-        bar.addView(brandTitle);
-        boolean direct=Link.isDirect(this,pipe.remote);
-        route=label(direct?"●  直连":"●  中转",12,direct?GREEN:BLUE,true);
-        route.setGravity(Gravity.CENTER);
-        route.setSingleLine(true);
-        route.setEllipsize(TextUtils.TruncateAt.END);
-        bar.addView(route,grow());
-        alerts=tap("任务提醒",v->watch());
-        bar.addView(alerts,WRAP,FILL);
-        TextView menu=tap("•••",v->{
-            Link.ApkUpdate upd=Link.availableUpdate(this);
-            List<String> items=new ArrayList<>();
-            items.add(upd!=null ? "立即更新随行（"+upd.versionName+"）" : "检查随行更新");
-            items.add("重新检查线路");
-            items.add("刷新当前页面");
-            items.add("关于天枢随行");
-            items.add("清除本机配对…");
-            new AlertDialog.Builder(this).setTitle("天枢随行")
-                .setItems(items.toArray(new String[0]),(dialog,index)->{
-                    if(index==0)checkOrStartApkUpdate();
-                    else if(index==1)reconnect();
-                    else if(index==2)new AlertDialog.Builder(this).setTitle("刷新当前页面？")
-                        .setMessage("未发送的内容可能丢失。已发出的操作不会自动重发，请先核对任务进度。")
-                        .setNegativeButton("取消",null).setPositiveButton("刷新",(d,i)->{
-                            if(web!=null&&web.getUrl()!=null&&web.getUrl().startsWith(origin+"/")){
-                                navigation++;
-                                if(web==desk)failedDesk=null;else failedFull=null;
-                                web.reload();
-                            }
-                        }).show();
-                    else if(index==3)About.show(this);
-                    else confirmForget();
-                }).show();
-        });
-        menu.setContentDescription("更多设置与关于");
-        bar.addView(menu,dp(48),FILL);
-        root.addView(bar,FILL,dp(50));
-        updateWatch();
+        updateBar();
         warning=tap("",v->reconnect());
         warning.setSingleLine(false);
         warning.setTextSize(13);
@@ -528,8 +833,8 @@ public final class MainActivity extends Activity {
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,FILL,dp(2));
         desk=createView();
-        root.postDelayed(recheck,20000);
-        openDesk();
+        if(selected==null)root.postDelayed(recheck,20000);
+        openHostPage();
         autoWatch();
     }
     private WebView createView(){
@@ -599,7 +904,10 @@ public final class MainActivity extends Activity {
             }
             if(req.isForMainFrame()&&"GET".equals(req.getMethod())){
                 if(w==desk&&!u.getEncodedPath().startsWith("/pocket/")){
-                    if(web==desk&&u.toString().startsWith(trusted+"/"))openFull(u.toString().substring(trusted.length()));
+                    if(web==desk&&u.toString().startsWith(trusted+"/")){
+                        String path=u.toString().substring(trusted.length());
+                        openFull("/".equals(path)?START_CHAT:path);
+                    }
                     return true;
                 }
                 if(w==full&&"/pocket/".equals(u.getPath())){
@@ -609,28 +917,26 @@ public final class MainActivity extends Activity {
             }
             return false;
         }
-        @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload) {
-            updateBar(w,url);
-        }
         @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon) {
             if(w==retriedView&&!java.util.Objects.equals(url,retriedUrl))retriedView=null;
             if(w==desk&&!java.util.Objects.equals(url,failedDesk))failedDesk=null;
             if(w==full&&!java.util.Objects.equals(url,failedFull))failedFull=null;
-            updateBar(w,url);
+            if(w==tasks&&!java.util.Objects.equals(url,failedTasks))failedTasks=null;
         }
         @Override public void onPageFinished(WebView w,String url) {
-            if(w!=desk&&w!=full)return;
-            updateBar(w,w.getUrl());
+            if(url!=null&&url.startsWith(trusted+"/"))applyMode(w);
+            if(w!=desk&&w!=full&&w!=tasks)return;
             if(w==desk&&atDesk(url)&&atDesk(w.getUrl()))
                 w.evaluateJavascript("window.__pocketCanShowAbout=true",null);
-            if(w==desk&&failedDesk==null&&url!=null&&url.startsWith(trusted+"/pocket/")&&full==null){
+            if(selected==null&&w==desk&&failedDesk==null&&url!=null&&url.startsWith(trusted+"/pocket/")&&full==null){
                 root.removeCallbacks(warm);root.postDelayed(warm,1200);
             }
         }
         @Override public boolean onRenderProcessGone(WebView gone,android.webkit.RenderProcessGoneDetail detail) {
             boolean active=web==gone;
             if(gone==desk)desk=null;
-            if(gone==full)full=null;
+            if(gone==full){hostDraft.leave();full=null;fullPresented=false;}
+            if(gone==tasks)tasks=null;
             if(active)web=null;
             root.removeView(gone);gone.destroy();
             if(active&&!closed){
@@ -663,14 +969,18 @@ public final class MainActivity extends Activity {
                 return;
             }
             if(w==desk)failedDesk=url;
-            if(w==full)failedFull=url;
+            if(w==full){failedFull=url;hostDraft.problem(message);}
+            if(w==tasks)failedTasks=url;
             if(w==web){warn(message);probe(w,force);}
         }
         @Override public void onReceivedHttpError(WebView w, WebResourceRequest req, WebResourceResponse res) {
             if(!req.isForMainFrame()||!allowed(req.getUrl()))return;
             int code=res.getStatusCode();
             if(code==401)failedRead(w,req,"正在恢复连接",true);
-            else if(code==403&&w==web)toast("当前内容无访问权限");
+            else if(code==403&&w==web){
+                if(w==full)hostDraft.problem("当前内容无访问权限。");
+                toast("当前内容无访问权限");
+            }
             else if(code>=500)failedRead(w,req,"电脑暂时不可用，正在重试",false);
         }
         @Override public void onFormResubmission(WebView view,android.os.Message cancel,android.os.Message resend) {
@@ -680,7 +990,7 @@ public final class MainActivity extends Activity {
     private boolean choosing;
     private long lastProbe;
     private void probe(WebView view,boolean force){
-        if (view==null||view!=web||busy||closed||!resumed||!Link.isPaired(this))return;
+        if (selected!=null||view==null||view!=web||busy||closed||!resumed||!Link.isPaired(this))return;
         if(choosing){probeAgain|=force;return;}
         long now=android.os.SystemClock.elapsedRealtime();
         if(!force&&lastProbe>0&&now-lastProbe<3000){
@@ -702,9 +1012,11 @@ public final class MainActivity extends Activity {
             final boolean accessChanged=Link.accessVersion()!=beforeAccess;
             runOnUiThread(()->{
                 choosing=false;
-                if(closed||web==null||busy||checking!=pipe)return;
+                if(closed||web==null||busy||checking!=pipe||selected!=null)return;
                 if(!Link.isPaired(this)){lostSession();return;}
                 if(probeAgain){probeAgain=false;probe(web,true);return;}
+                hostConnected=chosen!=null;
+                updateBar();
                 if(chosen==null){
                     warn(reason+" · 点此重试");
                     missed=Math.min(missed+1,3);
@@ -715,13 +1027,12 @@ public final class MainActivity extends Activity {
                 pipe.reroute(chosen,resetRoute||missed>0);
                 resetRoute=false;missed=0;
                 boolean direct=Link.isDirect(this,chosen);
-                route.setText(direct?"●  直连":"●  中转");
-                route.setTextColor(direct?GREEN:BLUE);
+                updateBar();
                 if(changed&&resumed)toast(direct?"已改用直连":"已切换至中转");
                 warning.setVisibility(View.GONE);
                 refreshUpdateBanner();
-                String failed=web==desk?failedDesk:failedFull;
-                if(web==desk)failedDesk=null;else failedFull=null;
+                String failed=web==desk?failedDesk:web==tasks?failedTasks:failedFull;
+                if(web==desk)failedDesk=null;else if(web==tasks)failedTasks=null;else failedFull=null;
                 if(failed!=null&&failed.equals(web.getUrl())){
                     retriedView=web;retriedUrl=failed;retriedNavigation=navigation;
                     web.reload();
@@ -742,6 +1053,8 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->{
                         if(closed)return;
                         resetRoute=true;
+                        for(InlineComputer peer:computers.values())peer.networkChanged(true);
+                        if(selected!=null)return;
                         if(web!=null){warn("网络已恢复，正在检查线路");probe(web,true);}
                         else if(reconnecting){root.removeCallbacks(retryConnect);root.post(retryConnect);}
                     });
@@ -751,7 +1064,13 @@ public final class MainActivity extends Activity {
             @Override public void onLost(Network network) {
                 if(network.equals(current)){
                     current=null;
-                    runOnUiThread(()->warn("网络连接中断，恢复后将自动重连"));
+                    runOnUiThread(()->{
+                        if(closed)return;
+                        hostConnected=false;
+                        for(InlineComputer peer:computers.values())peer.networkChanged(false);
+                        updateBar();
+                        warn("网络连接中断，恢复后将自动重连");
+                    });
                 }
             }
         };
@@ -883,14 +1202,6 @@ public final class MainActivity extends Activity {
         return nm.areNotificationsEnabled() && (channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE);
     }
     private boolean watching() {return WatchService.isActive()&&notificationsAvailable();}
-    private void updateWatch() {
-        if (alerts==null)return;
-        boolean on=watching();
-        boolean wanted=WatchService.wanted(this);
-        alerts.setText(on?"提醒已开":wanted?"提醒暂停":"提醒已关");
-        alerts.setContentDescription((on?"全局提醒已开启":wanted?"全局提醒已暂停":"全局提醒已关闭")+"，点按设置");
-        alerts.setTextColor(on?GREEN:BLUE);
-    }
     private void watch() {
         boolean on=watching();
         boolean wanted=WatchService.wanted(this);
@@ -902,16 +1213,14 @@ public final class MainActivity extends Activity {
         if(!on)dialog.setPositiveButton(wanted?"恢复提醒":"开启全局提醒",(d,i)->{
             WatchService.setWanted(this,true);
             startWatch(true);
-            updateWatch();
         });
         if(wanted||on)dialog.setNeutralButton("关闭全局提醒",(d,i)->{
             WatchService.setWanted(this,false);
-            updateWatch();
         });
         dialog.show();
     }
     private void autoWatch(){
-        if(!resumed||closed||!Link.isPaired(this)||!WatchService.wanted(this))return;
+        if(selected!=null||!resumed||closed||!Link.isPaired(this)||!WatchService.wanted(this))return;
         startWatch(false);
     }
     private void startWatch(boolean manual) {
@@ -942,8 +1251,7 @@ public final class MainActivity extends Activity {
         if(code==ASK_ALERTS) {
             permissionPending=false;
             if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)autoWatch();
-            else toast("全局提醒暂未开启，可在顶部再次设置。");
-            updateWatch();
+            else toast("全局提醒暂未开启，可在更多中再次设置。");
         }
     }
     // An in-app control must never send the user to the launcher, even during a transition.
@@ -972,12 +1280,20 @@ public final class MainActivity extends Activity {
         openDesk();
     }
     private void back() {
+        if(dashboard!=null&&dashboard.visible()){dashboard.back();return;}
+        if(inEditor&&Link.isPaired(this)){homeScreen();return;}
+        if(selected!=null){
+            if(!selected.back())moveTaskToBack(true);
+            return;
+        }
+        if(web!=null&&web==tasks){returnFromTasks();return;}
+        if(web!=null&&web==full&&hostDraft.visible()){openDesk();return;}
         if(web==null){moveTaskToBack(true);return;}
         if(web==full||!atDesk(web.getUrl())){navigateUp();return;}
         int key=navigation;
         WebView target=web;
         target.evaluateJavascript("typeof window.__pocketBack==='function' && window.__pocketBack()",handled->{
-            if("false".equals(handled)&&key==navigation&&resumed&&web==target&&atDesk(target.getUrl()))
+            if("false".equals(handled)&&key==navigation&&resumed&&selected==null&&web==target&&atDesk(target.getUrl()))
                 moveTaskToBack(true);
         });
     }
@@ -985,15 +1301,21 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed=true;
-        if(web!=null){
+        updateBar();
+        if(dashboard!=null&&dashboard.visible()&&Link.isPaired(this)){dashboard.show();homeTheme();return;}
+        if(selected!=null){
+            for(Machine current:MachinesActivity.choices(this))selected.rename(current);
+            selected.resume();
+            updateBar();
+        }else if(web!=null){
             if(!Link.isPaired(this))lostSession();
             else{
                 web.onResume();root.removeCallbacks(recheck);root.post(recheck);
+                if(web==full)hostDraft.resume();
                 if(full==null&&web==desk&&desk.getProgress()==100)root.postDelayed(warm,1200);
             }
         }else if(reconnecting)root.post(retryConnect);
         autoWatch();
-        updateWatch();
         refreshUpdateBanner();
         if (pendingInstallPermission && getPackageManager().canRequestPackageInstalls()) {
             pendingInstallPermission=false;
@@ -1002,20 +1324,27 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         resumed=false;
+        if(dashboard!=null)dashboard.suspend();
         root.removeCallbacks(recheck);
         root.removeCallbacks(retryConnect);
         root.removeCallbacks(repeatProbe);
         root.removeCallbacks(warm);
-        if(web!=null)web.onPause();
+        hostDraft.pause();
+        if(selected!=null)selected.pause();
+        else if(web!=null)web.onPause();
         super.onPause();
     }
     @Override protected void onDestroy() {
         closed=true;
+        if(dashboard!=null){stage.removeView(dashboard.view);dashboard.close();}
         Link.prefs(this).unregisterOnSharedPreferenceChangeListener(watchChange);
         if(networks!=null) {
             try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networks);}
             catch(RuntimeException ignored){}
         }
+        for(InlineComputer peer:computers.values())peer.close();
+        computers.clear();
+        hostDraft.close();
         dropWeb();
         super.onDestroy();
     }

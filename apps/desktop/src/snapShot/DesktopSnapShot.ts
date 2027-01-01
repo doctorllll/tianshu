@@ -26,6 +26,8 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -99,20 +101,24 @@ const isCaptureSetupRequiredError = Schema.is(CaptureSetupRequiredError);
 const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
 const SHORTCUT_COOLDOWN_NS = 200_000_000n;
-const WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE =
-  "Modifier-pair shortcuts aren't available in this Wayland session. Choose another shortcut or use Take snapshot from the command palette.";
+const WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE = msg(
+  "Modifier-pair shortcuts aren't available in this Wayland session. Choose another shortcut or use Take snapshot from the command palette.",
+);
 const FLASH_ANIMATION_DURATION_MS = 180;
 const FLASH_STATIC_DURATION_MS = 60;
 const FLASH_FRAME_INTERVAL_MS = 16;
 const FLASH_PEAK_OPACITY = 0.08;
 const MAC_SCREEN_CAPTURE_SETTINGS_URL = MAC_PERMISSION_SETTINGS_URLS["screen-recording"];
-const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE =
-  "Allow Screen Recording in System Settings, then restart T3 Code.";
-const MAC_ACCESSIBILITY_PERMISSION_MESSAGE =
-  "Allow Accessibility in System Settings, then restart T3 Code.";
-const MAC_BOTH_PERMISSIONS_MESSAGE =
-  "Allow Accessibility and Screen Recording in System Settings, then restart T3 Code.";
-const MAC_PERMISSION_MESSAGES = new Set([
+const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE = msg(
+  "Allow Screen Recording in System Settings, then restart T3 Code.",
+);
+const MAC_ACCESSIBILITY_PERMISSION_MESSAGE = msg(
+  "Allow Accessibility in System Settings, then restart T3 Code.",
+);
+const MAC_BOTH_PERMISSIONS_MESSAGE = msg(
+  "Allow Accessibility and Screen Recording in System Settings, then restart T3 Code.",
+);
+const MAC_PERMISSION_MESSAGES = new Set<string>([
   MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE,
   MAC_ACCESSIBILITY_PERMISSION_MESSAGE,
   MAC_BOTH_PERMISSIONS_MESSAGE,
@@ -146,23 +152,23 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
   override get message(): string {
     switch (this.operation) {
       case "list-pending":
-        return "Could not list pending snapshots.";
+        return m(msg("Could not list pending snapshots."));
       case "read":
-        return "Could not read the snapshot.";
+        return m(msg("Could not read the snapshot."));
       case "acknowledge":
-        return "Could not remove the snapshot.";
+        return m(msg("Could not remove the snapshot."));
       case "unsupported":
-        return "SnapShots are not supported here.";
+        return m(msg("SnapShots are not supported here."));
       case "disabled":
-        return "Enable SnapShots in Settings first.";
+        return m(msg("Enable SnapShots in Settings first."));
       case "no-window-selected":
-        return "No window was selected.";
+        return m(msg("No window was selected."));
       case "window-unavailable":
-        return "The active window is not available for capture.";
+        return m(msg("The active window is not available for capture."));
       case "setup-required":
-        return "Finish SnapShot setup in Settings → SnapShots.";
+        return m(msg("Finish SnapShot setup in Settings → SnapShots."));
       case "capture":
-        return "Could not capture the active window.";
+        return m(msg("Could not capture the active window."));
     }
   }
 }
@@ -174,7 +180,7 @@ class SnapShotShortcutError extends Schema.TaggedError<SnapShotShortcutError>()(
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not register the SnapShot shortcut.";
+    return m(msg("Could not register the SnapShot shortcut."));
   }
 }
 
@@ -240,47 +246,53 @@ export class DesktopSnapShotSetupError extends Schema.TaggedError<DesktopSnapSho
 ) {
   override get message(): string {
     if (this.action === "test-mac-capture") {
-      if (this.reason === "unsupported-session") return "Test capture requires macOS.";
-      const summary = "Could not capture a test snapshot.";
+      if (this.reason === "unsupported-session") return m(msg("Test capture requires macOS."));
+      const summary = m(msg("Could not capture a test snapshot."));
       if (this.step === undefined) return summary;
-      if (this.status === "missing") return `${summary} No window is available to capture.`;
+      if (this.status === "missing")
+        return `${summary} ${m(msg("No window is available to capture."))}`;
       const [task, command] =
         this.step === "find-window"
-          ? ["Finding the front window", "osascript"]
-          : ["Capturing the window", "screencapture"];
+          ? [m(msg("Finding the front window")), "osascript"]
+          : [m(msg("Capturing the window")), "screencapture"];
       const failure =
         this.status === "timed-out"
-          ? `${task} timed out.`
+          ? m(msg("{task} timed out."), { task })
           : this.status === "exited" && this.exitCode !== undefined
-            ? `${task} failed: ${command} exited with code ${this.exitCode}.`
-            : `${task} failed.`;
+            ? m(msg("{task} failed: {command} exited with code {code}."), {
+                task,
+                command,
+                code: String(this.exitCode),
+              })
+            : m(msg("{task} failed."), { task });
       // macOS can report both permissions as allowed while they belong to another install.
       return this.appName === undefined
         ? `${summary} ${failure}`
-        : `${summary} ${failure} macOS grants Screen Recording and Accessibility to each app separately. In System Settings, open Privacy & Security and check that "${this.appName}" is allowed for both.`;
+        : `${summary} ${failure} ${m(msg('macOS grants Screen Recording and Accessibility to each app separately. In System Settings, open Privacy & Security and check that "{appName}" is allowed for both.'), { appName: this.appName })}`;
     }
     if (this.action === "preview-config" || this.action === "apply-config") {
       if (this.reason === "unsupported-session")
-        return "Config setup requires a Niri or Hyprland session.";
+        return m(msg("Config setup requires a Niri or Hyprland session."));
       return this.action === "preview-config"
-        ? "Couldn't prepare your capture shortcut changes."
-        : "Couldn't save your capture shortcut.";
+        ? m(msg("Couldn't prepare your capture shortcut changes."))
+        : m(msg("Couldn't save your capture shortcut."));
     }
     const kde = this.action === "install-kde-helper" || this.action === "remove-kde-helper";
     const hyprland =
       this.action === "install-hyprland-helper" || this.action === "remove-hyprland-helper";
     if (this.reason === "unsupported-session")
       return hyprland
-        ? "Helper setup requires a Hyprland Wayland session outside a sandbox."
+        ? m(msg("Helper setup requires a Hyprland Wayland session outside a sandbox."))
         : kde
-          ? "Helper setup requires a KDE Plasma Wayland session outside a sandbox."
-          : "Extension setup requires a GNOME Wayland session outside a sandbox.";
-    if (this.reason === "shortcut-permissions") return "Could not open shortcut permissions.";
+          ? m(msg("Helper setup requires a KDE Plasma Wayland session outside a sandbox."))
+          : m(msg("Extension setup requires a GNOME Wayland session outside a sandbox."));
+    if (this.reason === "shortcut-permissions")
+      return m(msg("Could not open shortcut permissions."));
     return hyprland
-      ? "Could not set up Hyprland capture."
+      ? m(msg("Could not set up Hyprland capture."))
       : kde
-        ? "Could not set up KDE capture."
-        : "Could not set up the GNOME extension.";
+        ? m(msg("Could not set up KDE capture."))
+        : m(msg("Could not set up the GNOME extension."));
   }
 }
 
@@ -745,13 +757,13 @@ function probeGlobalShortcut(accelerator: string): DesktopSnapShotShortcutAvaila
     if (!Electron.globalShortcut.register(accelerator, () => undefined)) {
       return {
         available: false,
-        message: "This shortcut is already used by the system or another app.",
+        message: m(msg("This shortcut is already used by the system or another app.")),
       };
     }
     Electron.globalShortcut.unregister(accelerator);
     return { available: true, message: null };
   } catch {
-    return { available: false, message: "The system could not register this shortcut." };
+    return { available: false, message: m(msg("The system could not register this shortcut.")) };
   }
 }
 
@@ -1062,23 +1074,23 @@ export const make = Effect.gen(function* () {
   ) {
     const mode = captureMode(environment.platform);
     if (mode === "unavailable") {
-      return { available: false, message: "SnapShots are not supported on this platform." };
+      return { available: false, message: m(msg("SnapShots are not supported on this platform.")) };
     }
     if (mode === "portal" && niriSocketPath()) {
       return {
         available: false,
-        message: "Configure the capture shortcut in your Niri config, not in T3 Code.",
+        message: m(msg("Configure the capture shortcut in your Niri config, not in T3 Code.")),
       };
     }
     if (mode === "portal" && isHyprlandCaptureSession()) {
       return {
         available: false,
-        message: "Change the capture binding in your Hyprland config, then save it.",
+        message: m(msg("Change the capture binding in your Hyprland config, then save it.")),
       };
     }
     if (isModifierPairShortcut(shortcut)) {
       if (mode === "portal") {
-        return { available: false, message: WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE };
+        return { available: false, message: m(WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE) };
       }
       const available = yield* Effect.tryPromise({
         try: () =>
@@ -1110,11 +1122,12 @@ export const make = Effect.gen(function* () {
         Effect.match({
           onSuccess: () => ({
             available: true,
-            message: "Your desktop will confirm this shortcut when you save it.",
+            message: m(msg("Your desktop will confirm this shortcut when you save it.")),
           }),
           onFailure: (error) => ({
             available: false,
-            message: error.cause instanceof Error ? error.cause.message : "Unsupported shortcut.",
+            message:
+              error.cause instanceof Error ? error.cause.message : m(msg("Unsupported shortcut.")),
           }),
         }),
       );
@@ -1193,8 +1206,8 @@ export const make = Effect.gen(function* () {
         message:
           mode === "unavailable"
             ? environment.platform === "linux"
-              ? "SnapShots require a Wayland session. X11 capture is not supported."
-              : "SnapShots are not supported on this platform."
+              ? m(msg("SnapShots require a Wayland session. X11 capture is not supported."))
+              : m(msg("SnapShots are not supported on this platform."))
             : null,
       });
       return;
@@ -1221,7 +1234,9 @@ export const make = Effect.gen(function* () {
           const { startNiriCaptureShortcut } = await import("./NiriCaptureShortcut.ts");
           return startNiriCaptureShortcut(linuxAppId, onCurrentShortcut, () => {
             void runPromise(
-              setShortcutFailure("The Niri capture endpoint disconnected. Restart T3 Code."),
+              setShortcutFailure(
+                m(msg("The Niri capture endpoint disconnected. Restart T3 Code.")),
+              ),
             ).catch(() => undefined);
           });
         },
@@ -1244,8 +1259,12 @@ export const make = Effect.gen(function* () {
         shortcutConfigPath: niriCaptureConfigPath(home),
         shortcutActionRegistered: registered,
         shortcutMessage: registered
-          ? "Set up the shortcut to add it to your Niri config."
-          : "Could not start the Niri capture endpoint. Another T3 Code instance may be using it.",
+          ? m(msg("Set up the shortcut to add it to your Niri config."))
+          : m(
+              msg(
+                "Could not start the Niri capture endpoint. Another T3 Code instance may be using it.",
+              ),
+            ),
         message: null,
       });
       return;
@@ -1256,7 +1275,7 @@ export const make = Effect.gen(function* () {
         mode,
         shortcut,
         shortcutRegistered: false,
-        shortcutMessage: WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE,
+        shortcutMessage: m(WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE),
         message: null,
       });
       return;
@@ -1307,7 +1326,7 @@ export const make = Effect.gen(function* () {
             shortcutMessage:
               error.cause instanceof Error
                 ? error.cause.message
-                : "Could not connect to your desktop's shortcut service.",
+                : m(msg("Could not connect to your desktop's shortcut service.")),
           })),
         ),
       );
@@ -1629,7 +1648,11 @@ export const make = Effect.gen(function* () {
                   message:
                     error.cause instanceof Error
                       ? error.cause.message
-                      : "Could not check desktop capture support. Check your desktop session and try again.",
+                      : m(
+                          msg(
+                            "Could not check desktop capture support. Check your desktop session and try again.",
+                          ),
+                        ),
                 }),
               ),
             )
@@ -1648,7 +1671,13 @@ export const make = Effect.gen(function* () {
                         .withPermits(1)(applySettings(settings, null, true))
                         .pipe(Effect.andThen(Ref.get(stateRef)))
                     : state;
-                return { ...recovered, macPermissions, ...(message ? { message } : {}) };
+                // Keep the permission sentinels stable in state across language changes.
+                const current = message ?? recovered.message;
+                return {
+                  ...recovered,
+                  macPermissions,
+                  message: current && MAC_PERMISSION_MESSAGES.has(current) ? m(current) : current,
+                };
               })
             : Effect.succeed(
                 environment.platform === "win32" ? { ...state, windows: true } : state,

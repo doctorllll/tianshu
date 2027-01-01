@@ -177,12 +177,16 @@ function combineRooms(threads, rooms, projectIds) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export function summarizeShell(shell, environmentId, rooms = null) {
+export function summarizeShell(shell, environmentId, rooms = null, scratch = []) {
   if (!Array.isArray(shell?.projects) || !Array.isArray(shell?.threads) || !text(environmentId))
     throw invalid();
-  const projects = shell.projects
-    .filter(valid)
-    .map((p) => ({ id: p.id, title: text(p.title) || "未命名项目" }));
+  const projects = shell.projects.filter(valid).map((p) => ({
+    id: p.id,
+    title: text(p.title) || "未命名项目",
+    ...(p.isScratch === true || (p.workspaceRoot && scratch.includes(p.workspaceRoot))
+      ? { scratch: true }
+      : {}),
+  }));
   const projectIds = new Set(projects.map((p) => p.id));
   const rows = shell.threads.filter((row) => valid(row) && projectIds.has(row.projectId));
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -281,5 +285,33 @@ export async function readStatus(origin, cookie, baseDir) {
     }),
     fetchJson(new URL("/.well-known/t3/environment", base), { accept: "application/json" }),
   ]);
-  return summarizeShell(shell, meta?.environmentId, await roomList(baseDir));
+  return scopedSummary(shell, meta?.environmentId, baseDir);
+}
+async function scopedSummary(shell, id, baseDir) {
+  const scratch = baseDir ? [NodePath.resolve(baseDir, "scratch")] : [];
+  if (scratch.length)
+    try {
+      scratch.push(await NodeFSP.realpath(scratch[0]));
+    } catch {}
+  return summarizeShell(shell, id, await roomList(baseDir), scratch);
+}
+// Only the gateway calls this with its locally configured, identity-checked backend.
+export async function peerSummary(origin, cookie, env, baseDir) {
+  const u = new URL(origin);
+  if (
+    !env ||
+    !cookie ||
+    u.protocol !== "http:" ||
+    u.port !== "43773" ||
+    u.username ||
+    u.password ||
+    u.origin !== origin
+  )
+    throw invalid();
+  const shell = await fetchJson(new URL("/api/orchestration/shell?omitIdleSubagents=1", u), {
+    ...authHeaders(cookie),
+    "x-t3-orchestration-protocol": "2",
+    accept: "application/json",
+  });
+  return scopedSummary(shell, env, baseDir);
 }

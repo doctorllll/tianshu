@@ -22,6 +22,8 @@ import { useIssueText } from "./HerdrPage";
 import { NativeMessageBox } from "./NativeMessageBox";
 import { NativeAgentPicker, type LaunchAgent } from "./NativeAgentPicker";
 import { NativeChannelBar } from "./NativeChannelBar";
+import { useChatOperationTarget } from "../components/chat/chatOperationTarget";
+import { prepareNativeOperation } from "./nativeOperation";
 
 function effortLabel(level: HerdrEffort, gt: ReturnType<typeof useGT>) {
   switch (level) {
@@ -42,7 +44,15 @@ function effortLabel(level: HerdrEffort, gt: ReturnType<typeof useGT>) {
   }
 }
 
-export function NativeDraft({ id, children }: { id: DraftId; children: ReactNode }) {
+export function NativeDraft({
+  id,
+  threadKey,
+  children,
+}: {
+  id: DraftId;
+  threadKey: string;
+  children: ReactNode;
+}) {
   const state = useHerdr();
   const draft = useComposerDraftStore((store) => store.getDraftSession(id));
   if (
@@ -57,7 +67,7 @@ export function NativeDraft({ id, children }: { id: DraftId; children: ReactNode
   )
     return children;
   return (
-    <NativeDraftActive id={id} state={state} draft={draft}>
+    <NativeDraftActive id={id} state={state} draft={draft} threadKey={threadKey}>
       {children}
     </NativeDraftActive>
   );
@@ -65,11 +75,13 @@ export function NativeDraft({ id, children }: { id: DraftId; children: ReactNode
 
 function NativeDraftActive({
   id,
+  threadKey,
   state,
   draft,
   children,
 }: {
   id: DraftId;
+  threadKey: string;
   state: NonNullable<ReturnType<typeof useHerdr>>;
   draft: NonNullable<
     ReturnType<ReturnType<typeof useComposerDraftStore.getState>["getDraftSession"]>
@@ -78,6 +90,7 @@ function NativeDraftActive({
 }) {
   const gt = useGT();
   const { project } = useChatProject();
+  const operationId = useChatOperationTarget(threadKey);
   const [classic, changeMode] = useState(
     () =>
       state.drafts.get("mode/" + id) === "classic" ||
@@ -214,6 +227,13 @@ function NativeDraftActive({
   const attached = !!state.files.get(id)?.length;
   const submit = async () => {
     if ((!text.trim() && !attached) || state.pending) return;
+    const opening = prepareNativeOperation(
+      text.trim() || gt("Attachments"),
+      threadKey,
+      operationId,
+      state.environment.serverConfig?.operationTargets,
+    );
+    if (opening === null) return;
     const started = await state.operate(
       {
         kind: "start",
@@ -223,8 +243,9 @@ function NativeDraftActive({
         ...(chosenEffort ? { effort: chosenEffort } : {}),
         ...(selected.supportsPermissionMode !== false ? { permissionMode } : {}),
       },
-      text.trim() || gt("Attachments"),
+      opening,
       id,
+      threadKey,
     );
     if (started) update("");
   };

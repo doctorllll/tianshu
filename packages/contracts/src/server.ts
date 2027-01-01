@@ -712,6 +712,16 @@ export const ServerFeatureFlags = Schema.Struct({
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
+/** Display-only operation targets for this authenticated connection. */
+export const ServerOperationTarget = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/)),
+  label: Schema.String.check(
+    Schema.isPattern(/^[\p{Script=Han}a-zA-Z0-9 .()（）-]{1,26}$/u),
+    Schema.makeFilter((value) => value.trim() === value),
+  ),
+});
+export type ServerOperationTarget = typeof ServerOperationTarget.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -724,6 +734,8 @@ export const ServerConfig = Schema.Struct({
   providers: ServerProviders,
   availableEditors: ForwardCompatibleArray(EditorId),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
+  /** Session-specific. Never retain these in an environment cache. */
+  operationTargets: Schema.optionalKey(Schema.Array(ServerOperationTarget)),
   /** Hints only; verify each address answers as this environment. */
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
   observability: ServerObservability,

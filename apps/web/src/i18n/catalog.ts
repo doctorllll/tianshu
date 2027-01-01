@@ -1,5 +1,129 @@
 // Adapted from ZhiweiXiao98/t3code b604575 (MIT). Application UI copy only.
 export const zhCN: Readonly<Record<string, string>> = {
+  "Connection or permissions changed. Open this again.": "连接或授权已变更，请重新打开。",
+  "Enter the full folder path on that computer.": "请填写该电脑上的完整文件夹路径。",
+  "Enter a valid project name without path separators.": "请填写有效的项目名称，不能含路径分隔符。",
+  "Could not import. Check the path, projects and permissions.":
+    "无法导入，请核对路径、项目列表与权限。",
+  "Could not confirm creation. Check your projects, the name and permissions.":
+    "未确认创建成功，请先核对项目列表、名称和权限。",
+  "Refresh the project list before retrying to avoid creating duplicates.":
+    "未能确认结果，请先刷新项目列表，避免重复创建。",
+  "Import folder": "导入文件夹",
+  "Existing folder on the selected computer": "所选电脑上的已有文件夹",
+  "Enter the full path, such as /work/notes": "输入完整路径，例如 /work/notes",
+  "Enter a name": "输入名称",
+  "Import an existing folder without copying files.": "只导入已有目录，不复制文件。",
+  "Save in the default project folder on the selected computer without publishing to a remote repository.":
+    "保存在所选电脑的默认项目目录，不发布到远端仓库。",
+  "Import and use": "导入并使用",
+  "Create and use": "创建并使用",
+  "The computer changed. Reopen the conversation.": "当前电脑已变化，请重新打开对话。",
+  "The original project is unavailable. Choose another project.":
+    "原项目已不可用，请重新选择项目。",
+  "No model is available for this project. Switch projects or computers, or choose an operation target on a computer with a model.":
+    "当前项目没有可用模型。可切换项目或电脑，也可在有模型的电脑上选择操作电脑。",
+  "Select an available agent on this computer.": "请选择这台电脑上的可用智能体。",
+  "The project changed or a message is being sent. Choose again.":
+    "项目已变化或正在发送，请重新选择。",
+  "The agent changed or a message is being sent. Choose again.":
+    "智能体已变化或正在发送，请重新选择。",
+  "Conversation location": "会话归属",
+  "This computer cannot start a temporary conversation.": "这台电脑无法启动临时会话。",
+  "Project conversation": "项目会话",
+  "Choose project": "选择项目",
+  "Choose agent": "选择智能体",
+  "No available model": "无可用模型",
+  "Create or import": "新建 / 导入",
+  "Search agents": "搜索智能体",
+  "Computer disconnected. Check the private network on the phone and computer.":
+    "当前电脑尚未连接，请检查天枢和手机的私网连接。",
+  "Check the phone permissions to read projects and start tasks.":
+    "当前配对缺少读取项目或发起任务的权限，请核对手机授权。",
+  "Syncing projects on this computer\u2026": "正在同步当前电脑的项目…",
+  "Add a project or switch to a computer with available projects.":
+    "这台电脑还没有可用项目，请先添加项目或切换电脑。",
+  "Computer identity changed. Go back and choose again.": "所选电脑身份变化，请返回重新选择。",
+  "Project unavailable. Go back and choose another.": "指定项目已不可用，请返回重新选择。",
+  "Temporary conversations are unavailable. Check permissions or choose a project.":
+    "这台电脑暂不支持临时会话，请检查权限或选择项目。",
+  "Could not start a temporary conversation. Go back and try again.":
+    "临时会话未能启动，请返回重试。",
+  "The connection or project changed. Reopen the conversation.":
+    "电脑连接或项目已变化，请重新打开对话。",
+  "Could not open a draft. Check the computer connection.":
+    "无法打开新草稿，请检查当前电脑的连接。",
+  "Could not open a draft. Check the connection and local storage.":
+    "无法打开新草稿，请检查连接和本地存储。",
+  "Opening conversation\u2026": "正在打开对话…",
+  "The computer or project is unavailable. Choose again.": "当前电脑或项目不可用，请重新选择。",
+  "Choose an available agent for this project.": "请选择当前项目可用的智能体。",
+  "The computer or agent changed. Choose again.": "当前电脑或智能体已变化，请重新选择。",
+  "Open folder": "打开文件夹",
+  "Open with the system default app": "用系统默认应用打开",
+  "Preview in sidebar": "在侧栏预览",
+  "Prefer sidebar preview": "优先在侧栏预览",
+  "Use the system default app": "使用系统默认应用",
+  "Default file opener": "默认打开方式",
+  "sidebar files documents preview open Finder default application editor Office Word Markdown MD HTML":
+    "侧栏 文件 文档 预览 打开 访达 系统默认应用 编辑器 Office Word Markdown MD HTML",
+  "Preview file links from conversations and artifacts in the sidebar by default. Legacy office documents open in the system app. File associations stay unchanged.":
+    "适用于对话和成果中的文件链接。默认先在侧栏预览，旧版办公文档用系统应用打开。不会修改电脑的文件关联。",
+  "Shorten the message before sending it to an operation computer.":
+    "发往操作电脑的消息过长，请缩短后再试。",
+  "Operation target": "操作电脑",
+  "Operation target: {machine}": "操作电脑 · {machine}",
+  "This operation target is unavailable. Choose another computer before saving.":
+    "操作电脑不可用，请重新选择后再保存。",
+  "The agent runs on {machine}. Both computers must be online when the task runs.":
+    "智能体在 {machine} 上运行，任务执行时两台电脑都要在线。",
+  "Use the agent’s own computer": "由智能体所在电脑直接操作",
+  "The operation computer is unavailable. Choose another before sending.":
+    "操作电脑已不可用，请重新选择后发送。",
+  "Choose a fixed agent computer before selecting an operation computer.":
+    "请先固定智能体所在电脑，再选择操作电脑。",
+  "Use a standard single-model message for remote operations.":
+    "远程操作仅支持普通单模型消息，请先退出命令、多模型或编辑模式。",
+  "Could not save the operation computer on this device.": "无法在此设备上保存操作电脑选择。",
+  "Unavailable computer": "电脑不可用",
+  "Same as agent": "跟随智能体",
+  "The agent stays on its computer. Remote commands use SSH and require both computers online. Files are not synced.":
+    "智能体留在原电脑，通过 SSH 操作所选电脑。两台都需要在线，文件不会自动同步。",
+  "Before changing the computer or folder, finish the current action and switch the native draft to SDK access.":
+    "请等待当前操作结束，原生输入框有内容时请先切换到 SDK 接入，再更换电脑或文件夹。",
+  "New tasks start with {machine} selected.": "新建任务时默认选中「{machine}」。",
+  "No connected machine in this scope allows you to schedule tasks.":
+    "当前范围内没有已连接且有权限创建定时任务的电脑。",
+  "The current selection limits the machines listed here.":
+    "当前范围只显示所选电脑或项目下的设备。",
+  "Choose the computer that will run this task. It must be online when the task runs.":
+    "请选择执行任务的电脑。运行时这台电脑需要在线。",
+  "For more machines, close this form and choose Show all environments.":
+    "要选择其他电脑，请关闭此窗口并点「显示所有环境」。",
+  "This task is tied to {machine}. To move it, pause the original before creating a task on another computer.":
+    "任务已绑定「{machine}」。如需换机，请先暂停原任务，再到另一台电脑新建，以免重复执行。",
+  "You cannot schedule tasks on this computer.": "你没有在这台电脑上创建或修改定时任务的权限。",
+  "Execution computer": "执行电脑",
+  "Choose a computer": "选择执行电脑",
+  "Use a folder on this computer": "选择这台电脑的工作文件夹",
+  "No project files will be copied. Only the unsent text follows you.":
+    "只保留未发送的文字，不会复制原项目文件。",
+  "Open a temporary conversation here": "在这台电脑上开始临时对话",
+  "No working folders available": "这台电脑暂无可选文件夹",
+  "Current project available": "有对应项目",
+  "Pick a working folder": "选择该机的文件夹",
+  "No available model detected": "未检测到可用模型",
+  "This computer is offline": "该电脑未连接",
+  "No permission to run tasks": "没有执行任务的权限",
+  "Remove attachments and references before changing computers.":
+    "请先移除附件和引用，再切换执行电脑。",
+  "This folder already has a draft. Open it from the project list first.":
+    "目标文件夹已有草稿，请先从项目列表打开并处理。",
+  "Machine unavailable. Your selection was not changed.": "目标电脑或文件夹不可用，未切换。",
+  "Started conversations stay on their computer. Start a new conversation to choose a different one.":
+    "会话已绑定执行电脑。换机请新建对话，原会话保留在原机。",
+  "Choose a machine before sending.": "请在发送第一条消息前选择执行电脑。",
+  "Run on {machine}": "智能体所在 · {machine}",
   "Quota not reported": "未上报额度",
   "Gemini quota not reported": "Gemini 未上报额度",
   "about {days} days earlier": "提前约 {days} 天",
@@ -19,7 +143,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Use reset now": "使用",
   "The reset credit is no longer available. Refresh the quota and try again.":
     "重置机会已不可用，请刷新额度后重试。",
-  "The provider needs you to sign in again.": "提供方需要重新登录。",
+  "The provider needs you to sign in again.": "请重新登录模型通道。",
   "Could not connect to the provider. Try again later.": "暂时无法连接提供方，请稍后重试。",
   "This provider is disabled.": "这个提供方尚未启用。",
   "The provider could not complete the reset. Refresh its quota to check the current status.":
@@ -469,15 +593,15 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Read {count} min ago": "{count} 分钟前读取",
   "Read {count} h ago": "{count} 小时前读取",
   "Read {date}": "{date} 读取",
-  "Usage by agent": "按 agent 看用量",
+  "Usage by agent": "按智能体看用量",
   "Official readings come from each agent's own service; ledger figures are estimates.":
-    "官方读数来自各 agent 自己的服务；推算按账本折算，不是官方数字。",
-  "No agent reports limits yet.": "还没有 agent 报告额度。",
-  "No limit readings for this agent.": "这个 agent 没有额度读数。",
+    "官方读数来自各智能体自己的服务；推算按账本折算，不是官方数字。",
+  "No agent reports limits yet.": "还没有智能体报告额度。",
+  "No limit readings for this agent.": "这个智能体没有额度读数。",
   "Outside the ledger": "账本之外",
   "Last 24 hours (API price)": "近 24 小时（API 价）",
-  "Tokens this week": "本周 tokens",
-  "Tokens in the last 24 hours": "近 24 小时 tokens",
+  "Tokens this week": "本周词元",
+  "Tokens in the last 24 hours": "近 24 小时词元",
   "Credits past the limit": "超出后可用额度",
   unlimited: "不限",
   "This week by model": "本周型号（折算后）",
@@ -500,7 +624,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Claude & GPT · 5 hours": "Claude 与 GPT · 5 小时",
   "Argon · 7 days": "Argon · 7 天",
   "Models in a group share one 5-hour and one weekly limit; quota is spent in proportion to the cost of the tokens.":
-    "同一组的模型共用一个 5 小时额度和一个每周额度；消耗按 token 成本折算。",
+    "同一组的模型共用一个 5 小时额度和一个每周额度；消耗按词元成本折算。",
   "Good morning": "上午好",
   "Good afternoon": "下午好",
   "Good evening": "晚上好",
@@ -523,7 +647,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Sub-session": "子会话",
   "New sub-session": "新建子会话",
   "This thread's agent starts it with delegate_task; when it finishes, its reply wakes this thread.":
-    "由本会话的 agent 用 delegate_task 派出；子会话完成后，它的回复会自动唤醒本会话。",
+    "由本会话的智能体用 delegate_task 派出；子会话完成后，它的回复会自动唤醒本会话。",
   "Title (optional)": "标题（可选）",
   Task: "任务",
   "What the sub-session should do. It sees only this text.":
@@ -824,8 +948,8 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Creates {path}": "将创建 {path}",
   "Goes in {path}": "将保存到 {path}",
   " on {environment}": "（{environment}）",
-  "Restart agent session": "重启 Agent 会话",
-  "Agent session will restart": "Agent 会话将重启",
+  "Restart agent session": "重启智能体会话",
+  "Agent session will restart": "智能体会话将重启",
   "Your next message starts a fresh session.": "发送下一条消息时将启动新会话。",
   "Could not create the GitHub repository": "无法创建 GitHub 仓库",
   "{error} Use Publish Repository in the Git menu to try again.":
@@ -869,7 +993,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Undo: "撤销",
   Search: "搜索",
   Clear: "清除",
-  "An error occurred.": "发生错误。",
+  "An error occurred.": "发生了错误。",
   Enable: "启用",
   Save: "保存",
   "Saving...": "正在保存...",
@@ -942,7 +1066,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Plan mode (legacy)": "方案模式（旧版）",
   "Stream token by token (legacy)": "逐字输出（旧版）",
   "Sidebar (legacy)": "侧栏（旧版）",
-  "Agent browser access": "Agent 浏览器访问权限",
+  "Agent browser access": "智能体浏览器访问权限",
   "Default browser viewport": "默认浏览器视口",
   "Default browser zoom": "默认浏览器缩放",
   "Default browser appearance": "默认浏览器外观",
@@ -955,12 +1079,12 @@ export const zhCN: Readonly<Record<string, string>> = {
     "{environments} 上的设置不一致。任务和源代码管理偏好应在所有环境中保持一致。",
   "Apply to all": "应用到全部环境",
   "Let agents open and drive the preview browser. When off, the browser tools and the instructions describing them are withheld from agent sessions. Your own browser panel is unaffected.":
-    "允许 Agent 打开并操作预览浏览器。关闭后，Agent 会话将无法获得浏览器工具及相关说明；你自己的浏览器面板不受影响。",
+    "允许智能体打开并操作预览浏览器。关闭后，智能体会话将无法获得浏览器工具及相关说明；你自己的浏览器面板不受影响。",
   "Applies to sessions started from now on; a running agent keeps the tools it was given.":
-    "仅对之后启动的会话生效；正在运行的 Agent 会保留已获得的工具。",
-  "Allow agent browser access": "允许 Agent 访问浏览器",
+    "仅对之后启动的会话生效；正在运行的智能体会保留已获得的工具。",
+  "Allow agent browser access": "允许智能体访问浏览器",
   "The viewport a browser tab opens at, for both you and agents. Fill sizes the page to the panel; any other choice opens the device toolbar at that size.":
-    "设置你和 Agent 新建浏览器标签页时使用的视口。填满面板会使页面适应面板大小；选择其他尺寸时，将以该尺寸打开设备工具栏。",
+    "设置你和智能体新建浏览器标签页时使用的视口。填满面板会使页面适应面板大小；选择其他尺寸时，将以该尺寸打开设备工具栏。",
   "Fill panel": "填满面板",
   Responsive: "响应式",
   Standard: "标准",
@@ -977,7 +1101,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Light: "浅色",
   Dark: "深色",
   "Pop the floating preview into view when an agent opens a browser. An agent that explicitly asks to show or hide its preview still gets what it asked for.":
-    "Agent 打开浏览器时自动显示浮动预览。若 Agent 明确要求显示或隐藏预览，仍会按其要求执行。",
+    "智能体打开浏览器时自动显示浮动预览。若智能体明确要求显示或隐藏预览，仍会按其要求执行。",
   "Only available in the desktop app.": "仅桌面客户端支持这些设置。",
   "Add profile": "添加配置文件",
   "New profile": "新建配置文件",
@@ -1263,7 +1387,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Logical Write": "逻辑写入",
   Count: "数量",
   Time: "时间",
-  Span: "跨度",
+  Span: "跟踪区间",
   Cause: "原因",
   Duration: "耗时",
   Ended: "结束时间",
@@ -1285,7 +1409,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "{value} observed": "已观测 {value}",
   "{state} thermal state": "温控状态：{state}",
   "Thermal state: unknown": "温控状态：未知",
-  "Backend + agents": "后端与 Agent",
+  "Backend + agents": "后端与智能体",
   Desktop: "台式机",
   "Monitor overhead": "监控开销",
   "Host state": "主机状态",
@@ -1551,7 +1675,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Archived threads will appear here.": "已归档任务会显示在这里。",
   Unarchive: "取消归档",
   "Failed to unarchive thread": "取消归档任务失败",
-  "Failed to delete thread": "删除任务失败",
+  "Failed to delete thread": "删除会话失败",
   "Archived thread action failed": "已归档任务操作失败",
   "Archived {time}": "归档于 {time}",
   "Created {time}": "创建于 {time}",
@@ -1577,7 +1701,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Delete instance": "删除实例",
   "Copy update command": "复制更新命令",
   "Copy command": "复制命令",
-  "Toggle account email visibility": "显示或隐藏账号邮箱",
+  "Toggle account email visibility": "显示或隐藏账户邮箱",
   "Click to reveal email": "点击显示邮箱",
   "Click to hide email": "点击隐藏邮箱",
   "Add provider instance": "添加服务提供方实例",
@@ -1868,21 +1992,21 @@ export const zhCN: Readonly<Record<string, string>> = {
   "T3 Connect unlinked": "已断开 T3 Connect",
   "This environment is available through T3 Connect.": "此环境现可通过 T3 Connect 访问。",
   "The managed tunnel was removed. Agent activity publishing stays on.":
-    "托管隧道已移除，Agent 动态发布仍保持开启。",
+    "托管隧道已移除，智能体动态发布仍保持开启。",
   "This environment is no longer available through T3 Connect.":
     "此环境已无法通过 T3 Connect 访问。",
-  "Agent activity enabled": "已启用 Agent 动态",
-  "Agent activity disabled": "已停用 Agent 动态",
+  "Agent activity enabled": "已启用智能体动态",
+  "Agent activity disabled": "已停用智能体动态",
   "This environment publishes agent activity to your mobile clients.":
-    "此环境会向移动客户端发布 Agent 活动。",
-  "This environment will stop publishing agent activity.": "此环境将停止发布 Agent 动态。",
+    "此环境会向移动客户端发布智能体活动。",
+  "This environment will stop publishing agent activity.": "此环境将停止发布智能体动态。",
   "This environment is available to your other devices through T3 Connect.":
     "其他设备现在可以通过 T3 Connect 访问此环境。",
   "Make this environment available to your other devices through T3 Connect.":
     "让其他设备可通过 T3 Connect 访问此环境。",
   "Send activity to mobile notifications and Live Activities without T3 Connect.":
     "无需 T3 Connect，即可将动态发送到移动端通知和实时活动。",
-  "Publish agent activity to mobile clients": "向移动客户端发布 Agent 动态",
+  "Publish agent activity to mobile clients": "向移动客户端发布智能体动态",
   "SSH host or alias": "SSH 主机或别名",
   "Search hosts or type devbox": "搜索主机或输入 devbox",
   "Loading hosts…": "正在加载主机…",
@@ -2009,7 +2133,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Setup: "设置",
   Disable: "禁用",
   "Use local SSH config, agent, and tunnels for the backend.":
-    "使用本机 SSH 配置、Agent 和隧道连接后端。",
+    "使用本机 SSH 配置、智能体和隧道连接后端。",
   Username: "用户名",
   Port: "端口",
   "Suggested hosts": "建议的主机",
@@ -2097,7 +2221,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).":
     "请从 https://gitlab.com/gitlab-org/cli 或使用包管理器安装 GitLab 命令行工具（`glab`），例如运行 `brew install glab`。",
   "Set T3CODE_BITBUCKET_EMAIL and T3CODE_BITBUCKET_API_TOKEN on the server. Use a Bitbucket API token with pull request, repository, and user read scopes.":
-    "请在服务器上设置 T3CODE_BITBUCKET_EMAIL 和 T3CODE_BITBUCKET_API_TOKEN，并使用具有拉取请求、仓库及用户读取权限的 Bitbucket API Token。",
+    "请在服务器上设置 T3CODE_BITBUCKET_EMAIL 和 T3CODE_BITBUCKET_API_TOKEN，并使用具有拉取请求、仓库及用户读取权限的 Bitbucket API 令牌。",
   "Fetch interval": "拉取间隔",
   "This interval is configured for Git only. The shared Background activity policy still decides whether Git refreshes may run when the timer fires. Custom intervals appear as Advanced in General settings.":
     "此间隔仅用于 Git。计时触发后，共享的“后台活动”策略仍会决定是否允许 Git 刷新。自定义间隔会在常规设置中显示为“高级”。",
@@ -2330,7 +2454,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Send message": "发送消息",
   "Write custom answer": "输入自定义回答",
   "Expand composer": "展开输入区",
-  "Environment disconnected": "环境连接已断开",
+  "Environment disconnected": "环境已断开连接",
   Connecting: "正在连接",
   "Preparing worktree": "正在准备工作树",
   Sending: "正在发送",
@@ -2478,7 +2602,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Decline: "拒绝",
   "Always allow this session": "本次会话始终允许",
   Approve: "批准",
-  "Select one or more options.": "请选择一个或多个选项。",
+  "Select one or more options.": "请选择一项或多项。",
   "Show the question and its options": "显示问题及选项",
   "Hide the question and its options": "隐藏问题及选项",
   "Dismiss question without answering": "不回答并关闭问题",
@@ -3064,7 +3188,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Under pace: headroom left for the rest of the window": "用量进度偏慢：当前窗口仍有余量",
   "{percent}% used": "已使用 {percent}%",
   "{percent}% left": "剩余 {percent}%",
-  "{percent}% of the window left": "此时间窗口剩余 {percent}%",
+  "{percent}% of the window left": "当前周期剩余时间为 {percent}%",
   "{percent}% of the window elapsed": "时间窗口已过去 {percent}%",
   "The line is where even spending would be.": "竖线表示均匀使用时应达到的位置。",
   "Resets {time}": "{time} 重置",
@@ -3076,7 +3200,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "That credit was already redeemed.": "该额度已兑换。",
   "No reset credits banked": "没有储备的重置额度",
   "1 reset credit banked": "已储备 1 个重置额度",
-  "{count} reset credits banked": "已储备 {count} 个重置额度",
+  "{count} reset credits banked": "已积累 {count} 次重置机会",
   "next expires in {duration}": "下一个额度将在 {duration} 后过期",
   "Could not use the reset credit.": "无法使用重置额度。",
   "Using credit…": "正在使用额度…",
@@ -3220,7 +3344,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Publish: "发布",
   "Connect devices": "连接设备",
   "Publish this environment": "发布此环境",
-  "Publish agent activity": "发布 Agent 活动",
+  "Publish agent activity": "发布智能体活动",
   "Send activity from this environment to your mobile clients for push notifications and Live Activities.":
     "将此环境中的活动发送到移动客户端，用于推送通知和实时活动。",
   "No other environments are published to your account yet. Publish one from another device and it will show up here.":
@@ -3544,7 +3668,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "The composer is busy; try again once it is ready.": "输入区正在忙碌，请在其就绪后重试。",
   "Deleted action “{name}”": "已删除操作“{name}”",
   "Could not delete action": "无法删除操作",
-  "An unexpected error occurred.": "发生意外错误。",
+  "An unexpected error occurred.": "发生了意外错误。",
   "Failed to wake thread": "唤醒任务失败",
   "Failed to switch checkout": "切换检出目录失败",
   "Checkout switched, but the thread could not be updated": "检出目录已切换，但无法更新任务",
@@ -3587,7 +3711,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Failed to pin thread": "固定任务失败",
   "Failed to unpin thread": "取消固定任务失败",
   "Failed to reorder pinned threads": "调整固定任务顺序失败",
-  "Failed to snooze thread": "稍后处理任务失败",
+  "Failed to snooze thread": "推迟会话提醒失败",
   "Snoozed until {time}": "已稍后处理至 {time}",
   "Failed to snooze threads": "稍后处理多个任务失败",
   "Failed to regenerate thread titles": "重新生成多个任务标题失败",
@@ -3598,9 +3722,9 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Snoozed {count} thread(s)": "已稍后处理 {count} 个任务",
   "Snoozed {done} of {total} threads": "已稍后处理 {total} 个任务中的 {done} 个",
   "{count} thread(s) couldn't be snoozed.": "有 {count} 个任务无法稍后处理。",
-  "Archive thread “{title}”?": "归档任务“{title}”？",
-  "Failed to archive thread": "归档任务失败",
-  "Thread archived, but navigation failed": "任务已归档，但无法跳转",
+  "Archive thread “{title}”?": "要归档会话“{title}”吗？",
+  "Failed to archive thread": "归档会话失败",
+  "Thread archived, but navigation failed": "会话已归档，未能跳转",
   "Could not change update track": "无法更改更新通道",
   "Update track change failed.": "更改更新通道失败。",
   "Could not download update": "无法下载更新",
@@ -3723,7 +3847,7 @@ export const zhCN: Readonly<Record<string, string>> = {
     "所选环境中的提供商均未报告订阅限额。",
   "View usage in ChatGPT with your connected account.": "使用已连接的账户在 ChatGPT 中查看用量。",
   sessions: "个会话",
-  "Unpriced usage details": "未定价用量详情",
+  "Unpriced usage details": "未定价用量明细",
   "ChatGPT shared usage": "ChatGPT 共享用量",
   Unpriced: "未定价",
   "This app connects to T3 Code running on your computer or a server. Start the T3 Code desktop app or command-line server on that machine and keep it running.":
@@ -3861,7 +3985,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Shows context window usage as a circular indicator in the composer.":
     "在输入区中以圆形指示器显示上下文窗口用量。",
   "Stream output token by token. This legacy mode is slower and harder to follow.":
-    "逐个 Token 流式输出。此旧版模式速度较慢，也较难阅读。",
+    "逐个词元流式输出。此旧版模式速度较慢，也较难阅读。",
   "Restore per-project thread trees instead of the default flat sidebar.":
     "恢复按项目分组的任务树，替代默认的扁平侧栏。",
   "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.":
@@ -3878,15 +4002,15 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Used for thread titles and other generated text. Source control can override it.":
     "用于任务标题和其他生成文本；源代码管理可以单独覆盖此设置。",
   "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.":
-    "设置你和 Agent 使用的标签页尺寸。填满面板会自适应，其余尺寸会显示设备工具栏。",
+    "设置你和智能体使用的标签页尺寸。填满面板会自适应，其余尺寸会显示设备工具栏。",
   "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.":
     "最大录制帧率。30 fps 更节省处理器和存储空间，60 fps 更流畅。",
   "Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a chat link to open it in your default browser either way.":
     "选择对话和终端中的链接打开位置。按住 ⌘ 或 Ctrl 点击对话链接时，始终使用默认浏览器打开。",
   "Allow agents to use the preview browser. Off hides browser tools from agents, not you.":
-    "允许 Agent 使用预览浏览器。关闭后仅对 Agent 隐藏浏览器工具，不影响你使用。",
+    "允许智能体使用预览浏览器。关闭后仅对智能体隐藏浏览器工具，不影响你使用。",
   "Show the floating preview when an agent opens a browser unless the agent says otherwise.":
-    "Agent 打开浏览器时显示浮动预览，除非 Agent 明确要求其他方式。",
+    "智能体打开浏览器时显示浮动预览，除非智能体明确要求其他方式。",
   "You're not connected to a server yet.": "尚未连接到服务端。",
   "Profiles separate cookies and logins. Incognito data is cleared when the app closes.":
     "配置文件会隔离 Cookie 和登录状态；客户端关闭后会清除无痕数据。",
@@ -3981,8 +4105,8 @@ export const zhCN: Readonly<Record<string, string>> = {
     "检出目录没有本地更改或提交时保持默认分支为最新；项目可以单独覆盖。",
   "Default automatic pull": "默认自动拉取",
   "Allow agents to use the shared browser. Projects can override it.":
-    "允许 Agent 使用共享浏览器；项目可以单独覆盖。",
-  "Default agent browser access": "默认 Agent 浏览器访问权限",
+    "允许智能体使用共享浏览器；项目可以单独覆盖。",
+  "Default agent browser access": "默认智能体浏览器访问权限",
   "Select a project to choose one of its checkouts.": "选择一个项目后可指定其检出目录。",
   "Default grouping across all machines in this client. Individual checkout overrides are preserved.":
     "此客户端中所有设备采用的默认分组方式；各检出目录的单独设置会保留。",
@@ -4008,13 +4132,13 @@ export const zhCN: Readonly<Record<string, string>> = {
     "没有自定义选项，输入区将使用服务提供方的默认选项。",
   "Custom option": "自定义选项",
   value: "值",
-  Agents: "Agent",
+  Agents: "智能体",
   "Could not finish setup": "无法完成设置",
   "Your settings could not be saved. Try again.": "无法保存设置，请重试。",
   "Set up T3 Code": "设置天枢",
   "Connect your computers": "连接你的设备",
   "Choose one or more computers. We’ll set up agents and projects on each.":
-    "选择一台或多台设备，我们会在每台设备上设置 Agent 和项目。",
+    "选择一台或多台设备，我们会在每台设备上设置智能体和项目。",
   "Computers to set up": "要设置的设备",
   "Add a computer": "添加设备",
   "Loading sign-in…": "正在加载登录状态…",
@@ -4029,8 +4153,8 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Run this on the computer with your code.": "请在存放代码的设备上运行此命令。",
   "Start T3 Code first, or run": "请先启动天枢，或运行",
   "Add --tailscale to use your tailnet.": "如需使用 Tailnet，请添加 --tailscale。",
-  "Your agents": "你的 Agent",
-  "Agents available on your selected computers.": "所选设备上可用的 Agent。",
+  "Your agents": "你的智能体",
+  "Agents available on your selected computers.": "所选设备上可用的智能体。",
   Computer: "设备",
   Ready: "就绪",
   "in this terminal.": "此终端中运行。",
@@ -4093,7 +4217,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Remove row": "移除价格行",
   "Reset to automatic": "恢复自动定价",
   "Blank cache rates use the input price. Enter 0 for free tokens.":
-    "缓存价格留空时使用输入价格；免费 Token 请输入 0。",
+    "缓存价格留空时使用输入价格；免费词元请输入 0。",
   "Mixed cells keep each environment’s rate until you edit them.":
     "值不同的单元格会保留各环境原有价格，直到你进行编辑。",
   "Not saved": "未保存",
@@ -4136,12 +4260,12 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Mixed defaults or overrides across selected checkouts.":
     "所选检出目录使用了不同的默认值或覆盖设置。",
   "Inherited from machine defaults. Controls agent access to the preview browser.":
-    "继承设备默认设置，用于控制 Agent 对预览浏览器的访问权限。",
+    "继承设备默认设置，用于控制智能体对预览浏览器的访问权限。",
   "Overridden for this project. Applies when the agent session next starts.":
-    "已为此项目覆盖，将在 Agent 会话下次启动时生效。",
+    "已为此项目覆盖，将在智能体会话下次启动时生效。",
   "project browser access": "项目浏览器访问权限",
   "Reset to inherited browser access": "恢复为继承的浏览器访问设置",
-  "Project agent browser access": "项目 Agent 浏览器访问权限",
+  "Project agent browser access": "项目智能体浏览器访问权限",
   "Inherit defaults": "继承默认设置",
   "File options for {0}": "{0} 的文件选项",
   "Open in {0}": "在 {0} 中打开",
@@ -4312,9 +4436,9 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Top level only": "仅顶层",
   Skip: "跳过",
   "Each model starts in its own worktree.": "每个模型在各自的工作树中启动。",
-  "Run on": "运行于",
+  "Run on": "运行位置",
   "Run context": "运行上下文",
-  "Auto balance": "自动均衡",
+  "Auto balance": "自动分配",
   "Failed to copy branch name": "复制分支名失败",
   "Copy branch name": "复制分支名",
   "Action unavailable": "操作不可用",
@@ -4614,7 +4738,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Agent sign-in": "智能体登录",
   Finder: "Finder",
   "文件存在不代表检查通过。完成检查后，由 Agent 关联相应执行记录。":
-    "文件存在不代表检查通过。完成检查后，由 Agent 关联相应执行记录。",
+    "文件存在不代表检查通过。完成检查后，由智能体关联相应执行记录。",
   "Esc 关闭": "Esc 关闭",
   "在 Finder 中显示": "在 Finder 中显示",
   "Go to source": "转到源位置",
@@ -4663,7 +4787,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Full: "完整",
   saving: "正在保存",
   dropped: "已丢弃",
-  "k tokens": "k token",
+  "k tokens": "k 令牌",
   "What should we build in": "在",
   "What should we build?": "要做点什么？",
   "?": "\u00A0里做点什么？",
@@ -4839,7 +4963,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Reasoning effort": "推理强度",
   "Your prompt contains &quot;ultrathink&quot; in the text. Remove it to change this option.":
     "提示词文本中包含 &quot;ultrathink&quot;。请去掉它再更改此选项。",
-  "提供商尚未上报本轮 Token 用量。": "提供商尚未上报本轮 Token 用量。",
+  "提供商尚未上报本轮 Token 用量。": "提供商尚未上报本轮词元用量。",
   "Cancel auto-resume": "取消自动恢复",
   "Resume at reset": "在重置时恢复",
   "Snooze until reset": "稍后处理到重置时",
@@ -6596,16 +6720,16 @@ export const zhCN: Readonly<Record<string, string>> = {
   "ACP Registry": "ACP 注册表",
   "ACP source": "ACP 来源",
   "Local command": "本地命令",
-  "Registry agent ID": "注册表 Agent ID",
+  "Registry agent ID": "注册表智能体 ID",
   "Agent identifier from the official ACP Registry, for example 'devin'.":
-    "官方 ACP 注册表中的 Agent 标识，例如 devin。",
+    "官方 ACP 注册表中的智能体标识，例如 devin。",
   "Executable override": "指定可执行文件",
   "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.":
-    "此环境中的可执行文件。注册表 Agent 使用此文件覆盖默认程序，并保留其参数和环境变量。",
+    "此环境中的可执行文件。注册表智能体使用此文件覆盖默认程序，并保留其参数和环境变量。",
   "Registry default": "注册表默认值",
   "Authentication method": "身份验证方式",
   "Optional ACP authentication method ID. By default, the first agent-managed method is selected.":
-    "可选的 ACP 验证方式 ID，默认选择第一个由 Agent 管理的方式。",
+    "可选的 ACP 验证方式 ID，默认选择第一个由智能体管理的方式。",
   "Cursor API key": "Cursor API 密钥",
   "Optional. Overrides browser sign-in for this provider.": "可选，覆盖此模型通道的浏览器登录。",
   "Paste API key": "粘贴 API 密钥",
@@ -6613,7 +6737,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Path to the Muse Code binary on this environment. Sign in with muse login on that host.":
     "此环境的 Muse Code 可执行文件路径；在对应主机运行 muse login 登录。",
   "Path to the OpenCode binary.": "OpenCode 可执行文件路径。",
-  "Path to the Pi coding agent binary.": "Pi 编程 Agent 可执行文件路径。",
+  "Path to the Pi coding agent binary.": "Pi 编程智能体可执行文件路径。",
   "Additional CLI arguments passed to pi --mode rpc on session start.":
     "启动会话时传给 pi --mode rpc 的附加命令行参数。",
   "Thread settings": "会话设置",
@@ -6768,7 +6892,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Merge back to {0}": "合并回 {0}",
   "Merge this conversation back into {0}": "将此对话合并回 {0}",
   "Stop subagent {0}": "停止子智能体 {0}",
-  "已上报输出 {0} tokens{1}。": "已上报输出 {0} tokens{1}。",
+  "已上报输出 {0} tokens{1}。": "已上报输出 {0} 词元{1}。",
   "{0}, zoomable image": "{0}，可缩放图片",
   "{0}. View machines": "{0}。查看机器",
   "Ready to update to {0}": "可以更新到 {0}",
@@ -7043,7 +7167,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Enable this environment to open simulators and emulators, whether they run here or on a remote device host.":
     "启用此环境以打开本地或远程设备主机上的模拟器。",
   "Allow new agent sessions in this environment to start and control local and remote devices, with required tools set up automatically.":
-    "允许此环境的新 Agent 会话启动和控制本地及远程设备，并自动配置所需工具。",
+    "允许此环境的新智能体会话启动和控制本地及远程设备，并自动配置所需工具。",
   "The path is a directory or special file, not a regular file.":
     "该路径是目录或特殊文件，无法作为普通文件打开。",
   "The file is binary and cannot be displayed as text.": "该文件为二进制文件，无法显示为文本。",
@@ -7093,7 +7217,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Go to thread list": "前往会话列表",
   "Current checkout": "当前检出目录",
   "Queue follow-ups while the agent runs or steer the current run.":
-    "Agent 运行时，可将后续消息排队，或用消息引导当前任务。",
+    "智能体运行时，可将后续消息排队，或用消息引导当前任务。",
   "Press {0} + Enter for single-line prompts or {0} + Shift + Enter for multiline prompts to do the opposite for one message.":
     "单行输入按 {0} + Enter，多行输入按 {0} + Shift + Enter，可对本条消息使用另一种发送方式。",
   "Press {0}{1} + Enter to do the opposite for one message.":
@@ -7202,6 +7326,13 @@ export const zhCN: Readonly<Record<string, string>> = {
     "将会话分享给访客；访客可在浏览器实时查看，并发送需要你批准的消息。登录 T3 Connect 后可使用访客链接。",
   "Sharing & access": "共享与访问",
   "Guest links": "访客链接",
+  "Agent settings on": "配置智能体的电脑",
+  "Lab settings on": "实验功能所在电脑",
+  "Pair again": "重新配对",
+  "Missing permissions on {machine}: {permissions}": "{machine} 缺少权限：{permissions}",
+  "Create a new pairing code on {machine} with the required permissions, then enter it here.":
+    "请在 {machine} 的「共享与访问」中创建包含所需权限的新配对码，再在此处输入。",
+  "Pairing updated": "配对已更新",
   "Linked environments": "关联环境",
   "Simlock device hosts": "Simlock 设备主机",
   "What agents here may do there": "本机智能体可在对方执行的操作",
@@ -7259,7 +7390,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Follow-ups": "后续任务",
   Diffs: "差异",
   "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.":
-    "Claude 空闲会话超过 200,000 tokens 后的压缩时机：返回时、提示缓存即将过期时，或不自动压缩。各 Claude 服务商可单独覆盖此设置。",
+    "Claude 空闲会话超过 200,000 词元后的压缩时机：返回时、提示缓存即将过期时，或不自动压缩。各 Claude 服务商可单独覆盖此设置。",
   "compact idle threads": "压缩空闲会话",
   "Compact idle threads": "压缩空闲会话",
   "New projects": "新项目",
@@ -7725,7 +7856,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "A thread whose title, or else whose folder name, contains a keyword goes into that category.":
     "标题含关键词就归入对应分类；标题没有时，再看所在文件夹名。",
   "Threads no keyword matches go to the model with their title, folder and agent. It can also suggest new categories.":
-    "关键词没对上的会话，会把标题、所在文件夹和 agent 交给模型归类；模型也会建议新分类。",
+    "关键词没对上的会话，会把标题、所在文件夹和智能体交给模型归类；模型也会建议新分类。",
   "Drag to reorder. Keywords file a thread at once; the line on what belongs here guides the model.":
     "拖动排序。命中关键词的会话直接归入；「放什么」那一句给模型参考。",
   "Category group": "所属大类",
@@ -7736,7 +7867,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "No thanks": "不要",
   "Create category": "新建分类",
   "Titles, folder names and agents are shared. Checked threads move when you confirm.":
-    "只发送标题、文件夹名和 agent。勾选的会话在你确认后移动。",
+    "只发送标题、文件夹名和智能体。勾选的会话在你确认后移动。",
   "Suggested new categories": "建议新建的分类",
   "Create {label}": "新建「{label}」",
   "Create {label} and move {count} threads": "新建「{label}」并移入 {count} 个会话",
@@ -7756,8 +7887,8 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Consultations, engagements, fees and scheduling": "咨询、委托、收费、会见与日程",
   Automation: "自动化工具",
   "Scripts and small tools that take over repetitive work": "接手重复工作的脚本和小工具",
-  "AI & agents": "AI 与 Agent",
-  "Models, prompts, MCP and agent setup": "模型、提示词、MCP 与 agent 的配置",
+  "AI & agents": "AI 与智能体",
+  "Models, prompts, MCP and agent setup": "模型、提示词、MCP 与智能体的配置",
   "Servers & ops": "服务器与运维",
   "Servers, networks, deployment and backups": "服务器、网络、部署与备份",
   "Articles, posts and other public writing": "文章、公众号与其他对外写作",
@@ -8113,7 +8244,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   " · Needs your decision": " · 等你判断",
   " · Your action needed": " · 你来做",
   " · Blocked": " · 卡住了",
-  " · Agent working": " · Agent 在做",
+  " · Agent working": " · 智能体在做",
   "Verification level: {count}": "验收等级：{count}",
   Incomplete: "未完成",
   "Needs verification": "还需验收",
@@ -8137,7 +8268,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Your turn": "轮到你",
   "Waiting {waitingDays} days": "等 {waitingDays} 天",
   "Waiting {waitingDays} day": "等 {waitingDays} 天",
-  "Agent making progress": "Agent 在推进",
+  "Agent making progress": "智能体在推进",
   "Missing:": "缺：",
   "Open task": "去处理",
   "Request changes…": "打回…",
@@ -8163,7 +8294,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Your action": "要你动手",
   Blocked: "卡住了",
   "Waiting for you": "等你",
-  "Agent working": "Agent 在做",
+  "Agent working": "智能体在做",
   "Completed this week ·": "本周完成 ·",
   "You approved ": "今天你放行了 ",
   " steps today": " 步",
@@ -8179,17 +8310,17 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Loading preview…": "正在载入预览…",
   "View video full screen": "全屏看视频",
   "View image full screen": "全屏看图",
-  "Describe what you want the agent to change.": "写一句哪里要改，Agent 才知道怎么改。",
+  "Describe what you want the agent to change.": "写一句哪里要改，智能体才知道怎么改。",
   "There’s no pending step. Refresh and try again.": "这个任务没有待处理的步骤，请刷新后再试",
   "{label}This version works. Please continue.{total}": "{label}这版可以，继续。{total}",
   "\nAdditional notes: {count}": "\n补充：{count}",
   "{label}Please make these changes:\n{total}": "{label}需要修改：\n{total}",
   "{label}I’m done on my end.{total}": "{label}我这边做完了。{total}",
   "Sent to “{title}”": "已发给「{title}」",
-  "The agent will continue.": "Agent 会接着做。",
+  "The agent will continue.": "智能体会接着做。",
   "Message wasn’t sent": "没有发出去",
   "Saved to the task. The message wasn’t sent.": "已记下，但消息没有发出去",
-  "Open the conversation to tell the agent directly.": "请打开会话手动告诉 Agent。",
+  "Open the conversation to tell the agent directly.": "请打开会话手动告诉智能体。",
   "Saved to the task": "已记在任务里",
   "Open the project folder first, then mark the task complete.":
     "先打开项目文件夹处理；处理完再标记。",
@@ -8200,13 +8331,13 @@ export const zhCN: Readonly<Record<string, string>> = {
   " · Waiting {days} day": " · 等了 {days} 天",
   "Current situation:": "现在的情况：",
   Feedback: "修改意见",
-  "Message to the agent": "给 Agent 的话",
+  "Message to the agent": "给智能体的话",
   "Example: The opening is slow. Shorten the first 10 seconds.":
     "例如：开头太慢，前 10 秒缩短一点。",
-  "Add your decision for the agent (optional)": "写下你的决定（会发给 Agent，可不填）",
-  "Add a note for the agent (optional)": "补充一句（会发给 Agent，可不填）",
+  "Add your decision for the agent (optional)": "写下你的决定（会发给智能体，可不填）",
+  "Add a note for the agent (optional)": "补充一句（会发给智能体，可不填）",
   "Open conversation": "去会话处理",
-  "Tell the agent I’m done": "我处理好了，告诉 Agent",
+  "Tell the agent I’m done": "我处理好了，告诉智能体",
   "Send feedback": "发送修改意见",
   "Approve and continue": "这版可以，继续",
   "Describe what needs to change.": "说说哪里要改",
@@ -8239,7 +8370,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "{label} · {total}. This records a check command. User approval and deployment are separate.":
     "{label} · {total}。此项为检查命令记录，不代表用户验收或已部署。",
   "The file exists. Run checks and link the results to verify it.":
-    "文件存在不代表检查通过。完成检查后，由 Agent 关联相应执行记录。",
+    "文件存在不代表检查通过。完成检查后，由智能体关联相应执行记录。",
   "Video thumbnail for {name}": "视频缩略图 {name}",
   Artifacts: "产物",
   "Artifact scope": "产物范围",
@@ -8376,7 +8507,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "No continuation history for this conversation": "这个会话没有续聊记录",
   "Approve or deny the request": "批准或拒绝该请求",
   "The agent continues after approval or adapts after denial":
-    "批准后 Agent 继续执行；拒绝后由 Agent 调整方案",
+    "批准后智能体继续执行；拒绝后由智能体调整方案",
   "Something went wrong. Try again.": "操作失败，请重试。",
   "Reached ": "做到",
   "Blocked at ": "卡在",
@@ -8453,13 +8584,13 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Memory updated": "记忆已更新",
   "Project {projectId}": "项目 {projectId}",
   "Added by you": "用户添加",
-  "Agent proposal · {threadId}": "Agent 提案 · {threadId}",
+  "Agent proposal · {threadId}": "智能体提案 · {threadId}",
   "Edit and approve": "修改后批准",
   Reject: "拒绝",
   "Loading memory…": "正在加载记忆…",
   "Update the server to enable memory in this environment.": "此环境尚不支持记忆，请先升级服务器。",
   "This environment shares approved memories with all models. Agents can propose changes for your approval. A regular turn includes up to about 2,000 characters, newest first.":
-    "已批准的记忆由此环境统一提供给所有模型。Agent 只能提案，需你批准后才会生效。每次普通回合最多注入约 2,000 字符，优先最近更新。",
+    "已批准的记忆由此环境统一提供给所有模型。智能体只能提案，需你批准后才会生效。每次普通回合最多注入约 2,000 字符，优先最近更新。",
   "Pending approval": "待确认",
   "No pending proposals": "暂无待确认提案",
   "Add memory": "添加记忆",
@@ -9003,7 +9134,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Starting.": "启动中",
   "Waiting for task": "等待任务",
   "Working.": "工作中",
-  "Waiting for background tasks": "等待后台任务",
+  "Waiting for background tasks": "正在等待后台任务",
   "Just started": "刚开始",
   "Running for {minutes}m": "已运行 {minutes} 分",
   "Running for {hours}h{total}": "已运行 {hours} 时{total}",
@@ -9278,7 +9409,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Resolve pending approvals or questions before archiving the original conversation.":
     "原会话仍有待处理审批或输入请求，暂不能归档。",
   "The original conversation still has active subagents.":
-    "原会话仍有活跃的直接子 Agent，暂不能归档。",
+    "原会话仍有活跃的直接子智能体，暂不能归档。",
   "Disable its scheduled task before archiving the original conversation.":
     "原会话绑定了已启用的定时任务，请先到定时任务管理中处理。",
   "Couldn’t verify activity or scheduled tasks. The conversation wasn’t archived.":
@@ -9561,7 +9692,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Restore auto order": "恢复自动排序",
   "Delete…": "删除…",
   Handle: "去处理",
-  "Failed to stop thread": "停止任务失败",
+  "Failed to stop thread": "停止会话失败",
   "Used up · back {time}": "已用完 · {time} 恢复",
   "Used up": "已用完",
   "Runs out today · {gap}": "今天用完 · {gap}",
@@ -9771,26 +9902,26 @@ export const zhCN: Readonly<Record<string, string>> = {
     "天枢基于开源项目 T3 Code（pingdotgg/t3code，MIT 许可）修改而来。",
   "T3 Code open source fork credits license": "T3 Code 开源 分支 来源 致谢 许可",
   "No task board is connected.": "没有接入任务板。",
-  "Update agents automatically": "自动更新 Agent",
-  "auto update agents install new versions automatically": "自动 更新 Agent 安装 新版本",
+  "Update agents automatically": "自动更新智能体",
+  "auto update agents install new versions automatically": "自动 更新智能体安装 新版本",
   "Install the updates found above by itself, for agents that support one-click updates, while they have nothing running. Agents that update themselves or need manual steps are left alone.":
-    "对支持一键更新的 Agent，在它没有任务运行时自动安装上面检查到的更新。会自行更新或需要手动更新的 Agent 不受影响。",
-  "Reset automatic agent updates to default": "将自动更新 Agent 恢复默认",
+    "支持一键更新的智能体会在空闲时自动安装已发现的更新。自行更新或需要手动更新的智能体不受影响。",
+  "Reset automatic agent updates to default": "恢复智能体自动更新的默认设置",
   "{agent} wants to start a sub-session": "{agent} 想派一个子会话",
   "Don't start": "不派",
   "Change before starting": "修改",
   "Start sub-session": "派发",
   "Could not start sub-session": "无法派发子会话",
   "The agent asked for this sub-session. Change anything before it starts.":
-    "Agent 想派发这个子会话。派发前可以修改其中任意一项。",
+    "智能体想派发这个子会话。派发前可以修改其中任意一项。",
   "Thinking level": "思考等级",
-  "Confirm sub-sessions before they start": "子会话派发前确认",
+  "Confirm sub-sessions before they start": "子会话开始前先确认",
   "Show each sub-session an agent starts before it runs, so you can change its agent, model, thinking level or task, or decline it.":
-    "Agent 派发子会话前先给你预览，可以改派给哪个 Agent、模型、思考等级和任务，也可以不派。",
-  "Reset sub-session confirmation to default": "将子会话派发前确认恢复默认",
-  "sub-session delegate child agent confirm preview approve": "子会话 派发 确认 预览 Agent",
+    "智能体启动子会话前会先请你确认。你可以更换智能体、模型、思考强度或任务，也可以拒绝启动。",
+  "Reset sub-session confirmation to default": "恢复子会话启动确认的默认设置",
+  "sub-session delegate child agent confirm preview approve": "子会话 派发 确认 预览智能体",
   "Version {version}": "第 {version} 版",
-  "the agent": "agent",
+  "the agent": "智能体",
   you: "你",
   "Living plan": "计划",
   "Tianshu plan": "天枢计划",
@@ -9799,17 +9930,17 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Antigravity tasks": "Antigravity 任务",
   "Updated {time} by {who}": "{who} 更新于 {time}",
   "No plan yet. On multi-step work the agent keeps one here; you can start it too.":
-    "还没有计划。多步任务里 agent 会在这里维护计划，你也可以先写。",
+    "还没有计划。多步任务里智能体会在这里维护计划，你也可以先写。",
   "The plan changed while you were editing. Your text is kept; check the latest version and save again.":
     "你编辑时计划被改过了。你的修改还在，看过最新版后再保存。",
   "Loading the plan…": "正在读取计划…",
   "The plan this thread's agent keeps, for you and other agents to align on.":
-    "本会话 agent 维护的计划，你和其他 agent 都按它对齐。",
+    "由本会话的智能体维护计划，方便你和其他智能体了解进度。",
   "Read-only: Antigravity keeps these in its own task files.":
     "只读：这是 Antigravity 自己的任务文件。",
   "Could not read the plan: {error}": "读不到计划：{error}",
   "No plan yet.": "还没有计划。",
-  "the previous agent": "上一个 agent",
+  "the previous agent": "上一个智能体",
   Answered: "已回复",
   "Other answer": "其他答案",
   "Write your own answer…": "自己写一个答案…",
@@ -9855,7 +9986,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   Orchestrate: "编排",
   Orchestration: "编排模式",
   "One agent plans, another carries the plan out, and the planner reviews the result and sends it back until it passes.":
-    "一个 agent 做计划，另一个执行，规划方验收结果、不通过就打回，直到通过。",
+    "一个智能体做计划，另一个执行，规划方验收结果、不通过就打回，直到通过。",
   Planner: "规划方",
   Executor: "执行方",
   "Review rounds at most": "最多验收几轮",
@@ -9902,7 +10033,7 @@ export const zhCN: Readonly<Record<string, string>> = {
     "验收没有以 VERDICT: PASS、FAIL 或 BLOCKED 开头，编排已停止。",
   "New collaboration room": "新建协作室",
   "Agents talk here as equals. Hand a message to one with @name; it can hand it on to another. Nobody directs anybody else.":
-    "各个 agent 在这里平等交流。用 @名字 把话交给某一位，它也可以再交给另一位，没有谁指挥谁。",
+    "各个智能体在这里平等交流。用 @名字 把话交给某一位，它也可以再交给另一位，没有谁指挥谁。",
   "Room name": "协作室名称",
   "Good at": "擅长",
   "e.g. thorough, good at planning": "例如：考虑周全，适合做规划",
@@ -9912,7 +10043,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Turns after one message at most": "一条消息最多引出几轮发言",
   "Open the room": "开协作室",
   "Choose a project for the room.": "请为协作室选一个项目。",
-  "An agent has no model to pick yet.": "有个 agent 暂时没有可选的模型。",
+  "An agent has no model to pick yet.": "有个智能体暂时没有可选的模型。",
   "Could not open the room.": "没能开成协作室。",
   working: "发言中",
   next: "下一位",
@@ -10000,7 +10131,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Has a question for you": "有问题问你",
   "Answer in its session": "去它的会话回答",
   "The agent process is gone; stop or restart the member to respond.":
-    "agent 进程已不在，停止或重启这位成员后才能回应。",
+    "智能体进程已不在，停止或重启这位成员后才能回应。",
   "Failed to submit approval decision.": "提交批准结果失败。",
   "{count} replies": "发言 {count} 次",
   "Mention {name} in the composer": "在输入框里 @{name}",
@@ -10122,7 +10253,7 @@ export const zhCN: Readonly<Record<string, string>> = {
     "收藏任意图示，沉淀到你的思维模型库。",
   "Explain selection with Vibe Learning": "用 Vibe Learning 图解这段内容",
   "Default follows the current conversation model. Turn on to pin any imported Agent model or custom Text Generator for sidebar explanations.":
-    "默认跟随当前对话所用的模型；开启后可固定任意已导入 Agent 模型或自定义文本生成器用于侧栏图解。",
+    "默认跟随当前对话所用的模型；开启后可固定任意已导入智能体模型或自定义文本生成器用于侧栏图解。",
   "Reset Vibe Learning model to follow conversation": "重置 Vibe Learning 模型为跟随当前对话",
   "Connect an environment to choose its Vibe Learning model.":
     "请先连接环境，再选择 Vibe Learning 模型。",
@@ -10330,7 +10461,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Interject executor": "给执行方插话",
   Interject: "插话",
   "Add role": "添加角色",
-  "Ask agent to design a workflow": "让当前 Agent 设计动态工作流",
+  "Ask agent to design a workflow": "让当前智能体设计动态工作流",
   "Confirm & run": "确认执行",
   "Delete workflow": "删除工作流",
   "Dynamic workflows": "动态工作流",
@@ -10339,15 +10470,15 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Logs & output": "运行日志与输出",
   "Max concurrency": "最大并发数",
   "New workflow": "新建工作流",
-  "No agent steps were run.": "未运行任何 Agent 步骤。",
+  "No agent steps were run.": "未运行任何智能体步骤。",
   "No saved workflows yet. Ask the agent to propose one, or save any finished workflow as a reusable template.":
-    "还没有已保存的工作流。可以让当前 Agent 设计一个，或把跑完的工作流存成模板。",
+    "还没有已保存的工作流。可以让当前智能体设计一个，或把跑完的工作流存成模板。",
   "Please design a dynamic Python workflow for this task and propose it via `propose_workflow` with suitable role slots so I can review and run it.":
     "请为当前任务设计一个动态 Python 工作流，并通过 `propose_workflow` 工具附带建议的角色槽位提议出来，方便我核对调整并确认执行。",
   "Preparing workflow steps...": "正在准备工作流步骤…",
   "Remove role": "移除角色",
   "Reusable parallel/pipeline scripts with customizable Agent & Model role slots.":
-    "可复用的并行/流水线脚本，支持自由指定每个角色的 Agent 与模型。",
+    "可复用的并行/流水线脚本，支持自由指定每个角色的智能体与模型。",
   "Role name": "角色名称",
   "Role slots": "角色槽位",
   "Run directly without confirmation next time": "下次直接执行（免确认）",
@@ -10383,19 +10514,94 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Message the swarm (@member or @all)...": "输入消息（用 @成员ID 或 @all 唤醒对应成员）...",
   "Swarm teams": "蜂群协作",
   "Let the coordinator propose an editable multi-agent team card, or assemble a swarm with a shared message board.":
-    "让主协调者生成可自由调整的蜂群编队卡片，或手动组建带共享留言板的多 Agent 协作团队。",
+    "让主协调者生成可自由调整的蜂群编队卡片，或手动组建带共享留言板的多智能体协作团队。",
   "Please propose a Swarm team via propose_swarm (do not start directly). List the member roles, responsibilities, and recommended agents/models on an editable card for me to confirm.":
-    "请先通过 propose_swarm 为当前任务设计一个蜂群协作方案（不要直接启动），列出各成员角色、分工和推荐的 Agent/模型，弹出卡片等我确认和调整后再执行。",
-  "Ask agent to propose a swarm": "让当前 Agent 设计蜂群编队",
+    "请先通过 propose_swarm 为当前任务设计一个蜂群协作方案（不要直接启动），列出各成员角色、分工和推荐的智能体/模型，弹出卡片等我确认和调整后再执行。",
+  "Ask agent to propose a swarm": "让当前智能体设计蜂群编队",
   "Assemble swarm manually": "手动组建蜂群",
   "No active or past swarms yet. Ask the coordinator to propose a team or assemble one manually.":
-    "暂无进行中或历史蜂群。可让当前 Agent 先提议编队，或手动组建。",
+    "暂无进行中或历史蜂群。可让当前智能体先提议编队，或手动组建。",
   "{count} board messages": "{count} 条留言",
   "e.g. Parallel feature & review": "例如：功能实现与并发审查",
   "Team members": "团队成员",
   "Swarm launched": "蜂群已启动",
   Swarm: "蜂群",
   "Swarm ({count})": "蜂群（{count}）",
+  "Local network": "局域网",
+  "Tailscale IP": "Tailscale 地址",
+  "Custom HTTPS": "自定义加密连接",
+  "Custom endpoint": "自定义连接地址",
+  commented: "评论于",
+  "Handoff notes": "交接记录",
+  "Git worktree": "Git 工作树",
+  "Upload rejected ({status})": "上传被拒绝（状态码 {status}）",
+  "Upload cancelled": "已取消上传",
+  "This connection cannot upload attachments.": "当前连接不允许上传附件。",
+  "Unsupported image format.": "不支持这种图片格式。",
+  "File exceeds the {limit} limit.": "文件大小超出 {limit} 的限制。",
+  "Empty files cannot be attached.": "不能添加空文件。",
+  "Archive {count} thread?": "要归档 {count} 个会话吗？",
+  "Guest request": "访客请求",
+  "Input needed": "需要你回复",
+  "Choose what to show": "选择要显示的内容",
+  "Add to another machine": "添加到另一台设备",
+  "Usage breakdown by time": "分时用量明细",
+  "{account}: {percent}% left": "{account} 剩余 {percent}%",
+  "{count} reset credit banked": "已积累 {count} 次重置机会",
+  "API token": "接口令牌",
+  Question: "问题",
+  "Choose an option.": "请选择一项。",
+  "{file}: too large": "{file} 文件过大",
+  "Permission status unavailable": "无法获取权限状态",
+  "This connection cannot change device settings.": "当前连接无权修改设备设置。",
+  "Choose model": "选择模型",
+  "Choose models": "选择多个模型",
+  "Model picker is disabled": "模型选择器已停用",
+  "Model: {model}": "模型：{model}",
+  "{count} more": "另有 {count} 个",
+  "{provider} is unavailable in this thread. Start a new thread to switch providers.":
+    "本会话无法使用 {provider}。请新建会话后切换模型通道。",
+  "Set up {provider}": "设置 {provider}",
+  "Disabled in settings.": "已在设置中停用。",
+  "Not ready": "未就绪",
+  "No effort levels": "没有可选的思考强度",
+  'Your prompt contains "ultrathink" in the text. Remove it to change this option.':
+    "提示词中包含“ultrathink”。请先移除这个词，再修改此选项。",
+  "Reasoning Effort": "推理强度",
+  "Service Tier": "服务档位",
+  "Cyber Access": "网络安全访问权限",
+  "Extra high": "超高",
+  Xhigh: "超高",
+  Max: "最高",
+  Ultra: "极致",
+  Adaptive: "自适应",
+  Ultrathink: "深度思考",
+  Ultracode: "多智能体编程",
+  "Session Mode": "会话模式",
+  "Session mode": "会话模式",
+  "Bypass Permissions": "跳过权限确认",
+  "Auto-approve tools": "自动批准工具调用",
+  "Read Only": "只读",
+  "Read-only": "只读",
+  "Accept Edits": "接受编辑",
+  "Plan Mode": "规划模式",
+  "Even faster, more expensive": "速度更快，费用更高",
+  "Faster, more expensive": "速度更快，费用更高",
+  "xhigh effort plus multi-agent workflow orchestration": "以超高思考强度协调多个智能体工作",
+  "Set the service tier T3 Code sends with provider requests":
+    "设置天枢向模型通道发送请求时使用的服务档位",
+  "Session mode advertised by the ACP agent.": "智能体提供的会话模式。",
+  "Use $frontend-design to fix the flaky test in {testFile} and align the header with {settingsFile} before shipping.":
+    "请使用 $frontend-design 修复 {testFile} 中时好时坏的测试，并在发布前将页眉与 {settingsFile} 对齐。",
+  "ready in": "启动耗时",
+  "Local:": "本机：",
+  "Network:": "局域网：",
+  "85 passed": "通过 85 项",
+  "2 warnings": "2 条警告",
+  "0 failed": "失败 0 项",
+  READY: "已就绪",
+  "watching for changes, press": "正在监听文件变化，按",
+  "to quit": "退出",
   "Archive threads with no activity for over 30 days": "超过 30 天没有活动的会话自动归档",
   "Only archives, never deletes. Restore any thread from Archived threads.":
     "只归档、不删除，可随时在“已归档会话”里恢复。",

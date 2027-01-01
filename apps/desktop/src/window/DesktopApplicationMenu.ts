@@ -10,12 +10,10 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
-import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
-import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { currentLocale, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { localizeApplicationMenu } from "./menuLocale.ts";
@@ -189,8 +187,6 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
 export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const electronApp = yield* ElectronApp.ElectronApp;
-  const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
   const context = yield* Effect.context<DesktopApplicationMenuRuntimeServices>();
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
@@ -255,6 +251,17 @@ export const make = Effect.gen(function* () {
               void openPocketPanel();
             },
           },
+          ...(Electron.app?.isPackaged
+            ? [
+                {
+                  label: "登录电脑时打开天枢",
+                  type: "checkbox" as const,
+                  checked: Electron.app.getLoginItemSettings().openAtLogin,
+                  click: (item: Electron.MenuItem) =>
+                    Electron.app.setLoginItemSettings({ openAtLogin: item.checked }),
+                },
+              ]
+            : []),
           { type: "separator" },
           { role: "services", label: m(msg("Services", { $context: "macOS app menu item" })) },
           { type: "separator" },
@@ -428,36 +435,14 @@ export const make = Effect.gen(function* () {
         ],
       },
     );
-    const settingsService = yield* Effect.serviceOption(
-      DesktopClientSettings.DesktopClientSettings,
-    );
-    const settings = Option.isSome(settingsService)
-      ? yield* settingsService.value.get.pipe(Effect.orElseSucceed(() => Option.none()))
-      : Option.none();
-    const language = Option.isSome(settings) ? settings.value.language : "system";
-    const app = yield* Effect.serviceOption(ElectronApp.ElectronApp);
-    const systemLanguage = Option.isSome(app) ? yield* app.value.systemLocale : "en";
-    const locale = (language === "system" ? systemLanguage : language).startsWith("zh")
-      ? "zh-CN"
-      : "en";
+    // Use the catalog that produced this template, including the first-run default.
+    const locale = currentLocale() === "zh" ? "zh-CN" : "en";
     yield* electronMenu.setApplicationMenu(localizeApplicationMenu(template, locale));
   }).pipe(Effect.withSpan("desktop.menu.configure"));
 
-  // Load the saved language before the first build so the menu never starts in English.
-  const applySavedLanguage = Effect.gen(function* () {
-    if (Option.isNone(clientSettings)) return;
-    const saved = yield* clientSettings.value.get.pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isSome(saved)) {
-      yield* applyLanguage(saved.value.language).pipe(
-        Effect.provideService(ElectronApp.ElectronApp, electronApp),
-      );
-    }
-  });
-
   let rebuildsOnLocaleChange = false;
   return DesktopApplicationMenu.of({
-    configure: applySavedLanguage.pipe(
-      Effect.andThen(configure),
+    configure: configure.pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           if (rebuildsOnLocaleChange) return;

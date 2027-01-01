@@ -21,18 +21,20 @@ const PREVIEW_SKILLS: ReadonlyArray<ServerProviderSkill> = [
   { name: "frontend-design", path: ".agents/skills/frontend-design/SKILL.md", enabled: true },
 ];
 
-const PROMPT_PREVIEW_TEXT =
-  "Use $frontend-design to fix the flaky test in " +
-  "[surface.test.ts](apps/web/src/terminal/ghostty/surface.test.ts) and align the header with " +
-  "[SettingsPanels.tsx](apps/web/src/components/settings/SettingsPanels.tsx) before shipping.";
-
 function noop() {}
 
 export function PromptFontPreview() {
   const gt = useGT();
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
-  const [prompt, setPrompt] = useState(PROMPT_PREVIEW_TEXT);
-  const [cursor, setCursor] = useState(PROMPT_PREVIEW_TEXT.length);
+  const initialText = gt(
+    "Use $frontend-design to fix the flaky test in {testFile} and align the header with {settingsFile} before shipping.",
+    {
+      testFile: "[surface.test.ts](apps/web/src/terminal/ghostty/surface.test.ts)",
+      settingsFile: "[SettingsPanels.tsx](apps/web/src/components/settings/SettingsPanels.tsx)",
+    },
+  );
+  const [prompt, setPrompt] = useState(initialText);
+  const [cursor, setCursor] = useState(initialText.length);
   const onChange = (nextValue: string, nextCursor: number) => {
     setPrompt(nextValue);
     setCursor(nextCursor);
@@ -134,21 +136,6 @@ export function CodeFontPreview() {
 
 const TERMINAL_PROMPT =
   "\x1b[1;32m→\x1b[0m \x1b[1;36mt3code\x1b[0m \x1b[1;34mgit:(\x1b[1;31mmain\x1b[1;34m)\x1b[0m \x1b[1;33m✗\x1b[0m ";
-const TERMINAL_PREVIEW_TRANSCRIPT =
-  `${TERMINAL_PROMPT}vpr dev\r\n` +
-  "\r\n" +
-  "  \x1b[1;32mVITE\x1b[0m \x1b[32mv7.1.1\x1b[0m  \x1b[2mready in\x1b[0m \x1b[1m1.24s\x1b[0m\r\n" +
-  "\r\n" +
-  "  \x1b[32m→\x1b[0m  \x1b[2mLocal:\x1b[0m    \x1b[4;36mhttp://127.0.0.1:5173/\x1b[0m\r\n" +
-  "  \x1b[32m→\x1b[0m  \x1b[2mNetwork:\x1b[0m  \x1b[4;36mhttp://192.168.1.24:5173/\x1b[0m\r\n" +
-  "\r\n" +
-  "  \x1b[32m✓ 85 passed\x1b[0m   \x1b[33m△ 2 warnings\x1b[0m   \x1b[31m✗ 0 failed\x1b[0m\r\n" +
-  "\r\n" +
-  "  \x1b[42;30m READY \x1b[0m \x1b[2mwatching for changes, press\x1b[0m \x1b[1mq\x1b[0m \x1b[2mto quit\x1b[0m\r\n" +
-  "\r\n" +
-  TERMINAL_PROMPT;
-const TERMINAL_PREVIEW_ROWS = TERMINAL_PREVIEW_TRANSCRIPT.split("\r\n").length;
-
 function previewTerminalFont(family: string, size: number): { family?: string; size: number } {
   const trimmed = family.trim();
   return trimmed.length > 0 ? { family: trimmed, size } : { size };
@@ -156,6 +143,39 @@ function previewTerminalFont(family: string, size: number): { family?: string; s
 
 export function TerminalFontPreview({ family, size }: { family: string; size: number }) {
   const gt = useGT();
+  const transcript =
+    `${TERMINAL_PROMPT}vpr dev\r\n` +
+    "\r\n" +
+    "  \x1b[1;32mVITE\x1b[0m \x1b[32mv7.1.1\x1b[0m  \x1b[2m" +
+    gt("ready in") +
+    "\x1b[0m \x1b[1m1.24s\x1b[0m\r\n" +
+    "\r\n" +
+    "  \x1b[32m→\x1b[0m  \x1b[2m" +
+    gt("Local:") +
+    "\x1b[0m    \x1b[4;36mhttp://127.0.0.1:5173/\x1b[0m\r\n" +
+    "  \x1b[32m→\x1b[0m  \x1b[2m" +
+    gt("Network:") +
+    "\x1b[0m  \x1b[4;36mhttp://192.168.1.24:5173/\x1b[0m\r\n" +
+    "\r\n" +
+    "  \x1b[32m✓ " +
+    gt("85 passed") +
+    "\x1b[0m   \x1b[33m△ " +
+    gt("2 warnings") +
+    "\x1b[0m   \x1b[31m✗ " +
+    gt("0 failed") +
+    "\x1b[0m\r\n" +
+    "\r\n" +
+    "  \x1b[42;30m " +
+    gt("READY") +
+    " \x1b[0m \x1b[2m" +
+    gt("watching for changes, press") +
+    "\x1b[0m \x1b[1mq\x1b[0m \x1b[2m" +
+    gt("to quit") +
+    "\x1b[0m\r\n" +
+    "\r\n" +
+    TERMINAL_PROMPT;
+  const rows = transcript.split("\r\n").length;
+
   const mountRef = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<GhosttyTerminalSurface | null>(null);
   const [initialFont] = useState(() => previewTerminalFont(family, size));
@@ -170,10 +190,10 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
       if (!mount) return;
       // The border sits inside the box's height and is not part of the terminal's grid.
       const border = mount.offsetHeight - mount.clientHeight;
-      mount.style.height = `${surface.heightForRows(TERMINAL_PREVIEW_ROWS) + border}px`;
+      mount.style.height = `${surface.heightForRows(rows) + border}px`;
       surface.fit();
     });
-  }, [surface, family, size]);
+  }, [surface, family, size, rows]);
 
   // Palette changes may preserve light/dark mode; re-read terminal tokens for every theme change.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes theme tokens read from the DOM's computed styles into the Ghostty preview surface
@@ -229,7 +249,7 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
         return;
       }
       created = next;
-      next.write(TERMINAL_PREVIEW_TRANSCRIPT);
+      next.write(transcript);
       setSurface(next);
     });
 

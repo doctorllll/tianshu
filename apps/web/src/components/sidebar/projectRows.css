@@ -1,0 +1,131 @@
+/* The project caret and icon occupy the same two columns with or without a status. */
+[data-project-tree] {
+  container: project-tree / inline-size;
+  --project-name-inset: calc(
+    var(--sidebar-row-content-inset) + 1.75rem + 2 * var(--sidebar-control-gap)
+  );
+}
+[data-project-tree] [data-project-icon] {
+  inline-size: 1rem;
+  justify-content: center;
+}
+[data-project-tree] [data-sidebar="menu-sub"] {
+  /* Use the project title as the text column. Marks stay in the icon area. */
+  --project-gutter: var(--project-name-inset);
+  margin-inline: 0;
+  border-inline: 0;
+  padding-inline: 0;
+  overflow: visible;
+}
+[data-project-tree] [data-project-empty],
+[data-project-tree] [data-sidebar="menu-sub-item"] > [data-sidebar="menu-sub-button"] {
+  padding-inline-start: var(--project-gutter);
+  translate: none;
+}
+[data-project-tree] [data-thread-title-line] {
+  position: relative;
+}
+[data-project-tree] [data-thread-marks] {
+  position: absolute;
+  inset-inline-end: calc(100% + 0.375rem);
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 0.125rem;
+  min-inline-size: 0.875rem;
+  max-inline-size: calc(var(--project-gutter) - 0.5rem);
+}
+[data-project-tree] [data-thread-marks] [role="img"] > span:last-child:not(:only-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-project-tree] [data-thread-marks] [role="img"] {
+  min-width: 0;
+}
+[data-project-tree] [data-thread-marks] [role="img"] > span:first-child {
+  flex-shrink: 0;
+}
+[data-project-tree] [data-thread-tools] {
+  gap: 0.25rem;
+}
+[data-project-tree] [data-thread-time] {
+  min-inline-size: 1.5rem;
+}
+@media (hover: hover) and (min-width: 768px) {
+  [data-project-tree]
+    [data-thread-item]:not(:hover, :focus-within)
+    [data-active="false"]
+    [data-thread-provider] {
+    display: none;
+  }
+}
+@container project-tree (max-width: 14rem) {
+  [data-project-tree] [data-thread-item] > [data-sidebar="menu-sub-button"] {
+    gap: 0.25rem;
+    padding-inline-end: 0.25rem;
+  }
+}
+
+/* The folder variant of the desktop sidebar has a favicon and no leading caret. */
+[data-project-folder-rooms],
+[data-project-folder-thread] {
+  /* Match the folder header's leading inset, 1rem favicon and 0.625rem gap. */
+  --project-gutter: calc(var(--sidebar-row-content-inset) + 1.625rem);
+}
+[data-project-folder-thread] {
+  padding-inline-start: var(--project-gutter);
+}
+[data-project-folder-thread] [data-folder-draft] {
+  position: absolute;
+  inset-inline-start: calc(var(--project-gutter) - 1.25rem);
+}
+
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-row] {
+  border-radius: 0.375rem;
+  padding-inline-end: 0.25rem;
+}
+[data-alma] [data-project-tree] [data-project-room-row] {
+  border-radius: var(--alma-row-radius, 0.375rem);
+}
+[data-alma] [data-project-tree] [data-project-room-row]:has([aria-current="page"]) {
+  background: var(--alma-sidebar-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--alma-foreground) 7%, transparent);
+}
+[data-alma-go] [data-project-tree] [data-project-room-row]:has([aria-current="page"]) {
+  background: var(--ag-row-selected);
+}
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-row]:hover {
+  background: var(--sidebar-row-hover);
+}
+:is([data-project-tree], [data-project-folder-rooms])
+  [data-project-room-row]:has([aria-current="page"]) {
+  background: var(--sidebar-row-active);
+}
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-open] {
+  background: transparent;
+}
+:is([data-project-tree], [data-project-folder-rooms])
+  :is([data-project-room-open], [data-project-room-archive], [data-project-room-child]) {
+  position: relative;
+  padding-inline-start: var(--project-gutter);
+}
+:is([data-project-tree], [data-project-folder-rooms])
+  :is([data-project-room-open], [data-project-room-archive], [data-project-room-child])
+  > svg {
+  position: absolute;
+  inset-inline-start: calc(var(--project-gutter) - 1.25rem);
+  inline-size: 0.875rem;
+}
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-child] {
+  --project-gutter-child: calc(var(--project-gutter) + 1rem);
+  padding-inline-start: var(--project-gutter-child);
+}
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-child] > svg {
+  inset-inline-start: calc(var(--project-gutter-child) - 1.25rem);
+}
+:is([data-project-tree], [data-project-folder-rooms]) [data-project-room-subtasks] {
+  justify-content: end;
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 2rem;
+}

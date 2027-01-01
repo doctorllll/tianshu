@@ -109,16 +109,18 @@ export function SettingsScopeProvider({
   onChange,
   children,
   singleEnvironment = false,
+  defaultToOneMachine = false,
   deviceOnly = false,
 }: {
   singleEnvironment?: boolean;
+  defaultToOneMachine?: boolean;
   /** The page hides the scope picker, so its client settings save for this device. */
   deviceOnly?: boolean;
   search: SettingsScopeSearch;
   onChange: (next: SettingsScopeSearch) => void;
   children: ReactNode;
 }) {
-  const resolved = useResolvedSettingsScope(search, singleEnvironment);
+  const resolved = useResolvedSettingsScope(search, singleEnvironment || defaultToOneMachine);
   const value = { ...resolved, singleEnvironment, deviceOnly, selectScope: onChange };
   return <SettingsScopeContext value={value}>{children}</SettingsScopeContext>;
 }

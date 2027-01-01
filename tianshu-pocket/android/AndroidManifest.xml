@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.tianshu.pocket"
-    android:versionName="0.5.2" android:versionCode="7">
+    android:versionName="0.8.2" android:versionCode="15">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.CAMERA"/>
@@ -9,6 +9,18 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="http" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="https" />
+    </intent>
+  </queries>
   <application android:label="天枢随行" android:icon="@drawable/ic_launcher"
       android:theme="@android:style/Theme.Material.Light.NoActionBar"
       android:allowBackup="false" android:usesCleartextTraffic="false"
@@ -21,6 +33,11 @@
       </intent-filter>
     </activity>
     <activity android:name=".ScannerActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <activity android:name=".RemoteActivity" android:exported="false"
+        android:windowSoftInputMode="adjustResize" android:label="天枢随行"
+        android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"/>
+    <activity android:name=".MachinesActivity" android:exported="false"
+        android:windowSoftInputMode="adjustResize" android:label="管理电脑"/>
     <service android:name=".WatchService" android:foregroundServiceType="dataSync" android:exported="false" />
     <provider android:name=".ApkProvider" android:authorities="cn.tianshu.pocket.apk"
         android:exported="false" android:grantUriPermissions="true" />

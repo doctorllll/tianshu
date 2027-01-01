@@ -56,6 +56,12 @@ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    pocketDraftId?: string;
+  }
+}
+
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
 
@@ -110,6 +116,10 @@ export function createNewThreadHandler(router: AnyRouter) {
       prompt?: string;
       /** Always create a fresh local draft, preserving any populated draft. */
       forceNew?: boolean;
+      /** A fresh draft must have its explicit routing and model before its composer mounts. */
+      prepareNewDraft?: (draftId: DraftId, threadId: ThreadId) => void;
+      pocket?: boolean;
+      preserveDraft?: (draftId: DraftId) => boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -458,6 +468,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         return { draftId: racedDraft.draftId, threadId: racedDraft.threadId };
       }
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
+        ...(racedDraft && options?.preserveDraft?.(racedDraft.draftId)
+          ? { preservePreviousDraft: true }
+          : {}),
         threadId,
         createdAt,
         branch: options?.branch ?? null,
@@ -496,9 +509,11 @@ export function createNewThreadHandler(router: AnyRouter) {
         }
       }
       seedPrompt(draftId);
+      if (options?.forceNew) options.prepareNewDraft?.(draftId, threadId);
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },
+        ...(options?.pocket ? { state: { pocketDraftId: draftId } } : {}),
         replace: options?.replace ?? false,
       });
       return { draftId, threadId };

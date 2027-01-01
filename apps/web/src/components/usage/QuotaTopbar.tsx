@@ -42,6 +42,8 @@ import {
   quotaShownIds,
   quotaState,
   quotaWindow,
+  quotaWindowPairs,
+  quotaWindows,
   type QuotaAccount,
   type QuotaDisplayAccount,
   type QuotaPreferences,
@@ -343,8 +345,14 @@ export function QuotaTopbarView({
       )}
       <div className={styles["quota-chips"]}>
         {selected.map((account) => {
-          const window = quotaWindow(account, preferences),
-            status = quotaState(account, window, now);
+          // An account can show several windows at once (Antigravity: Gemini 5-hour and weekly).
+          const shownWindows = quotaWindows(account, preferences),
+            window = shownWindows[0] ?? null,
+            status = quotaState(account, window, now),
+            moreWindows = shownWindows.slice(1).map((w) => ({
+              window: w,
+              status: quotaState(account, w, now),
+            }));
           const checkedAt = Date.parse(account.limits?.checkedAt ?? "");
           const readTime =
             status.state === "stale" && Number.isFinite(checkedAt)
@@ -357,12 +365,15 @@ export function QuotaTopbarView({
               ? copy("Temporarily unreadable")
               : status.state !== "current"
                 ? copy("Readings expired · {time}", {
+                    // The clock time plus how long ago, so an old reading is not taken as current.
                     time: Number.isFinite(checkedAt)
-                      ? new Date(checkedAt).toLocaleTimeString(readUiLocale(), {
+                      ? `${new Date(checkedAt).toLocaleTimeString(readUiLocale(), {
                           hour: "2-digit",
                           minute: "2-digit",
                           hourCycle: "h23",
-                        })
+                        })} · ${copy("{count} minutes ago", {
+                          count: Math.max(0, Math.floor((now - checkedAt) / 60_000)),
+                        })}`
                       : copy("Unknown time"),
                   })
                 : null;
@@ -399,12 +410,23 @@ export function QuotaTopbarView({
                 }
               >
                 {compact ? (
-                  <QuotaIcon
-                    account={account}
-                    remaining={status.remaining}
-                    dim={status.state !== "current"}
-                    decorative
-                  />
+                  <>
+                    <QuotaIcon
+                      account={account}
+                      remaining={status.remaining}
+                      dim={status.state !== "current"}
+                      decorative
+                    />
+                    {moreWindows.map(({ window: w, status: s }) => (
+                      <QuotaIcon
+                        key={`${w.kind}:${w.id}`}
+                        account={account}
+                        remaining={s.remaining}
+                        dim={s.state !== "current"}
+                        decorative
+                      />
+                    ))}
+                  </>
                 ) : (
                   <>
                     <QuotaIcon
@@ -421,6 +443,11 @@ export function QuotaTopbarView({
                     <span className={styles["quota-chip-value"]}>
                       {status.remaining === null ? "–" : `${status.remaining}%`}
                     </span>
+                    {moreWindows.map(({ window: w, status: s }) => (
+                      <span key={`${w.kind}:${w.id}`} className={styles["quota-chip-value"]}>
+                        {s.remaining === null ? "–" : `${s.remaining}%`}
+                      </span>
+                    ))}
                     {!sharedWindow && window ? (
                       <span className={styles["quota-chip-window"]}>
                         {windowName(window, true)}
@@ -446,6 +473,16 @@ export function QuotaTopbarView({
                       {status.remaining === null ? "–" : `${status.remaining}%`}
                       {resetAt ? ` · ${resetAt}` : ""}
                     </span>
+                    {moreWindows.map(({ window: w, status: s }) => {
+                      const reset = resetLabel(w, now, true);
+                      return (
+                        <span key={`${w.kind}:${w.id}`}>
+                          {`${windowName(w)} · `}
+                          {s.remaining === null ? "–" : `${s.remaining}%`}
+                          {reset ? ` · ${reset}` : ""}
+                        </span>
+                      );
+                    })}
                     {staleText ? <span className="text-muted-foreground">{staleText}</span> : null}
                   </div>
                 ) : (
@@ -567,10 +604,20 @@ export function QuotaTopbarView({
             {view === "settings" ? (
               <>
                 <div className={styles["quota-list"]}>
-                  {[...selected, ...accounts.filter((a) => !pins.includes(a.id))].map((account) => {
+                  {/* An account the open thread follows is in both lists until it is pinned; one row each. */}
+                  {[
+                    ...new Map(
+                      [...selected, ...accounts.filter((a) => !pins.includes(a.id))].map((a) => [
+                        a.id,
+                        a,
+                      ]),
+                    ).values(),
+                  ].map((account) => {
                     const checked = pins.includes(account.id),
                       index = pins.indexOf(account.id),
-                      window = quotaWindow(account, preferences);
+                      shownWindows = quotaWindows(account, preferences),
+                      shownKey = shownWindows.map((w) => `${w.kind}:${w.id}`).join(","),
+                      windowPairs = quotaWindowPairs(account);
                     return (
                       <div className={styles["quota-pick"]} key={account.id}>
                         <Checkbox
@@ -590,12 +637,13 @@ export function QuotaTopbarView({
                               </small>
                             </span>
                           </label>
-                          {checked && account.limits?.windows.length ? (
+                          {(checked || selected.some((s) => s.id === account.id)) &&
+                          account.limits?.windows.length ? (
                             <UsageSegments
                               aria-label={
                                 copy("Quota window ") + account.title + " · " + account.alias
                               }
-                              value={window ? [`${window.kind}:${window.id}`] : []}
+                              value={shownKey ? [shownKey] : []}
                               onValueChange={(values) => {
                                 if (values[0])
                                   update({
@@ -603,11 +651,28 @@ export function QuotaTopbarView({
                                   });
                               }}
                             >
+                              {windowPairs.map((pair) => {
+                                const pairKey = pair.map((w) => `${w.kind}:${w.id}`).join(",");
+                                return (
+                                  <Toggle
+                                    key={pairKey}
+                                    value={pairKey}
+                                    aria-pressed={shownKey === pairKey}
+                                  >
+                                    {pair
+                                      .map(
+                                        (w) =>
+                                          `${windowName(w)} ${Math.round(100 - w.usedPercent)}%`,
+                                      )
+                                      .join(" + ")}
+                                  </Toggle>
+                                );
+                              })}
                               {account.limits.windows.map((w) => (
                                 <Toggle
                                   key={`${w.kind}:${w.id}`}
                                   value={`${w.kind}:${w.id}`}
-                                  aria-pressed={window === w}
+                                  aria-pressed={shownKey === `${w.kind}:${w.id}`}
                                 >
                                   {windowName(w)} · {Math.round(100 - w.usedPercent)}%
                                 </Toggle>

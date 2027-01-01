@@ -44,6 +44,7 @@ import {
   releasePendingUpload,
 } from "../components/chat/uploadAttachmentFile";
 import { NativeDrafts } from "./nativeDrafts";
+import { stageNativeOpening } from "./nativeOperation";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useHerdrChatSurfaceStore } from "./nativeChatSurfaceStore";
 
@@ -77,7 +78,12 @@ const Context = createContext<{
   canControl: boolean;
   pending: Action["kind"] | null;
   actionIssue: Issue | null;
-  operate: (action: Action, opening?: string, filesKey?: string) => Promise<boolean>;
+  operate: (
+    action: Action,
+    opening?: string,
+    filesKey?: string,
+    openingThreadKey?: string,
+  ) => Promise<boolean>;
   files: ReadonlyMap<string, readonly PickedFile[]>;
   canAttach: boolean;
   setFiles: (key: string, files: readonly PickedFile[]) => void;
@@ -394,7 +400,12 @@ function ObservationSession({
     );
     return reply._tag === "Success" ? reply.value.conversation : undefined;
   };
-  const operate = async (action: Action, opening?: string, filesKey?: string) => {
+  const operate = async (
+    action: Action,
+    opening?: string,
+    filesKey?: string,
+    openingThreadKey?: string,
+  ) => {
     const picked = filesKey ? (files.get(filesKey) ?? []) : [];
     if (picked.length && !canAttach) {
       setActionIssue({ key: slot, reason: "attachment" });
@@ -436,10 +447,16 @@ function ObservationSession({
     if (chat) {
       if (action.kind === "resume" && at === router.state.location) setScreenFor(null);
       if (action.kind === "start" && opening) {
-        drafts.set(draftKey(environmentId, result, "direct"), opening);
-        if (picked.length) setFiles(draftKey(environmentId, result, "direct"), picked);
-        if (at === router.state.location)
-          drafts.set(draftKey(environmentId, result, "opening"), opening);
+        const direct = draftKey(environmentId, result, "direct");
+        stageNativeOpening({
+          drafts,
+          direct,
+          intent: draftKey(environmentId, result, "opening"),
+          source: openingThreadKey,
+          opening,
+          arm: at === router.state.location,
+        });
+        if (picked.length) setFiles(direct, picked);
       }
       const title =
         opening ?? (action.kind === "send" || action.kind === "delegate" ? action.text : null);

@@ -1,3 +1,4 @@
+import { modelOptionText } from "./ModelOptionText";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useUiText } from "~/i18n/useUiText";
@@ -220,7 +221,7 @@ export function CosmicEffortSlider(props: {
       if (!overlay) return;
       const rect = wrap.getBoundingClientRect();
       const scale = layoutW > 0 ? rect.width / layoutW : 1;
-      popup ??= wrap.closest<HTMLElement>('[data-slot="popover-popup"]');
+      if (!popup) popup = wrap.closest<HTMLElement>('[data-slot="popover-popup"]');
       const opacity = popup ? getComputedStyle(popup).opacity : "1";
       const left = (rect.left - OVER_X * scale).toFixed(2);
       const top = (rect.top - OVER_Y * scale).toFixed(2);
@@ -567,7 +568,7 @@ export function CosmicEffortSlider(props: {
             style={{ background: activeColor, boxShadow: `0 0 8px ${activeColor}` }}
           />
           <span className="truncate" data-cosmic-level-heading>
-            {uiText("Reasoning effort · {level}", { level: uiText(levelLabel) })}
+            {uiText("Reasoning effort · {level}", { level: modelOptionText(levelLabel) })}
           </span>
         </b>
       </div>
@@ -589,7 +590,7 @@ export function CosmicEffortSlider(props: {
           aria-valuemin={0}
           aria-valuemax={count - 1}
           aria-valuenow={selectedIndex}
-          aria-valuetext={activeOpt?.label}
+          aria-valuetext={activeOpt && modelOptionText(activeOpt.label)}
           aria-disabled={disabled || undefined}
           data-cosmic-track
           className={cn(

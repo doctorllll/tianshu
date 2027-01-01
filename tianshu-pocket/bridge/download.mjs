@@ -1,10 +1,10 @@
 import * as NodeHttp from "node:http";
-import * as NodeFSP from "node:fs/promises";
+import { verifiedApkBytes } from "./apk.mjs";
 import * as NodeCrypto from "node:crypto";
 import QRCode from "qrcode";
 
 // Never mount the unauthenticated QR APK server on the paired API or public tunnel.
-export function apkDownload({ apk, resolveApk, getIp, allow, lifetime = 600000 }) {
+export function apkDownload({ resolveApk, getIp, allow, lifetime = 600000 }) {
   let current, opening;
   function close() {
     const old = current;
@@ -16,21 +16,17 @@ export function apkDownload({ apk, resolveApk, getIp, allow, lifetime = 600000 }
   }
   async function open() {
     const target = typeof resolveApk === "function" ? resolveApk() : null;
-    const apkPath = target?.path || apk;
-    if (!apkPath) throw Error("安装包尚未就绪。");
-    const downloadName =
-      typeof target?.fileName === "string" && /^[A-Za-z0-9._-]+\.apk$/.test(target.fileName)
-        ? target.fileName
-        : "Tianshu-Pocket.apk";
-    const bytes = await NodeFSP.readFile(apkPath);
-    if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) throw Error("安装包尚未就绪。");
+    if (!target) throw Error("安装清单无效。");
+    const downloadName = target.fileName;
+    const bytes = verifiedApkBytes(target);
+    if (!bytes) throw Error("安装包校验失败。");
     const ip = getIp();
     if (!ip) throw Error("请先连接局域网。");
     close();
     const path =
       "/android/" + NodeCrypto.randomBytes(18).toString("base64url") + "/" + downloadName;
     const until = Date.now() + lifetime,
-      sha = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+      sha = target.sha256;
     const server = NodeHttp.createServer(
       { requestTimeout: 10000, headersTimeout: 6000, maxHeaderSize: 8192 },
       (req, res) => {

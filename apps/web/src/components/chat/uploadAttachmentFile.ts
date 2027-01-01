@@ -1,3 +1,4 @@
+import { uiText } from "~/i18n";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
@@ -41,7 +42,7 @@ export function prepareAttachmentFile(
   const file = normalizeComposerImageFileMimeType(rawFile);
   const classification = classifyComposerAttachmentFile(file);
   if (classification === "unsupported-image") {
-    return { ok: false, reason: "Unsupported image format." };
+    return { ok: false, reason: uiText("Unsupported image format.") };
   }
   const kind: "image" | "file" =
     classification === "image" && isProviderSendTurnSupportedImageMimeType(file.type)
@@ -52,11 +53,11 @@ export function prepareAttachmentFile(
   if (file.size > maxBytes) {
     return {
       ok: false,
-      reason: `File exceeds the ${formatAttachmentSize(maxBytes)} limit.`,
+      reason: uiText("File exceeds the {limit} limit.", { limit: formatAttachmentSize(maxBytes) }),
     };
   }
   if (kind === "file" && file.size < 1) {
-    return { ok: false, reason: "Empty files cannot be attached." };
+    return { ok: false, reason: uiText("Empty files cannot be attached.") };
   }
   const mimeType = (file.type || "application/octet-stream").toLowerCase();
   return { ok: true, prepared: { kind, file, mimeType } };
@@ -74,10 +75,10 @@ function postAttachmentBytes(input: {
     xhr.setRequestHeader("Content-Type", input.mimeType);
     xhr.addEventListener("load", () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else reject(new Error(`Upload rejected (${xhr.status})`));
+      else reject(new Error(uiText("Upload rejected ({status})", { status: xhr.status })));
     });
-    xhr.addEventListener("error", () => reject(new Error("Upload failed")));
-    xhr.addEventListener("abort", () => reject(new Error("Upload cancelled")));
+    xhr.addEventListener("error", () => reject(new Error(uiText("Upload failed"))));
+    xhr.addEventListener("abort", () => reject(new Error(uiText("Upload cancelled"))));
     input.signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(input.file);
   });
@@ -90,7 +91,7 @@ export async function uploadAttachmentFile(input: {
   readonly signal?: AbortSignal;
 }): Promise<ChatImageAttachment | ChatFileAttachment> {
   if (!readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)) {
-    throw new Error("This connection cannot upload attachments.");
+    throw new Error(uiText("This connection cannot upload attachments."));
   }
   const { kind, file, mimeType } = input.prepared;
   const controller = new AbortController();

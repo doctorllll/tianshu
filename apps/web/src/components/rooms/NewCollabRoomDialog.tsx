@@ -204,7 +204,11 @@ function RoomForm(props: {
         }
       }
       props.onClose();
-      void navigate({ to: "/rooms/$roomId", params: { roomId: result.value.roomId } });
+      void navigate({
+        to: "/rooms/$roomId",
+        params: { roomId: result.value.roomId },
+        search: { roomEnvironmentId: props.environmentId },
+      });
       return;
     }
     const error = Cause.squash(result.cause);

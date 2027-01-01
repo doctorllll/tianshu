@@ -1,4 +1,5 @@
 import { uiText } from "~/i18n";
+import { useUiText } from "~/i18n/useUiText";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -120,6 +121,8 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/men
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { OperationTargetPicker } from "../operation/OperationTargetPicker";
+import { splitOperationTarget, withOperationTarget } from "../operation/operationTarget";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -405,13 +408,35 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
   return "outline";
 }
 
+function useScheduledTaskTargets() {
+  const context = useSettingsScope();
+  const { connectedEnvironments } = context;
+  const permissions = useAtomValue(
+    scheduledTaskCreatePermissionsAtom(
+      environmentIdsKey(connectedEnvironments.map((entry) => entry.environmentId)),
+    ),
+  );
+  return {
+    ...context,
+    permittedEnvironments: connectedEnvironments.filter((_entry, index) => permissions[index]),
+  };
+}
+
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId;
   readonly taskId?: ScheduledTaskId | undefined;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const { scope, environments, connectedEnvironments, environment } = useSettingsScope();
+  const text = useUiText();
+  const {
+    scope,
+    environments,
+    connectedEnvironments,
+    environment,
+    permittedEnvironments,
+    selectScope,
+  } = useScheduledTaskTargets();
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
     task: ScheduledTask | null;
@@ -459,18 +484,14 @@ export function ScheduledTasksSettings(target: {
       replace: true,
     });
   };
-  const createPermissions = useAtomValue(
-    scheduledTaskCreatePermissionsAtom(
-      environmentIdsKey(connectedEnvironments.map((entry) => entry.environmentId)),
-    ),
-  );
-  const permittedEnvironments = connectedEnvironments.filter(
-    (_entry, index) => createPermissions[index],
-  );
+  // An explicit machine is a constraint, even when access changes or that host goes offline.
+  const pinnedMachine = "environmentId" in scope ? scope.environmentId : null;
   const creationEnvironment =
-    permittedEnvironments.find(
-      (entry) => entry.environmentId === defaultEnvironment?.environmentId,
-    ) ?? permittedEnvironments[0];
+    scope.kind === "unavailable"
+      ? undefined
+      : (permittedEnvironments.find(
+          (entry) => entry.environmentId === (pinnedMachine ?? defaultEnvironment?.environmentId),
+        ) ?? (pinnedMachine === null ? permittedEnvironments[0] : undefined));
   return (
     <SettingsPageContainer>
       <SettingsSection
@@ -491,6 +512,25 @@ export function ScheduledTasksSettings(target: {
           </Button>
         }
       >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-xs text-muted-foreground">
+          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <p>
+              {creationEnvironment
+                ? text("New tasks start with {machine} selected.", {
+                    machine: settingsScopeEnvironmentLabel(creationEnvironment, environments),
+                  })
+                : text("No connected machine in this scope allows you to schedule tasks.")}
+            </p>
+            {scope.kind !== "all" && scope.kind !== "unavailable" ? (
+              <p>{text("The current selection limits the machines listed here.")}</p>
+            ) : null}
+          </div>
+          {scope.kind !== "all" ? (
+            <Button type="button" variant="outline" size="xs" onClick={() => selectScope({})}>
+              <T>Show all environments</T>
+            </Button>
+          ) : null}
+        </div>
         {scope.kind === "unavailable" ? (
           <SettingsSection title={gt("Unavailable selection")}>
             <SettingsRow title={scope.message} />
@@ -800,6 +840,13 @@ function ScheduledTaskRow({
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
+  const text = useUiText();
+  const environment = useEnvironment(environmentId);
+  const operation = splitOperationTarget(task.prompt);
+  const target = environment?.serverConfig?.operationTargets?.find(
+    (item) => item.id === operation.id,
+  );
+  const targetUnavailable = operation.id !== "" && !target;
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: uiText("scheduled task enabled"),
   });
@@ -811,6 +858,7 @@ function ScheduledTaskRow({
   });
   const act = async (action: "toggle" | "run" | "delete") => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+    if (targetUnavailable && (action === "run" || (action === "toggle" && !task.enabled))) return;
     if (action === "delete") {
       const message = `${gt('Delete "{title}"?', { title: task.title })}\n${gt("This cannot be undone.")}`;
       const confirmed =
@@ -839,7 +887,17 @@ function ScheduledTaskRow({
   return (
     <SettingsRow
       title={task.title}
-      description={<span className="line-clamp-2">{task.prompt}</span>}
+      description={
+        operation.id ? (
+          <span className={targetUnavailable ? "text-destructive" : "break-words"}>
+            {text("Operation target: {machine}", {
+              machine: target?.label ?? gt("Unavailable environment"),
+            })}
+          </span>
+        ) : (
+          <span className="line-clamp-2">{operation.text}</span>
+        )
+      }
       status={
         <div className="flex flex-wrap items-center gap-2">
           <span>
@@ -881,7 +939,7 @@ function ScheduledTaskRow({
         <div className="flex items-center gap-2">
           <Switch
             checked={task.enabled}
-            disabled={busy || !canOperate}
+            disabled={busy || !canOperate || (targetUnavailable && !task.enabled)}
             aria-label={gt("Enable {title}", { title: task.title })}
             onCheckedChange={() => void act("toggle")}
           />
@@ -909,7 +967,7 @@ function ScheduledTaskRow({
                   <T>Deliveries</T>
                 </MenuItem>
               ) : (
-                <MenuItem onClick={() => void act("run")}>
+                <MenuItem disabled={targetUnavailable} onClick={() => void act("run")}>
                   <PlayIcon />
                   <T>Run now</T>
                 </MenuItem>
@@ -1048,10 +1106,11 @@ function WebhookDeliveriesDialog({
                   selected.pendingWindow ? gt("Scheduled run") : gt("Prompt sent to the agent")
                 }
               >
-                {selected.renderedPrompt ??
-                  (selected.pendingWindow
+                {selected.renderedPrompt != null
+                  ? splitOperationTarget(selected.renderedPrompt).text
+                  : selected.pendingWindow
                     ? gt("Run scheduled when the window closes; no run started yet.")
-                    : gt("No run was started for this request."))}
+                    : gt("No run was started for this request.")}
               </DeliveryBlock>
               {selected.missingFields.length > 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -1476,9 +1535,16 @@ function ScheduledTaskEditorForm({
   const messages = useMessages();
   const locale = useLocale();
   const gt = useGT();
-  const { scope, connectedEnvironments } = useSettingsScope();
+  const text = useUiText();
+  const { scope, environments, permittedEnvironments } = useScheduledTaskTargets();
   const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
   const environment = useEnvironment(environmentId);
+  const machineLabel = environment
+    ? settingsScopeEnvironmentLabel(environment, environments)
+    : gt("Unavailable environment");
+  const targetAllowed = permittedEnvironments.some(
+    (entry) => entry.environmentId === environmentId,
+  );
   // Older servers reject one-time schedules, so offer Once only where it can save.
   const offersOnce =
     environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true ||
@@ -1511,9 +1577,16 @@ function ScheduledTaskEditorForm({
     "webhookTasks",
     messages,
   );
+  // Operation targets belong to the agent's host. An id on a different host could
+  // point elsewhere, so a host change requires an explicit choice, even for local work.
+  const targets = environment?.serverConfig?.operationTargets ?? [];
+  const [operationId, setOperationId] = useState<string | null>(
+    () => splitOperationTarget(task?.prompt ?? "").id,
+  );
+  const invalidTarget = operationId !== "" && !targets.some((item) => item.id === operationId);
   const [draft, setDraft] = useState<DraftState>(() =>
     task
-      ? taskToDraft(task)
+      ? taskToDraft({ ...task, prompt: splitOperationTarget(task.prompt).text })
       : {
           ...EMPTY_DRAFT,
           projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
@@ -1598,6 +1671,9 @@ function ScheduledTaskEditorForm({
 
   const submit = async () => {
     if (
+      !targetAllowed ||
+      operationId === null ||
+      invalidTarget ||
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       submissionPending.current ||
       saving ||
@@ -1682,7 +1758,7 @@ function ScheduledTaskEditorForm({
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
-      prompt: draft.prompt.trim(),
+      prompt: withOperationTarget(draft.prompt.trim(), operationId),
       enabled: draft.enabled,
       schedule,
       projectId: selectedProjectId as ProjectId,
@@ -1734,10 +1810,12 @@ function ScheduledTaskEditorForm({
           <Field label={gt("Runs on")} htmlFor="scheduled-task-environment">
             <Select
               value={environmentId}
-              disabled={task !== null || saving}
+              disabled={task !== null || saving || permittedEnvironments.length === 0}
               onValueChange={(id) => {
-                const next = connectedEnvironments.find((entry) => entry.environmentId === id);
+                if (task !== null || saving || id === environmentId) return;
+                const next = permittedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
+                setOperationId((previous) => (previous === "" ? "" : null));
                 setEnvironmentId(next.environmentId);
                 setDraft((current) => ({
                   ...unbindDraftFromThread(current),
@@ -1750,23 +1828,24 @@ function ScheduledTaskEditorForm({
                 }));
               }}
             >
-              <SelectTrigger id="scheduled-task-environment" size="sm">
+              <SelectTrigger
+                id="scheduled-task-environment"
+                aria-describedby="scheduled-task-machine-help"
+                size="sm"
+              >
                 <SelectValue>
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
                     <EnvironmentMachineIcon
                       kind={resolveEnvironmentMachineKind(environment?.serverConfig ?? null)}
-                      className="size-4"
+                      className="size-4 shrink-0"
                     />
-                    {environment?.label ?? gt("Unavailable environment")}
+                    <span className="truncate font-medium">{machineLabel}</span>
                   </span>
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                {connectedEnvironments.map((entry) => {
-                  const { secondary } = settingsScopeEnvironmentLabels(
-                    entry,
-                    connectedEnvironments,
-                  );
+                {permittedEnvironments.map((entry) => {
+                  const { secondary } = settingsScopeEnvironmentLabels(entry, environments);
                   return (
                     <SelectItem
                       key={entry.environmentId}
@@ -1792,7 +1871,76 @@ function ScheduledTaskEditorForm({
                 })}
               </SelectPopup>
             </Select>
+            <div
+              id="scheduled-task-machine-help"
+              className="space-y-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              {task ? (
+                <p>
+                  {text(
+                    "This task is tied to {machine}. To move it, pause the original before creating a task on another computer.",
+                    { machine: machineLabel },
+                  )}
+                </p>
+              ) : (
+                <>
+                  <p>
+                    {text(
+                      "Choose the computer that will run this task. It must be online when the task runs.",
+                    )}
+                  </p>
+                  {scope.kind !== "all" ? (
+                    <p>
+                      {text("For more machines, close this form and choose Show all environments.")}
+                    </p>
+                  ) : null}
+                </>
+              )}
+              {connected && !canOperate ? (
+                <p role="status" className="text-destructive">
+                  {text("You cannot schedule tasks on this computer.")}
+                </p>
+              ) : null}
+            </div>
           </Field>
+          {targets.length > 0 || invalidTarget ? (
+            <Field label={text("Operation target")}>
+              <OperationTargetPicker
+                key={environmentId}
+                targets={targets}
+                value={operationId ?? ""}
+                onChange={setOperationId}
+                disabled={saving || !connected || !targetAllowed || !canOperate}
+              />
+              {connected && invalidTarget ? (
+                <div className="space-y-1">
+                  <p role="status" className="text-xs text-destructive">
+                    {text(
+                      "This operation target is unavailable. Choose another computer before saving.",
+                    )}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving || !targetAllowed || !canOperate}
+                    onClick={() => setOperationId("")}
+                  >
+                    {text("Use the agent’s own computer")}
+                  </Button>
+                </div>
+              ) : operationId && connected ? (
+                <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+                  {text(
+                    "The agent runs on {machine}. Both computers must be online when the task runs.",
+                    {
+                      machine: machineLabel,
+                    },
+                  )}
+                </p>
+              ) : null}
+            </Field>
+          ) : null}
           {tasksQuery.error ? (
             <p className="text-sm text-destructive" role="status">
               {tasksQuery.error}
@@ -2344,6 +2492,8 @@ function ScheduledTaskEditorForm({
         <Button
           size="sm"
           disabled={
+            !targetAllowed ||
+            invalidTarget ||
             !canOperate ||
             saving ||
             editingTaskMissing ||

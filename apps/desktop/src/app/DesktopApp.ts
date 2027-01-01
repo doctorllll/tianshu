@@ -7,6 +7,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -45,7 +46,8 @@ import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { msg } from "gt-i18n";
-import { m } from "../i18n/messages.ts";
+import { applyLanguage, m } from "../i18n/messages.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 
 const DEFAULT_DESKTOP_BACKEND_PORT = 3773;
 const MAX_TCP_PORT = 65_535;
@@ -125,6 +127,17 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
   });
 });
 
+// The splash, update checks and backend errors can precede menu creation.
+const loadStartupLanguage = Effect.gen(function* () {
+  const settings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
+  const saved = Option.isSome(settings)
+    ? yield* settings.value.get.pipe(Effect.orElseSucceed(() => Option.none()))
+    : Option.none();
+  yield* applyLanguage(
+    Option.isSome(saved) ? saved.value.language : DEFAULT_CLIENT_SETTINGS.language,
+  );
+}).pipe(Effect.ignoreCause);
+
 const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupError")(function* (
   stage: string,
   error: unknown,
@@ -150,9 +163,10 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   });
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
+    if (stage === "whenReady") yield* loadStartupLanguage;
     yield* electronDialog.showErrorBox(
       m(msg("T3 Code failed to start")),
-      `Stage: ${stage}\n${message}${detail}`,
+      `${stage === "whenReady" ? m(msg("Stage: whenReady")) : m(msg("Stage: bootstrap"))}\n${message}${detail}`,
     );
   }
   yield* shutdown.request;
@@ -426,6 +440,7 @@ const startup = Effect.gen(function* () {
     Effect.catchCause((cause) => fatalStartupCause("whenReady", cause)),
   );
   yield* logStartupInfo("app ready");
+  yield* loadStartupLanguage;
   if (environment.platform === "linux") {
     const selectedBackend = yield* safeStorage.selectedStorageBackend;
     yield* logStartupInfo("safe storage ready", {

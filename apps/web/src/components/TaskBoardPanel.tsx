@@ -851,7 +851,7 @@ export function TaskBoardPanel({
                     onClick={() => openEvidence(current, "HANDOFF.md")}
                   >
                     <FileText />
-                    HANDOFF
+                    {uiText("Handoff notes")}
                   </Button>
                   {links(current, uiText("Link conversation"))}
                 </div>

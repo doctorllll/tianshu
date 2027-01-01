@@ -1071,7 +1071,7 @@ export function EnvironmentProviderSettings({
                 refresh={refreshProviders}
               />
             ) : null}
-            <ProviderUpdatesAction />
+            <ProviderUpdatesAction environmentId={environmentId} />
             <Tooltip>
               <TooltipTrigger
                 render={

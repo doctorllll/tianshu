@@ -1,3 +1,5 @@
+import { uiText } from "~/i18n";
+import { fileOpenLabels, useFileOpenPreference } from "~/fileOpenPreference";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
@@ -929,10 +931,10 @@ function DeviceIntegrationControls({
     const results = await Promise.allSettled(
       environments.map(async (environment) => {
         if (environment.connection.phase !== "connected" || !environment.serverConfig) {
-          throw new Error("Environment disconnected");
+          throw new Error(gt("Environment disconnected"));
         }
         if (!readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope)) {
-          throw new Error("This connection cannot change device settings.");
+          throw new Error(gt("This connection cannot change device settings."));
         }
         return configure({
           environmentId: environment.environmentId,
@@ -1682,6 +1684,42 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     </SettingsRow>
   );
 }
+function FileOpenSetting() {
+  const searchableSetting = useSearchableSetting();
+  const [target, setTarget] = useFileOpenPreference();
+  return (
+    <SettingsRow
+      {...searchableSetting("local-file-opening")}
+      devicePreference
+      description={uiText(
+        "Preview file links from conversations and artifacts in the sidebar by default. Legacy office documents open in the system app. File associations stay unchanged.",
+      )}
+      control={
+        <Select
+          value={target}
+          onValueChange={(value) => {
+            if (value === "panel" || value === "system" || value === "finder") setTarget(value);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-44"
+            aria-label={uiText("Default file opener")}
+          >
+            <SelectValue>{fileOpenLabels[target]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {(["panel", "system", "finder"] as const).map((v) => (
+              <SelectItem key={v} value={v}>
+                {fileOpenLabels[v]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
 export function BrowserSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1697,6 +1735,7 @@ export function BrowserSettingsPanel() {
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserProfilesSetting disabled={desktopOnly} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
+          {isElectron && <FileOpenSetting />}
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
         {/* Not desktop-only: web clients search from server-run browser tabs too. */}

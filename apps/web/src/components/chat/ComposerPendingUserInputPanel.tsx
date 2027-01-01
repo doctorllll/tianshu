@@ -1,3 +1,4 @@
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
@@ -85,6 +86,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
+  const copy = useInteractionCopy();
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
@@ -219,7 +221,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             className={cn("min-w-0 truncate text-muted-foreground", isCollapsed && "max-w-1/2")}
             dir={textDirection(activeQuestion.header)}
           >
-            {activeQuestion.header}
+            {copy.header(activeQuestion.header)}
           </span>
           {isCollapsed ? (
             <>
@@ -228,7 +230,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
                 dir={markdownProseDirection(activeQuestion.question)}
               >
-                {activeQuestion.question}
+                {copy.prompt(activeQuestion.question)}
               </span>
             </>
           ) : null}
@@ -266,7 +268,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Scroll>
           <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
             <ChatMarkdown
-              text={activeQuestion.question}
+              text={copy.prompt(activeQuestion.question)}
               cwd={cwd}
               threadRef={threadRef}
               lineBreaks
@@ -300,14 +302,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
-                        {option.label}
+                        {copy.option(option)}
                       </span>
                       {option.description && option.description !== option.label ? (
                         <span
                           className="text-secondary-label text-2xs"
                           dir={textDirection(option.description)}
                         >
-                          {option.description}
+                          {copy.description(option.description)}
                         </span>
                       ) : null}
                     </div>

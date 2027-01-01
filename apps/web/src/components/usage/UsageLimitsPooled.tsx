@@ -228,9 +228,9 @@ function SegmentPopover({
         {account.email ? (
           <RedactedSensitiveText
             value={account.email}
-            ariaLabel="Toggle account email visibility"
-            revealTooltip="Click to reveal email"
-            hideTooltip="Click to hide email"
+            ariaLabel={uiText("Toggle account email visibility")}
+            revealTooltip={uiText("Click to reveal email")}
+            hideTooltip={uiText("Click to hide email")}
             className="w-fit"
           />
         ) : null}
@@ -433,7 +433,26 @@ function SegmentTriggers({
             ref={segmentRef}
             type="button"
             style={{ gridColumn: index, gridRow: 1 }}
-            aria-label={`${account.displayName ?? (account.email ? accountInitials(account.email) : account.driver)}: ${remaining}% left${resetsIn ? `, ${resetsIn}` : ""}${timeLeft === null ? "" : `, ${timeLeft}% of the window left`}${credits ? `, ${credits} reset ${credits === 1 ? "credit" : "credits"} banked` : ""}`}
+            aria-label={[
+              uiText("{account}: {percent}% left", {
+                account:
+                  account.displayName ??
+                  (account.email ? accountInitials(account.email) : account.driver),
+                percent: remaining,
+              }),
+              resetsIn?.replace("resets in ", uiText("Resets in ")),
+              timeLeft === null
+                ? ""
+                : uiText("{percent}% of the window left", { percent: timeLeft }),
+              credits
+                ? uiText(
+                    credits === 1 ? "{count} reset credit banked" : "{count} reset credits banked",
+                    { count: credits },
+                  )
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
           />
         }

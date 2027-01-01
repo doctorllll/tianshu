@@ -54,7 +54,7 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not copy the context-menu image.";
+    return m(msg("Could not copy the context-menu image."));
   }
 }
 class DesktopShutdownPreparationError extends Schema.TaggedError<DesktopShutdownPreparationError>()(
@@ -287,14 +287,14 @@ function buildConnectingSplashDataUrl(
   const track = shouldUseDarkColors ? "rgba(248,250,252,0.18)" : "rgba(31,41,55,0.18)";
   const message =
     mode === "closing"
-      ? "Closing Tianshu…"
+      ? m(msg("Closing Tianshu…"))
       : mode === "wsl"
-        ? "Connecting to WSL…"
-        : "Starting Tianshu…";
+        ? m(msg("Connecting to WSL…"))
+        : m(msg("Starting Tianshu…"));
   const detail =
     mode === "closing"
-      ? "Stopping local services. Running local tasks will be interrupted."
-      : "Opening your workspace. Your history stays on this device.";
+      ? m(msg("Stopping local services. Running local tasks will be interrupted."))
+      : m(msg("Opening your workspace. Your history stays on this device."));
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{background:${background};color:${label};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.mark{width:26px;height:26px;border:3px solid ${track};border-top-color:${accent};border-radius:50%}.label{font-size:14px;color:${accent}}.detail{font-size:12px;line-height:1.5;text-align:center;max-width:280px;padding:0 20px}</style></head><body><main role="status" aria-live="polite" style="display:contents"><div class="mark" aria-hidden="true"></div><div class="label">${message}</div><div class="detail">${detail}</div></main></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
@@ -1273,11 +1273,14 @@ export const make = Effect.gen(function* () {
         const choice = yield* dialog.value
           .showMessageBox({
             type: "warning",
-            title: "Drafts are not saved",
-            message: "Quit without saving draft changes?",
-            detail:
-              "Keep Tianshu open to retry saving or export drafts from the composer. Quitting now can lose unsaved input and attachments.",
-            buttons: ["Keep Tianshu open", "Quit without saving"],
+            title: m(msg("Drafts are not saved")),
+            message: m(msg("Quit without saving draft changes?")),
+            detail: m(
+              msg(
+                "Keep Tianshu open to retry saving or export drafts from the composer. Quitting now can lose unsaved input and attachments.",
+              ),
+            ),
+            buttons: [m(msg("Keep Tianshu open")), m(msg("Quit without saving"))],
             defaultId: 0,
             cancelId: 0,
             noLink: true,

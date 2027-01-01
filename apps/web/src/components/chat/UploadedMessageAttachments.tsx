@@ -1,3 +1,4 @@
+import type { ChatFileAttachment } from "~/types";
 import type { ChatAttachment, EnvironmentId } from "@t3tools/contracts";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
@@ -5,6 +6,7 @@ import { GuestMessageAttachments } from "./GuestMessageAttachments";
 export function UploadedMessageAttachments(props: {
   environmentId: EnvironmentId;
   attachments: ReadonlyArray<ChatAttachment>;
+  onOpenAttachment?: (attachment: ChatFileAttachment) => void;
 }) {
   const resources = props.attachments.map((attachment) => ({
     _tag: "attachment" as const,
@@ -24,7 +26,7 @@ export function UploadedMessageAttachments(props: {
       attachments={props.attachments}
       imageUrl={(attachment) => urlById.get(attachment.id)}
       onOpenImage={openUrl}
-      onOpenFile={openUrl}
+      onOpenFile={props.onOpenAttachment ?? openUrl}
     />
   );
 }

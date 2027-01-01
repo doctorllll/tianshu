@@ -55,7 +55,16 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { enumerateDays, enumerateHourStarts, formatCount, formatPercent, formatTokens, formatUsd, makeWindow, usageSourceMessages } from "@t3tools/shared/usageFormat";
+import {
+  enumerateDays,
+  enumerateHourStarts,
+  formatCount,
+  formatPercent,
+  formatTokens,
+  formatUsd,
+  makeWindow,
+  usageSourceMessages,
+} from "@t3tools/shared/usageFormat";
 import { formatUsageContractMismatch } from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -968,7 +977,7 @@ function UsageOverview({
                   <PopoverTrigger
                     openOnHover
                     render={<InlineButton tone="muted" />}
-                    aria-label="Unpriced usage details"
+                    aria-label={uiText("Unpriced usage details")}
                   >
                     <InfoIcon className="size-3" aria-hidden />
                   </PopoverTrigger>
@@ -1427,7 +1436,7 @@ function UsageOverview({
           <div
             className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             role="region"
-            aria-label="Usage breakdown by time"
+            aria-label={uiText("Usage breakdown by time")}
             tabIndex={0}
           >
             <table className="w-full text-sm whitespace-nowrap">

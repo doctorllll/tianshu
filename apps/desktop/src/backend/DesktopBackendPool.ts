@@ -263,8 +263,12 @@ export const layer = Layer.effect(
       onRestartExhausted: Effect.fn("desktop.backendPool.onRestartExhausted")(function* () {
         yield* desktopWindow.ensureMain.pipe(Effect.ignore);
         yield* electronDialog.showErrorBox(
-          "T3 Code backend stopped",
-          "The local backend failed repeatedly. Automatic retries have stopped. Your saved conversations have not been deleted. Restart T3 Code to retry; if it happens again, check the desktop backend log.",
+          m(msg("T3 Code backend stopped")),
+          m(
+            msg(
+              "The local backend failed repeatedly. Automatic retries have stopped. Your saved conversations have not been deleted. Restart T3 Code to retry; if it happens again, check the desktop backend log.",
+            ),
+          ),
         );
       }),
       onStateDirOwned: () =>

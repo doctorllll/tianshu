@@ -1,3 +1,4 @@
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
@@ -16,6 +17,7 @@ import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
+  const copy = useInteractionCopy();
   const gt = useGT();
   const messages = useMessages();
   const [responding, setResponding] = useState(false);
@@ -32,7 +34,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         </T>
       </p>
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono">
-        {approval.detail || approval.requestKind}
+        {approval.detail || copy.kind(approval.requestKind)}
       </pre>
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (
@@ -40,7 +42,9 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
         </p>
       ) : null}
-      {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="mt-2 text-muted-foreground">{copy.reason(approval.reason)}</p>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="mt-2 text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
@@ -77,7 +81,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
       </div>
       {error !== null ? (
         <p role="alert" className="mt-2 text-destructive">
-          {error}
+          {copy.error(error)}
         </p>
       ) : null}
     </section>

@@ -1,3 +1,4 @@
+import { testUiLocale } from "../../../test/uiLocale";
 import { describe, expect, it } from "vite-plus/test";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 
@@ -49,4 +50,11 @@ describe("prepareAttachmentFile", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toContain("limit");
   });
+});
+
+it("translates attachment errors while leaving file data alone", () => {
+  using _locale = testUiLocale("zh-CN");
+  const file = new File([], "Notes.docx");
+  expect(prepareAttachmentFile(file)).toEqual({ ok: false, reason: "不能添加空文件。" });
+  expect(file.name).toBe("Notes.docx");
 });

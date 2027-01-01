@@ -10,6 +10,8 @@ import {
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 
+import { operationPrompt } from "./operationTarget.ts";
+export { withOperationTarget, splitOperationTarget, operationPrompt } from "./operationTarget.ts";
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 
@@ -396,14 +398,15 @@ export function projectComposerContextForProvider(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
-  const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  const prompt = operationPrompt(input.text);
+  const occurrences = collectComposerContextReferences(prompt);
+  if (occurrences.length === 0) return expandAssistantCitationsForProvider(prompt);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
   }
   const body = expandAssistantCitationsForProvider(
-    replaceComposerContextReferences(input.text, (occurrence) =>
+    replaceComposerContextReferences(prompt, (occurrence) =>
       formatComposerContextProviderMarker(
         recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
         occurrence.label,

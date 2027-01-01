@@ -9,6 +9,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import * as Schedule from "effect/Schedule";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
@@ -132,6 +133,12 @@ export interface AcpSessionRuntimeOptions {
   readonly authMethodId?: string;
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
+  /**
+   * With `authenticateEagerly`, asks again (twice, three seconds apart) when the request fails with
+   * an error this accepts. A token refresh that hits a network stall comes back looking like a
+   * sign-out, and the next try on the same agent process usually works.
+   */
+  readonly retryAuthenticateWhen?: (cause: unknown) => boolean;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   /** Sent on every session/new, load, resume and fork; omitting them clears an agent's stored roots. */
   readonly additionalDirectories?: ReadonlyArray<string>;
@@ -2493,10 +2500,19 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       const authenticatePayload = {
         methodId: options.authMethodId ?? "",
       } satisfies EffectAcpSchema.AuthenticateRequest;
+      const retryWhen = options.retryAuthenticateWhen;
       yield* runLoggedRequest(
         "authenticate",
         authenticatePayload,
         acp.agent.authenticate(authenticatePayload),
+      ).pipe(
+        retryWhen === undefined
+          ? (effect) => effect
+          : Effect.retry({
+              times: 2,
+              schedule: Schedule.spaced("3 seconds"),
+              while: (error) => retryWhen(error),
+            }),
       );
     }
     const { sessionId, sessionSetupResult } = yield* setupSession.pipe(

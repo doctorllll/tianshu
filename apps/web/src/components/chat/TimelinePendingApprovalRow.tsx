@@ -1,3 +1,4 @@
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
@@ -46,6 +47,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   approval: PendingApproval;
 }) {
   const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  const copy = useInteractionCopy();
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
@@ -79,7 +81,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>
         ) : null}
         {approval.reason ? (
-          <span className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</span>
+          <span className="text-muted-foreground select-text wrap-anywhere">
+            {copy.reason(approval.reason)}
+          </span>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {canRespond ? (

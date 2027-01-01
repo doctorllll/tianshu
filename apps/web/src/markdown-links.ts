@@ -75,6 +75,11 @@ export function resolveMarkdownFileLinkMeta(
   cwd?: string,
   baseDir: string | undefined = cwd,
 ): MarkdownFileLinkMeta | null {
+  // Treat editor-scheme file links as paths, never as requests to start an IDE.
+  if (href && isLocalEditorFileHref(href)) {
+    const url = new URL(href);
+    href = url.pathname + url.hash;
+  }
   const resolved = resolveMarkdownFileLink(href, cwd, baseDir);
   if (!resolved) return null;
   const {

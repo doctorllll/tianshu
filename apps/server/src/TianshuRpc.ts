@@ -1,4 +1,5 @@
-import { type TianshuRpc, WS_METHODS } from "@t3tools/contracts";
+import { projectNativeOperation } from "./operationTargets.ts";
+import { HerdrError, type TianshuRpc, WS_METHODS } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -90,7 +91,9 @@ export const sharedLayer = Effect.map(
     ),
 );
 
-export const makeHandlers = Effect.fn("TianshuRpc.makeHandlers")(function* () {
+export const makeHandlers = Effect.fn("TianshuRpc.makeHandlers")(function* (
+  allowsOperation: (text: string) => boolean = () => false,
+) {
   const {
     subSessionProposals,
     orchestrationLoops,
@@ -189,7 +192,17 @@ export const makeHandlers = Effect.fn("TianshuRpc.makeHandlers")(function* () {
     [WS_METHODS.writeThreadPlan]: (input) => threadPlans.write({ ...input, updatedBy: "user" }),
     [WS_METHODS.dailyNotesList]: () => dailyNotes.list,
     [WS_METHODS.herdrSnapshot]: (input) => herdr.snapshot(input),
-    [WS_METHODS.herdrControl]: (input) => herdr.control(input),
+    [WS_METHODS.herdrControl]: (input) => {
+      const action = input.action;
+      if (action.kind !== "send" && action.kind !== "delegate") return herdr.control(input);
+      const projection = projectNativeOperation(
+        action.text,
+        action.kind === "send" && action.from === null,
+        allowsOperation,
+      );
+      if (projection.reason) return Effect.fail(new HerdrError({ reason: projection.reason }));
+      return herdr.control({ ...input, action: { ...action, text: projection.text } });
+    },
     [WS_METHODS.dailyNotesGet]: (input) => dailyNotes.get(input.date),
     [WS_METHODS.dailyNotesSave]: (input) => dailyNotes.save(input),
   } satisfies RpcGroup.HandlersFrom<TianshuRpc>;

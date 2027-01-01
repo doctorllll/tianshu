@@ -1,6 +1,19 @@
 import { uiText } from "../../i18n";
 import { useTheme } from "~/hooks/useTheme";
-import type { EnvironmentId, ThreadId, WallArtifact } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type ThreadId,
+  type WallArtifact,
+} from "@t3tools/contracts";
+import {
+  recordPanelClick,
+  readFileOpenPreference,
+  fileOpenAction,
+  isPhoneClient,
+} from "~/fileOpenPreference";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { readEnvironmentScope } from "~/state/session";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animateWorkbenchOnce, workbenchEase } from "~/lib/workbenchMotion";
 import {
@@ -45,6 +58,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 export const ArtifactWall = memo(function ArtifactWall({
   environmentId,
   threadId,
+  onOpenFileInPanel,
   onAttach,
   onRevise,
   revisionEnabled = false,
@@ -55,6 +69,8 @@ export const ArtifactWall = memo(function ArtifactWall({
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  /** Rooms host their own file previews instead of using the first member's conversation. */
+  onOpenFileInPanel?: ((path: string, line?: number) => void) | undefined;
   /** Without it the wall offers no "Attach to composer" (a composer that takes no files). */
   onAttach?: ((files: File[]) => void) | undefined;
   onRevise?: (prompt: string) => boolean;
@@ -68,6 +84,8 @@ export const ArtifactWall = memo(function ArtifactWall({
   scopeSwitchable?: boolean;
 }) {
   const appearance = useTheme();
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const phone = isPhoneClient();
   const apple =
     (appearance.themeHalves?.[appearance.resolvedTheme] ?? appearance.theme) === "apple";
   const [scope, setScope] = useState<"thread" | "project">(defaultScope);
@@ -166,7 +184,7 @@ export const ArtifactWall = memo(function ArtifactWall({
   const featured =
     featuredVersions.find((a) => artifactVersionKey(a) === featuredVersion) ?? newestImage;
   // "新": touched since this thread's latest run began (same rule as the composer shelf).
-  const latestRun = useQuietThreadShell(scopeThreadRef(environmentId, threadId))?.latestRun;
+  const latestRun = useQuietThreadShell(threadRef)?.latestRun;
   const newArtifactKeys = new Set(
     scope === "thread"
       ? artifactsSince(artifacts, latestRun?.startedAt ?? latestRun?.requestedAt ?? null).map(
@@ -283,13 +301,36 @@ export const ArtifactWall = memo(function ArtifactWall({
       );
     }
   };
-  const reveal = async (a: WallArtifact) => {
+  const openFile = async (a: WallArtifact, preference = readFileOpenPreference()) => {
+    setActionError(null);
+    const action = isPhoneClient() ? "panel" : fileOpenAction(a.path, preference, true);
+    if (action === "panel") {
+      recordPanelClick(threadRef, a.path);
+      if (onOpenFileInPanel) onOpenFileInPanel(a.path);
+      else useRightPanelStore.getState().openFile(threadRef, a.path);
+      return;
+    }
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      setActionError(uiText("Unable to open file"));
+      return;
+    }
     const result = await openInEditor({
       environmentId,
-      input: { cwd: a.path, editor: "file-manager", reveal: true },
+      input: {
+        cwd: a.path,
+        editor: "file-manager",
+        ...(action === "finder" ? { reveal: true } : {}),
+      },
     });
-    if (result._tag === "Failure") setActionError(uiText("Couldn’t show the file in Finder"));
+    if (result._tag === "Failure") {
+      setActionError(
+        action === "finder"
+          ? uiText("Couldn’t show the file in Finder")
+          : uiText("Unable to open file"),
+      );
+    }
   };
+  const reveal = (a: WallArtifact) => openFile(a, "finder");
   const attach = async (a: WallArtifact) => {
     if (onAttach === undefined) return;
     setBusy(true);
@@ -307,6 +348,7 @@ export const ArtifactWall = memo(function ArtifactWall({
     });
   };
   const openPage = (a: WallArtifact) => {
+    if (isPhoneClient()) return;
     const url = artifactFileUrl(environmentId, a.id);
     if (!url) {
       setActionError(uiText("Artifacts are available on local connections only."));
@@ -548,7 +590,7 @@ export const ArtifactWall = memo(function ArtifactWall({
               </div>
             ) : null}
             <div
-              className={`mt-2.5 grid gap-1.5 ${onAttach === undefined ? "grid-cols-1" : "grid-cols-2"}`}
+              className={`mt-2.5 grid gap-1.5 ${onAttach === undefined || phone ? "grid-cols-1" : "grid-cols-2"}`}
             >
               {onAttach === undefined ? null : (
                 <button
@@ -565,15 +607,17 @@ export const ArtifactWall = memo(function ArtifactWall({
                   </span>
                 </button>
               )}
-              <button
-                type="button"
-                aria-label={uiText("Show {name} in Finder", { name: featured.name })}
-                onClick={() => void reveal(featured)}
-                className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-muted px-2 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                <FolderOpenIcon aria-hidden className="hidden size-3.5 shrink-0 @2xs:block" />
-                <span className="truncate">{uiText("Show in Finder")}</span>
-              </button>
+              {!phone ? (
+                <button
+                  type="button"
+                  aria-label={uiText("Show {name} in Finder", { name: featured.name })}
+                  onClick={() => void reveal(featured)}
+                  className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-muted px-2 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <FolderOpenIcon aria-hidden className="hidden size-3.5 shrink-0 @2xs:block" />
+                  <span className="truncate">{uiText("Show in Finder")}</span>
+                </button>
+              ) : null}
             </div>
             <Tooltip>
               <TooltipTrigger
@@ -640,8 +684,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                     return;
                   }
                   if (a.kind === "image" || isArtifactVideo(a)) compare(a);
-                  else if (a.kind === "page") openPage(a);
-                  else void reveal(a);
+                  else void openFile(a);
                 };
                 return (
                   <li
@@ -766,7 +809,7 @@ export const ArtifactWall = memo(function ArtifactWall({
                           <MoreHorizontalIcon className="size-3.5" />
                         </MenuTrigger>
                         <MenuPopup align="end">
-                          {a.kind === "page" ? (
+                          {!phone && a.kind === "page" ? (
                             <MenuItem onClick={() => openPage(a)}>{uiText("Switch on")}</MenuItem>
                           ) : null}
                           {onAttach === undefined ? null : (
@@ -774,9 +817,11 @@ export const ArtifactWall = memo(function ArtifactWall({
                               {uiText("Attach to composer")}
                             </MenuItem>
                           )}
-                          <MenuItem onClick={() => void reveal(a)}>
-                            {uiText("Show in Finder")}
-                          </MenuItem>
+                          {!phone ? (
+                            <MenuItem onClick={() => void reveal(a)}>
+                              {uiText("Show in Finder")}
+                            </MenuItem>
+                          ) : null}
                           <MenuItem onClick={() => void copyPath(a)}>
                             {uiText("Copy path")}
                           </MenuItem>
@@ -1101,9 +1146,11 @@ export const ArtifactWall = memo(function ArtifactWall({
                   </div>
                 ) : null}
                 <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void reveal(selected)}>
-                    {uiText("Show in Finder")}
-                  </Button>
+                  {!phone ? (
+                    <Button size="sm" variant="outline" onClick={() => void reveal(selected)}>
+                      {uiText("Show in Finder")}
+                    </Button>
+                  ) : null}
                   {onAttach === undefined ? null : (
                     <Button size="sm" disabled={busy} onClick={() => void attach(selected)}>
                       {busy ? uiText("Attaching…") : uiText("Attach to composer")}

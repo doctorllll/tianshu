@@ -36,6 +36,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
   const projects = createRoute({ getParentRoute: () => settings, path: "projects" });
   const integrations = createRoute({ getParentRoute: () => settings, path: "integrations" });
   const sourceControl = createRoute({ getParentRoute: () => settings, path: "source-control" });
+  const labs = createRoute({ getParentRoute: () => settings, path: "labs" });
   const providers = createRoute({
     getParentRoute: () => settings,
     path: "providers",
@@ -72,6 +73,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
         integrations,
         sourceControl,
         providers,
+        labs,
         scheduledTasks,
       ]),
       legacyProject,
@@ -81,6 +83,25 @@ function createSettingsRouter(initialEntry = "/settings/general") {
 }
 
 describe("settings scope navigation", () => {
+  it("drops stale provider deep links and keeps an explicitly selected lab target", async () => {
+    const router = createSettingsRouter("/settings/providers?environmentId=one&instanceId=custom");
+    await router.load();
+    await router.navigate({
+      to: "/settings/providers",
+      search: { machine: "two", project: undefined, checkout: undefined },
+    });
+    expect(router.state.location.search).toEqual({ machine: "two" });
+    await router.navigate({ to: "/settings/labs" });
+    expect(router.state.location.search).toEqual({ machine: "two" });
+    await router.navigate({ to: "/settings/labs", search: { machine: undefined, labsAll: true } });
+    expect(router.state.location.search).toEqual({ labsAll: true });
+    await router.navigate({ to: "/settings/providers" });
+    expect(router.state.location.search).toEqual({});
+    expect(validateSettingsRouteSearch({ machine: "two", labsAll: true })).toEqual({
+      machine: "two",
+    });
+  });
+
   it("clears a checkout when selecting all environments and all projects", async () => {
     const router = createSettingsRouter();
     await router.navigate({ to: "/settings/general", search: checkoutSearch, hash: "old-setting" });

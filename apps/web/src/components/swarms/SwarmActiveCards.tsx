@@ -169,7 +169,7 @@ function SwarmActiveCard({
                     </span>
                     {member.workspace === "worktree" ? (
                       <span className="shrink-0 rounded bg-muted px-1 py-px text-2xs text-muted-foreground">
-                        worktree
+                        {uiText("Git worktree")}
                       </span>
                     ) : null}
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">

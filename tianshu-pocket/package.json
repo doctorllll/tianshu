@@ -1,6 +1,6 @@
 {
   "name": "tianshu-pocket",
-  "version": "0.5.2",
+  "version": "0.8.2",
   "private": true,
   "dependencies": {
     "dompurify": "3.4.17",

@@ -276,7 +276,7 @@ function ThemeImportBody({
     for (const file of files) {
       const oversized = describeOversizedThemeFile(file.size);
       if (oversized) {
-        failures.push(`${file.name}: too large`);
+        failures.push(gt("{file}: too large", { file: file.name }));
         continue;
       }
       try {

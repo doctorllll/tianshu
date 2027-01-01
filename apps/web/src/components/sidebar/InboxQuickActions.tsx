@@ -1,3 +1,4 @@
+import { uiText } from "~/i18n";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
@@ -39,8 +40,8 @@ function reportFailure(title: string, result: AtomCommandResult<unknown, unknown
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title,
-      description: error instanceof Error ? error.message : "An error occurred.",
+      title: uiText(title),
+      description: error instanceof Error ? error.message : uiText("An error occurred."),
     }),
   );
 }

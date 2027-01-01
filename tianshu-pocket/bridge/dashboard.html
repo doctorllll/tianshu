@@ -749,7 +749,7 @@
           <span data-icon="home"></span>工作台
         </button>
         <button id="projects"><span data-icon="folder"></span>项目</button>
-        <a id="newChat" href="/" class="add" aria-label="在最近更新的项目中新建对话"
+        <a id="newChat" href="/?pocketStart=1" class="add" aria-label="选择项目和智能体"
           ><span data-icon="plus"></span>新对话</a
         >
         <a href="/rooms/"><span data-icon="users"></span>协作室</a>
@@ -1181,7 +1181,7 @@
                   "</a>",
               )
               .join("") +
-            '<p class="hint">新对话默认打开最近更新的项目，请在发送前确认项目、智能体和权限。协作室中的单个成员完成，不代表整个团队已结束。</p>',
+            '<p class="hint">新对话可选择项目和智能体，请在发送前确认电脑和权限。协作室中的单个成员完成，不代表整个团队已结束。</p>',
         );
         $("history").onclick = historyPanel;
       }
@@ -1354,21 +1354,6 @@
       $("query").oninput = () => {
         limit = 28;
         render();
-      };
-      $("newChat").onclick = (e) => {
-        if (!project) return;
-        e.preventDefault();
-        const name = esc(data?.names.get(project));
-        openSheet(
-          "新对话会在哪个项目打开？",
-          '<p class="hint">你正在查看「' +
-            name +
-            '」。天枢默认使用最近更新的项目，可能与当前项目不同。发送前请核对项目、智能体和权限。</p><a class="sheetItem selected" href="/">' +
-            icon("plus") +
-            "<span>在最近更新的项目中新建对话</span>" +
-            icon("next") +
-            "</a>",
-        );
       };
       $("home").onclick = reset;
       $("projects").onclick = $("choose").onclick = projects;

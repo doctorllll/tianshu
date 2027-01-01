@@ -1,3 +1,5 @@
+import { uiText } from "~/i18n";
+import { fileOpenAction, readFileOpenPreference } from "~/fileOpenPreference";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
@@ -258,6 +260,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
       const clicked = await api.contextMenu.show(
         [
+          ...(threadRef && panelPath
+            ? ([{ id: "preview-panel", label: uiText("Preview in sidebar") }] as const)
+            : []),
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt("Preview media") }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
           ...(onOpenInBrowser
@@ -270,6 +275,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         source,
       );
 
+      if (clicked === "preview-panel") {
+        handleOpenInFilePreview();
+        return;
+      }
       if (clicked === "preview-media") {
         onOpenMedia?.();
         return;
@@ -319,12 +328,14 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const canOpenInEditor = onOpen !== undefined;
   const canOpenInBrowser = onOpenInBrowser !== undefined;
   const canOpenInPanel = threadRef !== undefined && Boolean(panelPath);
-  const hasPrimaryAction = hasMarkdownFilePrimaryAction({
-    canOpenInEditor,
-    canOpenInBrowser,
-    canOpenInPanel,
-    canOpenMedia: onOpenMedia !== undefined,
-  });
+  const hasPrimaryAction =
+    Boolean(onReveal) ||
+    hasMarkdownFilePrimaryAction({
+      canOpenInEditor,
+      canOpenInBrowser,
+      canOpenInPanel,
+      canOpenMedia: onOpenMedia !== undefined,
+    });
   const useBrowserPrimaryAction = shouldUseMarkdownFileBrowserPrimaryAction({
     canOpenInEditor,
     canOpenInBrowser,
@@ -347,11 +358,20 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
+                const action = fileOpenAction(
+                  iconPath,
+                  shouldOpenMarkdownFileLinkInEditor(event) ? "system" : readFileOpenPreference(),
+                  canOpenInPanel || Boolean(onOpenMedia),
+                );
+                if (action === "finder" && onReveal) {
+                  handleRevealInFileManager();
+                  return;
+                }
+                if (onOpen && action === "system") {
                   handleOpenInEditor();
                   return;
                 }
-                if (useBrowserPrimaryAction) {
+                if (useBrowserPrimaryAction && !canOpenInPanel) {
                   handleOpenInBrowser();
                   return;
                 }

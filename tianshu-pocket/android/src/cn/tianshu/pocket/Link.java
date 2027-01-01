@@ -44,12 +44,14 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManagerFactory;
 import org.json.JSONException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Shared by the foreground watcher and the browser. Network operations run on workers. */
 final class Link {
     private static final String PROVIDER = "AndroidKeyStore";
     private static final String KEY = "cn.tianshu.pocket.link.v1";
+    private static final String DIRECTORY = "trustedMachinesV1";
     private static final long MAX_APK_BYTES = 100L * 1024L * 1024L;
     private static String access;
     private static long accessVersion;
@@ -107,6 +109,31 @@ final class Link {
     private static final long COOLDOWN = 45_000L;
     private static long probeAt, generation, networkVersion;
     private static String preferredDirect;
+    private static String currentHost;
+    private static long checkedAt;
+    static synchronized long networkEpoch(){return networkVersion;}
+
+    // A route can borrow the currently bound phone's short access, never its pairing token.
+    static final class PeerHost {
+        final String origin;
+        final SSLSocketFactory tls;
+        PeerHost(String origin,SSLSocketFactory tls){this.origin=origin;this.tls=tls;}
+    }
+    static PeerHost peerHost(Context context,long revision)throws Exception{
+        synchronized(Link.class){
+            if(revision!=generation||!isPaired(context))throw new IOException();
+            if(currentHost!=null&&access!=null&&SystemClock.elapsedRealtime()-checkedAt<90_000)
+                return new PeerHost(currentHost,factory(context));
+        }
+        check(context);
+        synchronized(Link.class){
+            if(revision!=generation||currentHost==null||access==null||!isPaired(context))throw new IOException();
+            return new PeerHost(currentHost,factory(context));
+        }
+    }
+    static synchronized void staleHost(PeerHost host,long revision){
+        if(revision==generation&&host.origin.equals(currentHost))currentHost=null;
+    }
     static boolean isDirect(Context ctx,String url) {return !url.equalsIgnoreCase(relay(ctx));}
     // The authenticated gateway can announce a changed DHCP lease. Never change what
     // binds the sealed token to the original QR, or add a remote/public destination.
@@ -127,6 +154,7 @@ final class Link {
     static synchronized void networkChanged() {
         probeAt=0;
         networkVersion++;
+        currentHost=null;
     }
 
     private static SSLSocketFactory cachedFactory;
@@ -187,7 +215,7 @@ final class Link {
         return (direct+"\n"+relay+"\n"+expires+"\n"+cert).getBytes(StandardCharsets.UTF_8);
     }
 
-    private static SSLSocketFactory trust(String encoded) throws Exception {
+    static SSLSocketFactory trust(String encoded) throws Exception {
         try {
             if (encoded == null || encoded.isEmpty() || encoded.length() > 16384)
                 throw new IllegalArgumentException();
@@ -235,13 +263,13 @@ final class Link {
     }
 
     static synchronized void forget(Context ctx) {
-        generation++; access=null; accessVersion++;
+        generation++; access=null; currentHost=null; RemoteLink.resetFleet(); accessVersion++;
         latestApk = null;
         probeAt = 0;
         preferredDirect=null;
         cachedFactory = null;
         cachedCert = null;
-        prefs(ctx).edit().remove("trustedV4").remove("sealed").remove("iv").remove("expires").remove("cert")
+        prefs(ctx).edit().remove(DIRECTORY).remove("trustedV4").remove("sealed").remove("iv").remove("expires").remove("cert")
                 .remove("direct").remove("relay").remove("eventCursor").putBoolean("watch",false).apply();
     }
 
@@ -254,7 +282,7 @@ final class Link {
         if (d.equals(r)) throw new Exception("二维码中的直连和中转地址重复。");
         if (code == null || !code.matches("[A-Za-z0-9_-]{32}")) throw new Exception("二维码中的配对信息无效，请重新扫码。");
         final long revision;
-        synchronized (Link.class) { revision = ++generation; }
+        synchronized (Link.class) { revision = ++generation; currentHost=null; RemoteLink.resetFleet(); }
         SSLSocketFactory tls = trust(cert);
         Cipher cipher;
         try {
@@ -278,12 +306,12 @@ final class Link {
         } catch (Exception e) { throw new Exception("手机无法加密配对信息，请重新配对。"); }
         synchronized (Link.class) {
             ensureCurrent(revision);
-            generation++; access=null;
+            generation++; access=null; currentHost=null; RemoteLink.resetFleet();
             probeAt = 0;
             preferredDirect=null;
             cachedFactory = tls;
             cachedCert = cert;
-            if (!prefs(ctx).edit().putBoolean("trustedV4",true).putString("direct",d).putString("relay",r).putLong("expires",expires)
+            if (!prefs(ctx).edit().remove(DIRECTORY).putBoolean("trustedV4",true).putString("direct",d).putString("relay",r).putLong("expires",expires)
                     .remove("eventCursor").putString("cert",cert).putString("iv",iv).putString("sealed",sealed).commit()) {
                 forget(ctx);
                 throw new Exception("手机无法保存配对信息，请检查存储空间。");
@@ -291,15 +319,37 @@ final class Link {
         }
     }
 
+    static synchronized String summaryRoute(Context c){return currentHost==null?"已连接":isDirect(c,currentHost)?"直连":"中转";}
     static JSONObject fetchStatus(Context ctx) throws Exception { return check(ctx).data; }
     static String connect(Context ctx) throws Exception { return check(ctx).origin; }
+    static boolean syncMachines(Context ctx) throws Exception { return check(ctx).directoryAccepted; }
+    static synchronized String directory(Context ctx) {
+        return isPaired(ctx) ? prefs(ctx).getString(DIRECTORY,"") : "";
+    }
+
+    // Only an authenticated, certificate-pinned /pocket/resume can supply suggestions.
+    // Never retain raw JSON, follow a URL or initiate a connection to a suggested peer.
+    private static String readDirectory(Object value) {
+        if(!(value instanceof JSONArray))return null;
+        JSONArray array=(JSONArray)value;
+        if(array.length()>Machine.LIMIT)return null;
+        Object[][] rows=new Object[array.length()][2];
+        for(int i=0;i<rows.length;i++){
+            JSONObject row=array.optJSONObject(i);
+            if(row==null||row.length()!=2)return null;
+            rows[i][0]=row.opt("name");
+            rows[i][1]=row.opt("origin");
+        }
+        return Machine.directory(rows);
+    }
 
     private static final class Result {
         final JSONObject data;
         final String origin;
+        boolean directoryAccepted;
         Result(JSONObject data, String origin) { this.data = data; this.origin = origin; }
     }
-    private static final class Expired extends Exception {
+    static final class Expired extends Exception {
         Expired() { super("电脑授权已失效，请重新配对。"); }
     }
 
@@ -367,9 +417,20 @@ final class Link {
                         result.data.remove("access");
                         latestApk = parseApk(result.data.optJSONObject("apk"));
                         result.data.remove("apk");
+                        String directory=readDirectory(result.data.remove("machines"));
+                        // Single-use invitations are native only, never part of watcher data.
+                        Object fleet=result.data.remove("fleet");
                         if(!freshAccess.equals(access))accessVersion++;
                         access=freshAccess;
                         if(networkVersion==version) {
+                            currentHost=result.origin;
+                            checkedAt=SystemClock.elapsedRealtime();
+                            RemoteLink.receiveFleet(ctx,revision,fleet);
+                            if(directory!=null){
+                                if(!directory.equals(prefs(ctx).getString(DIRECTORY,null)))
+                                    prefs(ctx).edit().putString(DIRECTORY,directory).apply();
+                                result.directoryAccepted=true;
+                            }
                             if(result.origin.equals(d))probeAt=0;
                             else if(!relayFirst)probeAt=SystemClock.elapsedRealtime()+COOLDOWN;
                             String fresh=announced(result.data.optString("direct",""));
@@ -403,6 +464,11 @@ final class Link {
 
     // Only IO failures on the read-only status endpoint may trigger an alternate route.
     private static JSONObject request(SSLSocketFactory tls, String host, String token, String body, boolean viaRelay) throws Exception {
+        return request(tls,host,token,body,viaRelay,body==null);
+    }
+
+    static JSONObject request(SSLSocketFactory tls, String host, String token, String body,
+                              boolean viaRelay, boolean includeFleet) throws Exception {
         boolean pairing = body != null;
         HttpsURLConnection conn = (HttpsURLConnection)new URL(host + (pairing ? "/pocket/pair" : "/pocket/resume")).openConnection(Proxy.NO_PROXY);
         try {
@@ -423,6 +489,7 @@ final class Link {
                 try (OutputStream out = conn.getOutputStream()) { out.write(bytes); }
             } else {
                 conn.setRequestMethod("GET");
+                if(includeFleet)conn.setRequestProperty("X-Tianshu-Fleet","1");
                 conn.setRequestProperty("Authorization","Bearer " + token);
             }
             int status = conn.getResponseCode();

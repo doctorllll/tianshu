@@ -1215,7 +1215,7 @@ export function ChatSettingsPanel() {
   const uiText = useUiText();
   const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
   const sendShortcutOptions = [
-    { value: "enter", label: "Enter" },
+    { value: "enter", label: gt("Enter") },
     {
       value: "mod-enter-multiline",
       label: gt("{modifierLabel} + Enter for multiline prompts", { modifierLabel }),

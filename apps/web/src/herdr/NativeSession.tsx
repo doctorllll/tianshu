@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { NativeMessageBox } from "./NativeMessageBox";
+import { useChatOperationTarget } from "../components/chat/chatOperationTarget";
+import { OperationTargetPicker } from "../components/operation/OperationTargetPicker";
+import { splitOperationTarget } from "../components/operation/operationTarget";
+import { chooseNativeOperation, prepareNativeOperation } from "./nativeOperation";
 import {
   asTarget,
   draftKey as chatDraftKey,
@@ -249,6 +253,9 @@ export function NativeInput({ drafts }: { drafts: Map<string, string> }) {
           mode,
         ].join("/");
   const id = draftKey(route);
+  const directChat = state?.chat && route === "direct";
+  const operationId = useChatOperationTarget(id);
+  const operationTargets = state?.environment.serverConfig?.operationTargets;
   const [text, setText] = useState(() => drafts.get(id) ?? "");
   const opening =
     state?.chat && target ? chatDraftKey(state.environment.environmentId, target, "opening") : null;
@@ -257,14 +264,17 @@ export function NativeInput({ drafts }: { drafts: Map<string, string> }) {
     if (!opening || !state || !target || !selected?.native || !snapshot) return;
     const intended = drafts.get(opening);
     if (!intended) return;
-    const action = shouldSendFirst(selected.status, text, intended, hasMessages);
+    const original = splitOperationTarget(intended);
+    const action = shouldSendFirst(selected.status, text, original.text, hasMessages);
     if (action === "wait") return;
     drafts.delete(opening);
     if (action !== "send" || !state.canControl || document.hidden || route !== "direct") return;
+    const first = prepareNativeOperation(original.text, id, original.id, operationTargets);
+    if (first === null) return;
     void state
-      .operate({ kind: "send", target, from: null, text: intended }, undefined, id)
+      .operate({ kind: "send", target, from: null, text: first }, undefined, id)
       .then((delivered) => {
-        if (!delivered || drafts.get(id) !== intended) return;
+        if (!delivered || drafts.get(id) !== original.text) return;
         drafts.delete(id);
         setText("");
       });
@@ -315,7 +325,11 @@ export function NativeInput({ drafts }: { drafts: Map<string, string> }) {
   const send = async () => {
     if (!to || disabled) return;
     setAutoReply(false);
-    const body = text.trim() || gt("Attachments");
+    const prompt = text.trim() || gt("Attachments");
+    const body = directChat
+      ? prepareNativeOperation(prompt, id, operationId, operationTargets)
+      : prompt;
+    if (body === null) return;
     const ok = await state.operate(
       automatic && from
         ? { kind: "delegate", target: to, from, text: body }
@@ -473,6 +487,19 @@ export function NativeInput({ drafts }: { drafts: Map<string, string> }) {
                   .join(" · ")
               : action}
           </span>
+          {directChat ? (
+            <OperationTargetPicker
+              key={id}
+              targets={operationTargets ?? []}
+              value={operationId}
+              disabled={!!state.pending || !state.canControl}
+              onChange={(next) => {
+                if (next === operationId) return;
+                if (opening) drafts.delete(opening);
+                chooseNativeOperation(id, next);
+              }}
+            />
+          ) : null}
           {keyboard}
         </NativeMessageBox>
       ) : (

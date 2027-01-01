@@ -1,3 +1,7 @@
+import { useHerdr } from "../../herdr/HerdrProvider";
+import { uiText } from "~/i18n";
+import { readEnvironmentScope } from "../../state/session";
+import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -7,6 +11,8 @@ import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   type EnvironmentId,
+  type ProjectId,
+  AuthOrchestrationOperateScope,
   type ProviderDriverKind,
   ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
@@ -29,7 +35,11 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+  DraftId,
+} from "../../composerDraftStore";
 import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { currentClientMetadata } from "../../connection/platform";
 import { useProjects } from "../../state/entities";
@@ -40,6 +50,11 @@ import { loadBalancingSendWarning } from "./composerSend.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
+import {
+  chatOperationError,
+  readChatOperationTarget,
+  setChatOperationTarget,
+} from "./chatOperationTarget";
 
 interface DraftEnvironmentRoutingInput {
   readonly draftId: DraftId | null;
@@ -150,7 +165,26 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     needsLoadBalancing ? loadBalancingCandidates : [],
     loadBalancingSettings.loadBalancingWeights,
   );
-  const readRouting = useStableCallback(() => ({ input, loadBalancingCandidates }));
+  const native = useHerdr();
+  const readRouting = useStableCallback(() => ({ input, loadBalancingCandidates, native }));
+  // Native text and attachments are not held by the SDK composer.
+  // Check again after opening a scratch project, as the user may have typed meanwhile.
+  const canChangeWorkspace = useStableCallback(() => {
+    if (envLocked || !draftId || sendInFlightRef.current) return false;
+    if (
+      native &&
+      (native.pending || native.drafts.get(draftId) || native.files.get(draftId)?.length)
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: uiText(
+          "Before changing the computer or folder, finish the current action and switch the native draft to SDK access.",
+        ),
+      });
+      return false;
+    }
+    return true;
+  });
   const refreshBeforeSend = () => {
     if (
       !automaticEnvironment ||
@@ -231,7 +265,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     setDraftThreadContext,
   ]);
   const onAutoEnvironment = () => {
-    if (envLocked || !draftId || sendInFlightRef.current) return;
+    if (!draftId || !canChangeWorkspace()) return;
     if (composerHasAttachments) {
       toastManager.add({
         type: "warning",
@@ -299,14 +333,47 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   } | null>(null);
   const isEnvironmentChanging = busyEnvironmentChange?.scope === environmentChangeScope;
 
-  const onEnvironmentChange = (nextEnvironmentId: EnvironmentId) => {
+  const onEnvironmentChange = (
+    nextEnvironmentId: EnvironmentId,
+    folder?: { projectId: ProjectId | null },
+  ) => {
     if (envLocked || !draftId || sendInFlightRef.current) return;
     const originalDraft = getDraftSession(draftId);
     if (!originalDraft || originalDraft.promotedTo) return;
-    const target = logicalProjectEnvironments.find(
-      (env) => env.environmentId === nextEnvironmentId,
-    );
+    const target = folder
+      ? { environmentId: nextEnvironmentId, projectId: folder.projectId }
+      : logicalProjectEnvironments.find((env) => env.environmentId === nextEnvironmentId);
     if (!target) return;
+    const warn = (title: string) => toastManager.add({ type: "error", title });
+    const canRetarget = () => {
+      if (!canChangeWorkspace() || readRouting().input.draftId !== draftId) return false;
+      if (target.environmentId === originalDraft.environmentId) return !folder;
+      const draft = getComposerDraft(draftId);
+      // Keep project references, attachments, replies and terminal context local.
+      if (
+        composerHasAttachments ||
+        referencedThreadContexts.length ||
+        (draft && composerDraftHasUserContent({ ...draft, prompt: "" }))
+      ) {
+        warn(uiText("Remove attachments and references before changing computers."));
+        return false;
+      }
+      if (folder) {
+        const env = environmentById.get(target.environmentId);
+        if (
+          env?.connection.phase !== "connected" ||
+          !env.serverConfig ||
+          !readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope) ||
+          (folder.projectId === null &&
+            availableScratchWorkspaceRoot(env.connection.phase, env.serverConfig) === null)
+        ) {
+          warn(uiText("Machine unavailable. Your selection was not changed."));
+          return false;
+        }
+      }
+      return true;
+    };
+    if (!canRetarget()) return;
     const request = { environmentId: target.environmentId, scope: environmentChangeScope };
     environmentChangeRef.current = request;
     setBusyEnvironmentChange(null);
@@ -323,20 +390,67 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         currentDraft.projectId !== originalDraft.projectId
       )
         return;
+      if (
+        !canRetarget() ||
+        project.environmentId !== target.environmentId ||
+        project.archivedAt != null
+      )
+        return;
+      if (folder) {
+        const existing = useComposerDraftStore
+          .getState()
+          .getDraftSessionByLogicalProjectKey(
+            deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
+          );
+        if (
+          existing &&
+          existing.draftId !== draftId &&
+          composerDraftHasUserContent(getComposerDraft(existing.draftId))
+        ) {
+          warn(uiText("This folder already has a draft. Open it from the project list first."));
+          return;
+        }
+      }
+      if (currentDraft.environmentId !== target.environmentId) {
+        const previousKey = scopedThreadKey(
+          scopeThreadRef(currentDraft.environmentId, currentDraft.threadId),
+        );
+        if (readChatOperationTarget(previousKey) && !setChatOperationTarget(previousKey, "")) {
+          warn(chatOperationError("storage"));
+          return;
+        }
+      }
       if (triagePrompt !== undefined) {
         // Read now, so text typed while the machine prepared the session is kept.
         const prompt = getComposerDraft(draftId)?.prompt ?? "";
         const nextPrompt = replaceTriagePlaybookLink(prompt, triagePrompt);
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
+      const nativeState = readRouting().native;
+      if (
+        nativeState?.chat &&
+        nativeState.environment.environmentId === target.environmentId &&
+        composerDraftHasUserContent(getComposerDraft(draftId))
+      ) {
+        // Returning to a native-capable project must not hide SDK text behind an empty native box.
+        nativeState.drafts.set("mode/" + draftId, "classic");
+      }
       carryFanoutSelections(currentDraft, target.environmentId);
       const projectRef = scopeProjectRef(target.environmentId, project.id);
-      if (activeProjectIsScratch) {
+      if (activeProjectIsScratch || folder) {
         setLogicalProjectDraftThreadId(
           deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
           projectRef,
           draftId,
-          { environmentSelection: "manual", loadBalancedEnvironmentId: null },
+          {
+            environmentSelection: "manual",
+            loadBalancedEnvironmentId: null,
+            ...(folder && {
+              envMode: "local" as const,
+              startFromOrigin: false,
+              checkoutPullRequest: null,
+            }),
+          },
         );
       } else {
         setDraftThreadContext(draftId, {
@@ -359,6 +473,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     const followsTriage = isTriagePrompt(getComposerDraft(draftId)?.prompt ?? "");
     if (target.projectId !== null && !(knownProject && followsTriage)) {
       if (knownProject) retarget(knownProject);
+      else if (folder) warn(uiText("Machine unavailable. Your selection was not changed."));
       finish();
       return;
     }
@@ -402,5 +517,6 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     isEnvironmentChanging,
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,
+    canChangeWorkspace,
   };
 }

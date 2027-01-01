@@ -160,12 +160,13 @@ function SettingsContentLayout() {
 }
 
 function SettingsRouteLayout() {
-  const rawSearch = Route.useSearch();
+  const { labsAll, ...rawSearch } = Route.useSearch();
   const navigate = Route.useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   return (
     <SettingsScopeProvider
       search={rawSearch}
+      defaultToOneMachine={pathname === "/settings/labs" && !labsAll}
       singleEnvironment={pathname === "/settings/providers" || pathname === "/settings/secrets"}
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
@@ -176,6 +177,9 @@ function SettingsRouteLayout() {
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,
+            ...(pathname === "/settings/labs" && !next.machine && !next.checkout
+              ? { labsAll: true }
+              : {}),
           }),
           hash: "",
           resetScroll: false,

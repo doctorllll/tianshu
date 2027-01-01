@@ -187,3 +187,35 @@ it("provider updates and checks exclude connections without a confirmed manageme
   });
   expect(state.requests).toEqual([]);
 });
+
+it("limits Update all on the provider page to the selected machine", async () => {
+  const fixture = setup();
+  const first = state.environments[0]!.environmentId;
+  const second = state.environments[1]!.environmentId;
+  fixture.sessions.set(first, Atom.make(session([AuthProvidersManageScope])));
+  let updates!: ReturnType<typeof useProviderUpdates>;
+  function Probe({ id }: { id: EnvironmentId }) {
+    const next = useProviderUpdates(id);
+    useEffect(() => {
+      updates = next;
+    }, [next]);
+    return null;
+  }
+  const view = (id: EnvironmentId) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <Probe id={id} />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(view(second));
+  await act(async () => {
+    await updates.updateAll({ quiet: true });
+  });
+  expect(state.requests).toEqual([second]);
+  await screen.rerender(view(first));
+  await act(async () => {
+    await updates.updateAll({ quiet: true });
+  });
+  expect(state.requests).toEqual([second, first]);
+  await screen.rerender(view(EnvironmentId.make("removed")));
+  expect(updates.machines).toEqual([]);
+});

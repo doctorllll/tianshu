@@ -1,4 +1,5 @@
-
+import { useUiText } from "~/i18n/useUiText";
+import { conversationLabel } from "~/i18n/conversationLabel";
 
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import {
@@ -60,7 +61,8 @@ const focusRingClassName =
 type LineProps = Omit<ComponentProps<"div">, "className" | "style" | "children">;
 
 function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowContent & LineProps) {
-  const localized = label;
+  const uiText = useUiText();
+  const localized = typeof label === "string" ? conversationLabel(label, uiText) : label;
   return (
     <div
       {...lineProps}

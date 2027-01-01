@@ -1,3 +1,4 @@
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import { T, Var, useGT } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
@@ -242,6 +243,7 @@ function ToolCallBody(
 }
 
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
+  const copy = useInteractionCopy();
   const gt = useGT();
   // Command rows stream their output, including the final output, from the server.
   const environmentStreamsOutput = useCommandOutputStreaming(props.environmentId);
@@ -409,9 +411,10 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         <StructuredValue
           value={item.questions
             .map((question) =>
-              [question.question, ...question.options.map((option) => `• ${option.label}`)].join(
-                "\n",
-              ),
+              [
+                copy.prompt(question.question),
+                ...question.options.map((option) => `• ${copy.option(option)}`),
+              ].join("\n"),
             )
             .join("\n\n")}
         />

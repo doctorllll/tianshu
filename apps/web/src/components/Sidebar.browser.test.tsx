@@ -35,6 +35,14 @@ import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
 
+// Numbered jumps depend on the entire draft list. Start with an isolated store
+// even if another browser suite has already persisted drafts on this origin.
+vi.hoisted(async () => {
+  const { createMemoryStorage } = await import("../lib/storage");
+  vi.stubGlobal("localStorage", createMemoryStorage());
+});
+vi.unstubAllGlobals();
+
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };

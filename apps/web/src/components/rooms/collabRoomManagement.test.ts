@@ -1,4 +1,7 @@
-import type { CollabRoom } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type CollabRoom } from "@t3tools/contracts";
+import { makeThreadFixture } from "../../test-fixtures";
+import { sidebarRoomIndex, roomsByProject } from "./sidebarRoomIndex";
+import { filterSidebarOrchestrationThreads } from "../../sidebarSubtasks";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -47,6 +50,91 @@ function makeRoom(id: string, patch: Partial<CollabRoom> = {}): CollabRoom {
 }
 
 describe("collabRoomManagement", () => {
+  it("groups archived members and descendants by environment, preserving forks and unrelated chats", () => {
+    const local = EnvironmentId.make("local");
+    const remote = EnvironmentId.make("remote");
+    const projectId = ProjectId.make("same");
+    const room = makeRoom("same", { projectId, archivedAt: "2026-12-06T00:00:00.000Z" });
+    const root = room.members[0]!.threadId;
+    const child = makeThreadFixture({
+      id: ThreadId.make("scan"),
+      environmentId: remote,
+      projectId,
+      lineage: { parentThreadId: root, rootThreadId: root, relationshipToParent: "subagent" },
+    });
+    const deep = {
+      ...child,
+      id: ThreadId.make("deep"),
+      lineage: { ...child.lineage, parentThreadId: child.id },
+    };
+    const fork = {
+      ...child,
+      id: ThreadId.make("fork"),
+      lineage: { ...child.lineage, relationshipToParent: "fork" as const },
+    };
+    const independent = {
+      ...deep,
+      id: ThreadId.make("independent"),
+      lineage: { ...deep.lineage, parentThreadId: fork.id },
+    };
+    const plain = makeThreadFixture({ id: root, environmentId: local, projectId });
+    const attached = { ...plain, environmentId: remote };
+    const delegated = makeThreadFixture({
+      id: ThreadId.make("delegated"),
+      environmentId: local,
+      projectId,
+      delegatedFrom: { environmentId: remote, threadId: deep.id, title: "deep" },
+    });
+    const all = [child, deep, fork, independent, plain, attached, delegated];
+    const localRoom = makeRoom("same", { projectId, members: [] });
+    const index = sidebarRoomIndex(
+      new Map([
+        [local, [localRoom]],
+        [remote, [room, room]],
+      ]),
+      all,
+    );
+    expect(filterSidebarOrchestrationThreads(all, index)).toEqual([fork, independent, plain]);
+    const rows = roomsByProject(index.rooms, [
+      { projectKey: "a", memberProjectRefs: [{ environmentId: local, projectId }] },
+      { projectKey: "b", memberProjectRefs: [{ environmentId: remote, projectId }] },
+      { projectKey: "other", memberProjectRefs: [{ environmentId: remote, projectId }] },
+    ]);
+    expect(rows.get("b")).toHaveLength(1);
+    expect(rows.get("a")?.[0]?.room).toBe(localRoom);
+    expect(rows.has("other")).toBe(false);
+    expect(rows.get("b")?.[0]?.children.map((item) => item.id)).toEqual([
+      child.id,
+      deep.id,
+      delegated.id,
+    ]);
+    const merged = roomsByProject(index.rooms, [
+      {
+        projectKey: "merged",
+        memberProjectRefs: [
+          { environmentId: remote, projectId },
+          { environmentId: local, projectId },
+        ],
+      },
+    ]);
+    expect(merged.get("merged")).toHaveLength(2);
+    const removed = makeThreadFixture({
+      environmentId: remote,
+      id: ThreadId.make("thread:room:removed:0"),
+    });
+    expect(
+      filterSidebarOrchestrationThreads(
+        [removed],
+        sidebarRoomIndex(new Map([[remote, null]]), [removed]),
+      ),
+    ).toEqual([]);
+    expect(
+      filterSidebarOrchestrationThreads(
+        [removed],
+        sidebarRoomIndex(new Map([[remote, []]]), [removed]),
+      ),
+    ).toEqual([removed]);
+  });
   it("tracks pinned and archived flags cleanly", () => {
     const plain = makeRoom("plain");
     const pinned = makeRoom("pinned", { pinnedAt: "2026-12-05T00:00:00.000Z" });

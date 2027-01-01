@@ -1,3 +1,5 @@
+import { OfficeFallback } from "./officeFallback";
+import { useContext } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@t3tools/shared/filePreview";
 import { msg, T, useGT } from "gt-react";
@@ -13,12 +15,11 @@ import { previewErrorText, previewFailureText } from "./previewFailureMessages";
 const WordDocument = lazy(() => import("./office/WordDocument"));
 const Spreadsheet = lazy(() => import("./office/Spreadsheet"));
 const Presentation = lazy(() => import("./office/Presentation"));
-async function readOfficeFile(src: string, signal: AbortSignal) {
+async function readOfficeFile(src: string, signal: AbortSignal, sizeLimit: Error) {
   const response = await fetch(src, { signal });
   if (!response.ok)
     throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
-  if (Number(response.headers.get("content-length")) > OFFICE_PREVIEW_MAX_BYTES)
-    throw new Error(m(msg("Preview limited to files under 50 MB.")));
+  if (Number(response.headers.get("content-length")) > OFFICE_PREVIEW_MAX_BYTES) throw sizeLimit;
   const reader = response.body?.getReader();
   if (!reader) throw new Error(m(msg("The file is unavailable.")));
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -28,8 +29,7 @@ async function readOfficeFile(src: string, signal: AbortSignal) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > OFFICE_PREVIEW_MAX_BYTES)
-        throw new Error(m(msg("Preview limited to files under 50 MB.")));
+      if (size > OFFICE_PREVIEW_MAX_BYTES) throw sizeLimit;
       chunks.push(value);
     }
   } finally {
@@ -45,6 +45,8 @@ export default function OfficeViewer(props: {
   readonly sizeBytes?: number;
 }) {
   const gt = useGT();
+  const fallback = useContext(OfficeFallback);
+  const openExternally = useStableCallback(() => fallback?.());
   const [error, setError] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>>();
   const [details, setDetails] = useState("");
@@ -63,7 +65,11 @@ export default function OfficeViewer(props: {
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
       type: "module",
     });
+    const sizeLimit = new Error(m(msg("Preview limited to files under 50 MB.")));
+    let loaded = false;
     const failure = (cause: unknown) => {
+      // Network and permission failures are not permission to open a host file.
+      if (!controller.signal.aborted && (loaded || cause === sizeLimit)) openExternally();
       if (!controller.signal.aborted) fail(cause);
       controller.abort();
       worker.terminate();
@@ -90,8 +96,9 @@ export default function OfficeViewer(props: {
         worker.terminate();
       }
     });
-    void readOfficeFile(props.src, controller.signal)
+    void readOfficeFile(props.src, controller.signal, sizeLimit)
       .then((bytes) => {
+        loaded = true;
         if (!controller.signal.aborted)
           worker.postMessage({ type: "open", kind: props.kind, bytes }, [bytes]);
       })
@@ -101,7 +108,11 @@ export default function OfficeViewer(props: {
       worker.terminate();
       clearTimeout(timer);
     };
-  }, [props.src, props.kind, props.sizeBytes, fail]);
+  }, [props.src, props.kind, props.sizeBytes, fail, openExternally]);
+  const renderFailed = useStableCallback((cause: unknown) => {
+    fail(cause);
+    openExternally();
+  });
   if (error)
     return (
       <div
@@ -139,10 +150,10 @@ export default function OfficeViewer(props: {
             bytes={prepared.bytes}
             view={prepared.view}
             onDetails={setDetails}
-            onError={fail}
+            onError={renderFailed}
           />
         ) : (
-          <Viewer bytes={prepared.bytes} onDetails={setDetails} onError={fail} />
+          <Viewer bytes={prepared.bytes} onDetails={setDetails} onError={renderFailed} />
         )}
       </Suspense>
     </div>

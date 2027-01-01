@@ -1417,7 +1417,7 @@ describe("server state projection", () => {
     }),
   );
 
-  it.effect("shows a reported stall but never caches it", () =>
+  it.effect("shows live stalls and session targets without caching either", () =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const client = {
@@ -1456,6 +1456,7 @@ describe("server state projection", () => {
           );
           expect(Option.getOrThrow(yield* SubscriptionRef.get(state)).config).toBe(CONFIG);
 
+          const operationTargets = [{ id: "sample", label: "Sample" }];
           const lastEventLoopStall = {
             detectedAt: "2026-10-20T07:50:37.633Z",
             durationMs: 12_422,
@@ -1465,7 +1466,7 @@ describe("server state projection", () => {
           yield* Queue.offer(events, {
             version: 1,
             type: "snapshot",
-            config: { ...CONFIG, lastEventLoopStall },
+            config: { ...CONFIG, lastEventLoopStall, operationTargets },
           });
           const projected = yield* SubscriptionRef.changes(state).pipe(
             Stream.filter((value) =>
@@ -1476,14 +1477,16 @@ describe("server state projection", () => {
             ),
             Stream.runHead,
           );
-          expect(Option.getOrThrow(Option.getOrThrow(projected)).config.lastEventLoopStall).toEqual(
-            lastEventLoopStall,
-          );
+          const live = Option.getOrThrow(Option.getOrThrow(projected)).config;
+          expect(live.lastEventLoopStall).toEqual(lastEventLoopStall);
+          expect(live.operationTargets).toEqual(operationTargets);
         }),
       );
 
       // Cached, it would read as a fresh freeze on the next launch.
-      expect(yield* Queue.take(savedConfigs)).not.toHaveProperty("lastEventLoopStall");
+      const saved = yield* Queue.take(savedConfigs);
+      expect(saved).not.toHaveProperty("lastEventLoopStall");
+      expect(saved).not.toHaveProperty("operationTargets");
     }),
   );
 });

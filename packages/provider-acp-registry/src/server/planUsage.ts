@@ -18,6 +18,16 @@ import * as Path from "effect/Path";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import type { AcpRegistrySettings } from "../settings.ts";
+import {
+  estimateFastctxLogin,
+  FASTCTX_FOOTNOTE,
+  fastctxLoginSections,
+  fastctxMyAccounts,
+  fastctxWindows,
+  parseFastctxAssists,
+  parseFastctxLogins,
+  shownFastctxLogins,
+} from "./fastctxUsage.ts";
 import { readZcodePlanUsage } from "@t3tools/provider-direct/zcodeQuota";
 import { isAgyAcpCommand } from "@t3tools/shared/agyCommand";
 import { isZcodeAcpCommand } from "./zcodeAcp.ts";
@@ -68,6 +78,130 @@ export function isFastctxAcpCommand(
     FASTCTX_ACP_EXECUTABLE.test(part.split(/[\\/]/).pop() ?? ""),
   );
 }
+
+const fastctxCall = Effect.fn("AcpPlanUsage.fastctxCall")(function* (
+  connection: { readonly url: string; readonly cookie: string },
+  call: Record<string, unknown>,
+  timeout: number,
+) {
+  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+  // The request fastctx-web's own page sends (static/app.js `post`).
+  const response = yield* client.execute(
+    HttpClientRequest.post(`${connection.url}/api/call`).pipe(
+      HttpClientRequest.setHeaders({ "X-Fx": "1", Cookie: connection.cookie }),
+      HttpClientRequest.bodyJsonUnsafe({ call, timeout }),
+    ),
+  );
+  const body = yield* response.json;
+  const reply = isRecord(body) ? body.reply : undefined;
+  if (isRecord(reply) && "Err" in reply) {
+    return yield* Effect.fail({ _tag: "FastctxCallRefused" as const, call: String(call.call) });
+  }
+  return isRecord(reply) && "Ok" in reply ? reply.Ok : reply;
+});
+
+const readFastctxPlanUsage = Effect.fn("AcpPlanUsage.fastctx")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const url = (environment.FASTCTX_WEB_URL?.trim() || "http://127.0.0.1:8765").replace(/\/+$/, "");
+  const conf =
+    environment.FASTCTX_WEB_CONF?.trim() ||
+    path.join(yield* HostProcess.HomeDirectory, ".fastctx-web");
+  const token = (yield* fileSystem.readFileString(path.join(conf, "token"))).trim();
+  const port = /:(\d+)$/.exec(url)?.[1] ?? "80";
+  const connection = { url, cookie: `fxk_${port}=${token}` };
+  const now = yield* Clock.currentTimeMillis;
+  const [loginsReply, worldNow, accountsReply] = yield* Effect.all(
+    [
+      fastctxCall(connection, { call: "agent_logins", machine: null }, 90),
+      fastctxCall(connection, { call: "world_now" }, 30).pipe(Effect.orElseSucceed(() => null)),
+      // The hub accounts on their own, as the fastctx usage menu-bar app reads them.
+      fastctxCall(connection, { call: "accounts" }, 30).pipe(Effect.orElseSucceed(() => null)),
+    ],
+    { concurrency: 3 },
+  );
+  // What the menu-bar app saved from its own `accounts` call, for when this one is refused.
+  const saved = yield* fileSystem
+    .readFileString(
+      path.join(
+        yield* HostProcess.HomeDirectory,
+        "Library",
+        "Application Support",
+        "FastctxUsageMenuBar",
+        "last_reply.json",
+      ),
+    )
+    .pipe(
+      Effect.map((text): unknown => JSON.parse(text)),
+      Effect.orElseSucceed(() => null),
+    );
+  // Shares and this machine's accounts come from the first source that names any hub.
+  const hasHubs = (value: unknown) =>
+    isRecord(value) &&
+    isRecord(value.accounts) &&
+    Array.isArray(value.accounts.hubs) &&
+    value.accounts.hubs.length > 0;
+  const world =
+    [
+      worldNow,
+      { accounts: accountsReply },
+      { accounts: isRecord(saved) ? saved.accounts : undefined },
+    ].find(hasHubs) ?? worldNow;
+  const shown = shownFastctxLogins(parseFastctxLogins(loginsReply, now));
+  const mine = fastctxMyAccounts(world);
+  const readable = shown.filter((login) => login.five ?? login.week);
+  // The ledger behind the estimate, one report per login (fastctx-web loads the same). A login
+  // whose account windows are only its owner's to see has no official reading, yet its ledger
+  // is still readable, so every shown login is asked.
+  const reports = yield* Effect.forEach(
+    shown,
+    (login) =>
+      fastctxCall(
+        connection,
+        { call: "agent_usage", machine: login.machine, agent: login.agent, dir: login.dir },
+        100,
+      ).pipe(
+        Effect.map(
+          (report) =>
+            [
+              login.id,
+              estimateFastctxLogin(login, report, mine, parseFastctxAssists(world, login)),
+            ] as const,
+        ),
+        Effect.option,
+      ),
+    { concurrency: 3 },
+  );
+  const estimates = new Map(
+    reports.flatMap((entry) => (entry._tag === "Some" ? [entry.value] : [])),
+  );
+  const mainPool = readable.length ? readable : shown;
+  const main = mainPool.find((login) => login.agent === "claude") ?? mainPool[0];
+  const mainEstimate = main ? estimates.get(main.id) : undefined;
+  // Your share of the plate fastctx reckons this week, which moves with recent weeks' readings.
+  const myBudget = mainEstimate?.hasUsd ? mainEstimate.mineCap : undefined;
+  const mineWeek = myBudget
+    ? [...estimates.values()].reduce((sum, estimate) => sum + estimate.mineWeek, 0)
+    : undefined;
+  const windows = fastctxWindows(main, mineWeek, myBudget);
+  const checkedAt = yield* nowIso;
+  const sections = shown.flatMap((login) => fastctxLoginSections(login, estimates.get(login.id)));
+  return {
+    usageLimits:
+      windows.length || sections.some((section) => section.facts.length > 0)
+        ? { ...makeUsageLimits({ checkedAt, windows }), sections, footnote: FASTCTX_FOOTNOTE }
+        : makeUnavailableUsageLimits({
+            checkedAt,
+            reason: "probeFailed",
+            message: "fastctx has no limit readings yet.",
+          }),
+    ...(main
+      ? { planLabel: `${main.agent === "codex" ? "Codex" : "Claude"} · ${main.machine}` }
+      : {}),
+  } satisfies AcpPlanUsage;
+});
 
 const ANTIGRAVITY_ACP_EXECUTABLE = /^antigravity-acp(?:\.py)?$/i;
 
@@ -496,6 +630,13 @@ export function acpPlanUsageReader(
       Effect.timeout("15 seconds"),
       Effect.provide(FetchHttpClient.layer),
       Effect.catch(() => unreadable("Could not read the ZCode Coding Plan quota.")),
+    );
+  }
+  if (isFastctxAcpCommand(settings.commandPath, settings.commandArgs)) {
+    return readFastctxPlanUsage(environment).pipe(
+      Effect.timeout("20 seconds"),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.catch(() => unreadable("Could not reach fastctx-web for limit readings.")),
     );
   }
   if (isAntigravityAcpCommand(settings.commandPath, settings.commandArgs)) {

@@ -3,11 +3,12 @@ import type { SearchMiddleware } from "@tanstack/react-router";
 import { validateSettingsScopeSearch, type SettingsScopeSearch } from "./settingsScope";
 
 export function validateSettingsRouteSearch(raw: Record<string, unknown>) {
-  return validateSettingsScopeSearch(
+  const search = validateSettingsScopeSearch(
     typeof raw.environmentId === "string" && raw.machine === undefined && raw.project === undefined
       ? { ...raw, machine: raw.environmentId }
       : raw,
   );
+  return { ...search, ...(raw.labsAll === true && !search.machine ? { labsAll: true } : {}) };
 }
 
 const SCOPE_KEYS = [

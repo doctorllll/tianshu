@@ -1,5 +1,10 @@
 #!/bin/bash
 set -euo pipefail
+client_assets="${POCKET_CLIENT_ASSETS:-}"
+case "$client_assets" in
+  ""|/*) ;;
+  *) client_assets="$PWD/$client_assets" ;;
+esac
 cd "$(dirname "$0")"
 umask 077
 
@@ -94,6 +99,12 @@ jar cf "$d/classes.jar" -C "$d/classes" .
 d8 --min-api 26 --lib "$plat" --output "$d/dex" "$d/classes.jar" lib/zxing-core-3.5.3.jar
 zip -q -j "$d/raw.apk" "$d"/dex/classes*.dex
 zip -q -r "$d/raw.apk" notices
+(cd android && zip -q -X "../$d/raw.apk" assets/home.html)
+if [ -n "$client_assets" ]; then
+  # Stage a fresh allowlisted subset. Never pass an entire web build to the APK packager.
+  node ./client-assets.mjs "$client_assets" "$d/assets"
+  (cd "$d" && zip -q -X -9 -r raw.apk assets/pocket-ui)
+fi
 zipalign -p 4 "$d/raw.apk" "$d/aligned.apk"
 
 sign_dir="$HOME/Library/Application Support/Tianshu Pocket/signing"

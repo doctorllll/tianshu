@@ -1,3 +1,4 @@
+import { useRoomEnvironmentId } from "./roomRoute";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type CollabRoom, type EnvironmentId, type ServerProvider } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -52,11 +53,7 @@ import {
 } from "~/dailyNotes/thread-mention";
 import { collabRooms, useCollabRooms } from "~/state/collabRooms";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
-import {
-  useEnvironmentProviders,
-  useEnvironments,
-  usePrimaryEnvironmentId,
-} from "~/state/environments";
+import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   brandProviderInstanceEntries,
@@ -118,7 +115,12 @@ function RoomHubCard(props: {
     });
   };
 
-  const openRoom = () => void navigate({ to: "/rooms/$roomId", params: { roomId: room.id } });
+  const openRoom = () =>
+    void navigate({
+      to: "/rooms/$roomId",
+      params: { roomId: room.id },
+      search: { roomEnvironmentId: props.environmentId },
+    });
   const visibleMembers = room.members.slice(0, MEMBER_CHIP_LIMIT);
   const hiddenMembers = room.members.slice(MEMBER_CHIP_LIMIT);
 
@@ -393,7 +395,7 @@ function RoomHubCard(props: {
 /** Dedicated management hub for searching, filtering, pinning, archiving, and pruning rooms. */
 export function CollabRoomsHubPage() {
   const uiText = useUiText();
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useRoomEnvironmentId();
   const rooms = useCollabRooms(environmentId);
   const shells = useQuietThreadShells();
   const projects = useProjects();

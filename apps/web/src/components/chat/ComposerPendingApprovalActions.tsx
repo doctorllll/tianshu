@@ -1,5 +1,4 @@
-
-
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 
 import {
   type ProviderApprovalDecision,
@@ -52,10 +51,11 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   options = DEFAULT_APPROVAL_OPTIONS,
   onRespondToApproval,
 }: ComposerPendingApprovalActionsProps) {
+  const copy = useInteractionCopy();
   const gt = useGT();
   const m = useMessages();
-  // Provider options carry server-authored labels; only the built-in defaults are translated.
-  const optionLabel = (label: string) => (options === DEFAULT_APPROVAL_OPTIONS ? m(label) : label);
+  const optionLabel = (option: ProviderApprovalOption) =>
+    options === DEFAULT_APPROVAL_OPTIONS ? m(option.label) : copy.approval(option);
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
@@ -68,7 +68,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
       {primaryOptions.map((option) => {
         const buttonProps = {
           disabled: disabled || isResponding || !canRespond,
-          "aria-description": option.warning,
+          "aria-description": option.warning && copy.warning(option.warning),
           onClick: () => {
             if (!disabled && !isResponding && canRespond) {
               void onRespondToApproval(requestId, option.decision);
@@ -78,9 +78,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const content = (
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span className={presentation === "inline" ? "whitespace-normal" : "max-w-40 truncate"}>
-              {optionLabel(option.label)}
-            </span>
+            <span className="min-w-0 whitespace-normal wrap-anywhere">{optionLabel(option)}</span>
           </>
         );
         const button =
@@ -105,7 +103,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         return option.warning ? (
           <Tooltip key={option.decision}>
             <TooltipTrigger render={button} />
-            <TooltipPopup side="top">{option.warning}</TooltipPopup>
+            <TooltipPopup side="top">{copy.warning(option.warning)}</TooltipPopup>
           </Tooltip>
         ) : (
           button
@@ -135,7 +133,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
                 <MenuItem
                   key={option.decision}
                   disabled={disabled || isResponding || !canRespond}
-                  aria-description={option.warning}
+                  aria-description={option.warning && copy.warning(option.warning)}
                   onClick={() => {
                     if (!disabled && !isResponding && canRespond)
                       void onRespondToApproval(requestId, option.decision);
@@ -143,14 +141,14 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
                 >
                   {option.warning ? <TriangleAlertIcon className="size-3 text-warning" /> : null}
                   <span className="min-w-0 whitespace-normal wrap-break-word">
-                    {optionLabel(option.label)}
+                    {optionLabel(option)}
                   </span>
                 </MenuItem>
               );
               return option.warning ? (
                 <Tooltip key={option.decision}>
                   <TooltipTrigger render={item} />
-                  <TooltipPopup side="top">{option.warning}</TooltipPopup>
+                  <TooltipPopup side="top">{copy.warning(option.warning)}</TooltipPopup>
                 </Tooltip>
               ) : (
                 item

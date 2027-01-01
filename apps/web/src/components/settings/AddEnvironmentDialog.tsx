@@ -1,3 +1,4 @@
+import { useUiText } from "~/i18n/useUiText";
 import { uiText } from "~/i18n";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -80,6 +81,7 @@ const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
 export function AddEnvironmentDialog({
   open,
   prefill = null,
+  renewal,
   routeTarget,
   error,
   savedEnvironments,
@@ -90,6 +92,7 @@ export function AddEnvironmentDialog({
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
+  readonly renewal?: AddEnvironmentPrefill & { readonly host: string };
   readonly routeTarget: EnvironmentPresentation | null;
   /** An address already known for the machine being added, such as one a link uses. */
   readonly initialHost?: string;
@@ -99,6 +102,7 @@ export function AddEnvironmentDialog({
   readonly onErrorChange: (error: string | null) => void;
 }) {
   const gt = useGT();
+  const text = useUiText();
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
@@ -230,10 +234,12 @@ export function AddEnvironmentDialog({
     onErrorChange(null);
     let remotePairingInput: ReturnType<typeof parseRemotePairingFields>;
     try {
-      remotePairingInput = parseRemotePairingFields({
-        host: savedBackendHost,
-        pairingCode: savedBackendPairingCode,
-      });
+      remotePairingInput = renewal
+        ? { host: renewal.host, pairingCode: savedBackendPairingCode.trim() }
+        : parseRemotePairingFields({
+            host: savedBackendHost,
+            pairingCode: savedBackendPairingCode,
+          });
     } catch (error) {
       const message =
         error instanceof Error
@@ -251,7 +257,7 @@ export function AddEnvironmentDialog({
       return;
     }
 
-    const expected = routeTarget ?? prefill;
+    const expected = renewal ?? routeTarget ?? prefill;
     const result = await connectPairing({
       ...remotePairingInput,
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
@@ -278,19 +284,21 @@ export function AddEnvironmentDialog({
 
     handleOpenChange(false);
     toastManager.add(
-      routeTarget
-        ? {
-            type: "success",
-            title: gt("Route added"),
-            description: gt("{environment} now has another way to connect.", {
-              environment: routeTarget.label,
-            }),
-          }
-        : {
-            type: "success",
-            title: gt("Backend added"),
-            description: gt("The environment is saved and will reconnect on app startup."),
-          },
+      renewal
+        ? { type: "success", title: text("Pairing updated"), description: renewal.label }
+        : routeTarget
+          ? {
+              type: "success",
+              title: gt("Route added"),
+              description: gt("{environment} now has another way to connect.", {
+                environment: routeTarget.label,
+              }),
+            }
+          : {
+              type: "success",
+              title: gt("Backend added"),
+              description: gt("The environment is saved and will reconnect on app startup."),
+            },
     );
     setIsAddingSavedBackend(false);
   };
@@ -429,7 +437,8 @@ export function AddEnvironmentDialog({
             <T>Host</T>
           </span>
           <Input
-            value={savedBackendHost}
+            value={renewal?.host ?? savedBackendHost}
+            readOnly={!!renewal}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
             placeholder={uiText("backend.example.com")}
             disabled={isAddingSavedBackend}
@@ -441,6 +450,8 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            type={renewal ? "password" : "text"}
+            autoComplete="off"
             value={savedBackendPairingCode}
             onChange={(event) => setSavedBackendPairingCode(event.target.value)}
             placeholder={gt("PAIRCODE")}
@@ -449,11 +460,13 @@ export function AddEnvironmentDialog({
           />
         </label>
       </div>
-      <div>
-        <span className="mt-1 block text-2xs text-muted-foreground">
-          <T>Paste a full pairing URL here to fill both fields automatically.</T>
-        </span>
-      </div>
+      {!renewal ? (
+        <div>
+          <span className="mt-1 block text-2xs text-muted-foreground">
+            <T>Paste a full pairing URL here to fill both fields automatically.</T>
+          </span>
+        </div>
+      ) : null}
     </div>
   );
   const relayRouteOffer =
@@ -517,15 +530,17 @@ export function AddEnvironmentDialog({
       <Button
         variant="outline"
         className="w-full"
-        disabled={isAddingSavedBackend}
+        disabled={isAddingSavedBackend || (!!renewal && !savedBackendPairingCode.trim())}
         onClick={() => void handleAddSavedBackend()}
       >
-        <PlusIcon className="size-3.5" />
+        {renewal ? null : <PlusIcon className="size-3.5" />}
         {isAddingSavedBackend
           ? gt("Adding…")
-          : routeTarget
-            ? gt("Add route")
-            : gt("Add environment")}
+          : renewal
+            ? text("Pair again")
+            : routeTarget
+              ? gt("Add route")
+              : gt("Add environment")}
       </Button>
     </div>
   );
@@ -665,6 +680,29 @@ export function AddEnvironmentDialog({
     </div>
   );
 
+  if (renewal) {
+    return (
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogTrigger render={<Button size="xs" variant="outline" />}>
+          {text("Pair again")}
+        </DialogTrigger>
+        <DialogPopup className="max-h-[80dvh] sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {gt("Connect to {environment}", { environment: renewal.label })}
+            </DialogTitle>
+            <DialogDescription>
+              {text(
+                "Create a new pairing code on {machine} with the required permissions, then enter it here.",
+                { machine: renewal.label },
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>{renderRemoteModeBody()}</DialogPanel>
+        </DialogPopup>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <Tooltip>

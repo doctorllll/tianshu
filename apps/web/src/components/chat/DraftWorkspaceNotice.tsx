@@ -73,13 +73,15 @@ export function DraftWorkspaceNotice({
   environmentControl?: ReactNode;
 }) {
   const uiText = useUiText();
-  const projects = useProjects();
+  // This menu changes folders on the selected computer. Cross-machine changes
+  // must go through the machine picker and its draft/attachment checks.
+  const projects = useProjects().filter((entry) => entry.environmentId === project.environmentId);
   const threads = useThreadShells();
   const settings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
   const { overrides, categories, groups } = useSidebarCategories();
   const openProjectDraft = useNewThreadHandler();
-  const { scratchEnvironmentId, openScratchProject } = useScratchProject();
+  const { scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const session = useComposerDraftStore((store) => store.getDraftSession(draftId));
@@ -124,17 +126,17 @@ export function DraftWorkspaceNotice({
   const groupOf = (candidate: Project) => groupByProject.get(projectKey(candidate));
 
   // The temporary chat keeps a fixed row, so it stays reachable before its project exists.
-  const temporaryEnvironmentId = isScratch
-    ? project.environmentId
-    : scratchEnvironmentId(project.environmentId);
+  const temporaryEnvironmentId =
+    scratchWorkspaceRootFor(project.environmentId) === null ? null : project.environmentId;
   const temporaryProject = projects.find(
     (candidate) =>
-      candidate.environmentId === temporaryEnvironmentId &&
       candidate.archivedAt == null &&
       isScratchProject(candidate, scratchRootFor(candidate.environmentId)),
   );
   const sections = draftFolderSections({
-    projects: query ? projects : projects.filter((candidate) => candidate !== temporaryProject),
+    projects: projects.filter(
+      (candidate) => candidate !== temporaryProject || (!!query && temporaryEnvironmentId !== null),
+    ),
     threads,
     query,
     isScratch: (candidate) => isScratchProject(candidate, scratchRootFor(candidate.environmentId)),
@@ -151,40 +153,76 @@ export function DraftWorkspaceNotice({
     setView("folders");
   };
 
-  const chooseFolder = async (target: Project) => {
-    setOpen(false);
-    if (!canChange()) return;
+  const currentDraft = () => {
     const store = useComposerDraftStore.getState();
     const current = store.getDraftSession(draftId);
-    if (!current || current.promotedTo) return;
-    if (current.projectId === target.id && current.environmentId === target.environmentId) return;
+    return canChange() &&
+      current &&
+      !current.promotedTo &&
+      current.projectId === project.id &&
+      current.environmentId === project.environmentId
+      ? current
+      : null;
+  };
+  const chooseFolder = async (target: Project) => {
+    setOpen(false);
+    const current = currentDraft();
+    if (!current || current.environmentId !== target.environmentId || target.archivedAt != null) {
+      return;
+    }
+    if (current.projectId === target.id) return;
+    const store = useComposerDraftStore.getState();
     const ref = scopeProjectRef(target.environmentId, target.id);
     try {
+      const key = deriveLogicalProjectKeyFromSettings(target, settings);
+      const existing = store.getDraftSessionByLogicalProjectKey(key);
+      const hasContent = composerDraftHasUserContent(store.getComposerDraft(draftId));
+      if (
+        existing &&
+        existing.draftId !== draftId &&
+        (hasContent || existing.environmentId !== current.environmentId) &&
+        composerDraftHasUserContent(store.getComposerDraft(existing.draftId))
+      ) {
+        toastManager.add({
+          type: "error",
+          title: uiText("This folder already has a draft. Open it from the project list first."),
+        });
+        return;
+      }
       // An empty draft opens the target project's own draft, so no project loses its draft.
-      if (!composerDraftHasUserContent(store.getComposerDraft(draftId))) {
+      if (!hasContent) {
         if (manualCategory) {
           carryDraftCategory(`${target.environmentId}:${target.id}`, manualCategory);
         }
-        await openProjectDraft(ref);
+        const opened = await openProjectDraft(ref);
+        if (opened && !existing && current.environmentSelection === "manual") {
+          const next = store.getDraftSession(opened.draftId);
+          if (
+            next &&
+            !next.promotedTo &&
+            next.environmentId === current.environmentId &&
+            next.projectId === target.id
+          ) {
+            store.setDraftThreadContext(opened.draftId, {
+              environmentSelection: "manual",
+              loadBalancedEnvironmentId: null,
+            });
+          }
+        }
         return;
       }
-      store.setLogicalProjectDraftThreadId(
-        deriveLogicalProjectKeyFromSettings(target, settings),
-        ref,
-        draftId,
-      );
+      store.setLogicalProjectDraftThreadId(key, ref, draftId);
     } catch {
       toastManager.add({ type: "error", title: uiText("Could not switch folders. Try again.") });
     }
   };
 
   const chooseTemporary = async () => {
-    if (temporaryEnvironmentId === null) return;
+    if (temporaryEnvironmentId === null || !currentDraft()) return;
     setOpen(false);
-    const target = () => useComposerDraftStore.getState().getDraftSession(draftId)?.projectId;
-    const before = target();
     const opened = await openScratchProject(temporaryEnvironmentId);
-    if (opened && target() === before) await chooseFolder(opened);
+    // The user may have picked another machine while this request was in flight.
+    if (opened && opened.environmentId === temporaryEnvironmentId) await chooseFolder(opened);
   };
 
   const row = (input: {
@@ -267,10 +305,10 @@ export function DraftWorkspaceNotice({
   };
 
   const temporaryRow = () =>
-    temporaryProject
-      ? folderRow(temporaryProject)
-      : temporaryEnvironmentId === null
-        ? null
+    temporaryEnvironmentId === null
+      ? null
+      : temporaryProject
+        ? folderRow(temporaryProject)
         : row({
             key: "temporary",
             selected: false,

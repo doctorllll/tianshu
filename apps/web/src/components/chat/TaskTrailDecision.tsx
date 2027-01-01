@@ -1,4 +1,5 @@
-import { uiText } from "../../i18n";
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
+import { useUiText } from "../../i18n/useUiText";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { UserInputQuestion } from "@t3tools/contracts";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -21,6 +22,8 @@ export function TaskTrailDecision({
   input: TrailDecisionInput;
   images?: Record<string, string>;
 }) {
+  const copy = useInteractionCopy();
+  const uiText = useUiText();
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advance = useStableCallback(input.onAdvance);
@@ -51,7 +54,7 @@ export function TaskTrailDecision({
   if (question.options.length === 0) return null;
   return (
     <div ref={ref} className="combo-decision" data-task-trail-decision="">
-      <p>{question.question}</p>
+      <p>{copy.prompt(question.question)}</p>
       <div className="combo-options">
         {question.options.map((option) => {
           const value = option.value ?? option.label;
@@ -71,9 +74,11 @@ export function TaskTrailDecision({
                   }, 200);
               }}
             >
-              {images[value] ? <img src={images[value]} alt={option.label} loading="lazy" /> : null}
-              <span>{option.label}</span>
-              <small>{option.description}</small>
+              {images[value] ? (
+                <img src={images[value]} alt={copy.option(option)} loading="lazy" />
+              ) : null}
+              <span>{copy.option(option)}</span>
+              <small>{copy.description(option.description)}</small>
             </button>
           );
         })}

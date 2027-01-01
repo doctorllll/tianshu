@@ -1,6 +1,10 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  PROVIDER_DISPLAY_NAMES,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -71,7 +75,7 @@ export function useCheckProviderUpdates() {
   };
 }
 
-export function useProviderUpdates() {
+export function useProviderUpdates(targetId?: EnvironmentId) {
   const { environments } = useEnvironments();
   const manageableIds = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
   const providersByEnvironment = useEnvironmentProviders();
@@ -79,6 +83,7 @@ export function useProviderUpdates() {
     reportFailure: false,
   });
   const machines = environments.flatMap((environment) => {
+    if (targetId !== undefined && targetId !== environment.environmentId) return [];
     const providers = providersByEnvironment.get(environment.environmentId) ?? [];
     if (
       environment.connection.phase !== "connected" ||
@@ -124,8 +129,12 @@ export function useProviderUpdates() {
   return { machines, updateAll };
 }
 
-export function ProviderUpdatesAction() {
-  const { machines, updateAll } = useProviderUpdates();
+export function ProviderUpdatesAction({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const { machines, updateAll } = useProviderUpdates(environmentId);
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   if (machines.length === 0 && !isPending) {

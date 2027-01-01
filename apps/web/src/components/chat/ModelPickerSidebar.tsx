@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useUiText } from "~/i18n/useUiText";
 
 import { Toolbar } from "@base-ui/react/toolbar";
@@ -16,19 +17,27 @@ import {
 
 export type ModelPickerTabId = ProviderInstanceId | "favorites" | "all";
 
-function describeUnavailableInstance(entry: ProviderInstanceEntry): string {
+function describeUnavailableInstance(
+  entry: ProviderInstanceEntry,
+  gt: ReturnType<typeof useGT>,
+  uiText: ReturnType<typeof useUiText>,
+): string {
   const label = entry.displayName;
   // An unavailable instance (a driver this build lacks or the policy leaves out) says why instead.
   if ((!entry.enabled && entry.isAvailable) || entry.status === "disabled") {
-    return `${label}: Disabled in settings.`;
+    return `${label}: ${gt("Disabled in settings.")}`;
   }
   if (entry.status === "ready" && entry.isAvailable) {
     return label;
   }
   const kind =
-    entry.status === "error" ? "Unavailable" : entry.status === "warning" ? "Limited" : "Not ready";
+    entry.status === "error"
+      ? uiText("Unavailable")
+      : entry.status === "warning"
+        ? uiText("Limited")
+        : gt("Not ready");
   const msg = entry.snapshot.message?.trim();
-  return msg ? `${label}: ${kind}. ${msg}` : `${label}: ${kind}.`;
+  return msg ? `${label}: ${kind}. ${uiText(msg)}` : `${label}: ${kind}.`;
 }
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
@@ -43,6 +52,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
 }) {
   const uiText = useUiText();
+  const gt = useGT();
   const handleSelect = (instanceId: ModelPickerTabId) => {
     props.onSelectInstance(instanceId);
   };
@@ -101,7 +111,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
         const showInstanceBadge = shouldShowInstanceBadge(entry, props.instanceEntries);
 
         const tooltip = isUnavailable
-          ? describeUnavailableInstance(entry)
+          ? describeUnavailableInstance(entry, gt, uiText)
           : isContextDisabled
             ? (props.getDisabledInstanceTooltip?.(entry) ?? entry.displayName)
             : null;

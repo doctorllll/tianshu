@@ -140,6 +140,16 @@ function interact() {
       version = state.version;
     }
     $("startup").checked = !!state.autoStart;
+    $("machineRow").hidden = !paired;
+    $("shareMachines").checked = !!state.shareMachines;
+    $("machineCount").textContent = String(state.machineCount ?? 0);
+    $("machineInfo").textContent = !state.shareMachines
+      ? "共享已关闭。重新配对后需为新手机单独确认授权。"
+      : state.enrollmentCount
+        ? "其中 " +
+          state.enrollmentCount +
+          " 台可自动配对。手机优先直连，无法直连时可经本机转接。关闭共享将停止发现和转接，已取得的独立授权仍有效。"
+        : "已共享电脑名称和地址。当前手机没有可用的自动配对授权。";
     $("unpair").hidden = !paired;
     $("device").hidden = !paired;
     $("connection").hidden = !paired;
@@ -194,6 +204,7 @@ function interact() {
           version,
           ...(action === "relay" ? { relay: $("address").value.trim() } : {}),
           ...(["stop", "unpair"].includes(action) ? { confirm: true } : {}),
+          ...(action === "shareMachines" ? { enabled: $("shareMachines").checked } : {}),
           ...(action === "startup" ? { enabled: $("startup").checked } : {}),
         }),
         redirect: "error",
@@ -263,6 +274,7 @@ function interact() {
   $("unpair").onclick = () => {
     if (confirm("确定解除这台手机的授权？手机将断开，可重新扫码连接。")) call("unpair");
   };
+  $("shareMachines").onchange = () => call("shareMachines");
   $("startup").onchange = () => call("startup");
   $("address").oninput = () => {
     dirty = true;
@@ -296,6 +308,8 @@ function page(nonce) {
     '<div class="time"><span id="timer"></span><strong id="count"></strong></div><button id="reset" disabled>重新生成二维码</button>' +
     '<button id="unpair" hidden>解除手机授权</button><dl><dt id="device" hidden>安卓手机</dt><dd id="connection" hidden></dd><dt>局域网直连</dt><dd id="direct">—</dd><dt>外网连接</dt><dd id="relay">—</dd></dl>' +
     '<p class="fine">仅在自己的手机上扫码。已配对的手机可查看项目文件、发起任务和审批。请勿转发二维码。</p><p id="message" role="status"></p></aside></section>' +
+    '<div id="machineRow" hidden><label class="auto"><input id="shareMachines" type="checkbox">让本次配对的手机发现私网电脑（<span id="machineCount">0</span>）</label>' +
+    '<p class="fine" id="machineInfo"></p></div>' +
     '<label class="auto"><input id="startup" type="checkbox">打开天枢时自动启动手机连接服务</label>' +
     '<details><summary>备用中转设置</summary><form id="form"><fieldset id="edit" disabled>' +
     '<label for="address">直连失败时使用的中转地址</label><div class="row"><input id="address" placeholder="留空只使用局域网" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="350"><button>保存设置</button></div></fieldset>' +
@@ -325,6 +339,8 @@ export async function openPanel({
   setRelay,
   download,
   setAuto,
+  setShare,
+  setMachines,
   unpair,
   port = 43775,
 }) {
@@ -362,6 +378,12 @@ export async function openPanel({
       busy: !!state.busy,
       tunnelReady: !!state.tunnelReady,
       autoStart: !!state.autoStart,
+      shareMachines: !!state.shareMachines,
+      machineCount: state.machineCount ?? 0,
+      enrollmentCount:
+        state.shareMachines && Number.isSafeInteger(state.enrollmentCount)
+          ? Math.max(0, Math.min(state.machineCount ?? 0, state.enrollmentCount))
+          : 0,
       managed: !!state.managed,
       route: safeMessage(state.route),
       lastSeen: state.lastSeen || 0,
@@ -434,6 +456,21 @@ export async function openPanel({
     if (input.action === "closeDownload") {
       download?.close();
       return json(200, { closed: true });
+    }
+    if (input.action === "machines") {
+      if (!setMachines || !Array.isArray(input.machines) || input.machines.length > 12)
+        return json(400);
+      setMachines(input.machines);
+      return json(200, { accepted: true });
+    }
+    if (input.action === "shareMachines") {
+      if (!setShare || !getState().paired || typeof input.enabled !== "boolean") return json(409);
+      try {
+        setShare(input.enabled);
+      } catch {
+        return json(409, { error: "保存失败，请检查本机配对。" });
+      }
+      return json(200, await snapshot(input.version));
     }
     if (input.action === "startup") {
       if (typeof input.enabled !== "boolean" || !setAuto) return json(400);

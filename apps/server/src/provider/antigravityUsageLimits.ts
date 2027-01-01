@@ -1,7 +1,11 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The existing Promise-based macOS keychain adapter invokes /usr/bin/security with fixed arguments.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
+import * as NodeUtil from "node:util";
 
 import type { AntigravitySettings, ServerProviderUsageWindow } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -34,6 +38,16 @@ const SUMMARY_WINDOW_MINS = new Map([
   ["weekly", 7 * 24 * 60],
 ]);
 const MANUAL_REDIRECT: RequestInit = { redirect: "manual" };
+const REQUEST_TIMEOUT = "30 seconds";
+const REQUEST_RETRIES = 1;
+// Account lookup, the summary read and its model-list fallback run in turn, each up to two tries.
+const PROBE_TIMEOUT = "200 seconds";
+const isConnectionFailure = (error: unknown) =>
+  Cause.isTimeoutError(error) ||
+  (typeof error === "object" &&
+    error !== null &&
+    (error as { _tag?: unknown })._tag === "HttpClientError" &&
+    (error as { reason?: { _tag?: unknown } }).reason?._tag === "TransportError");
 const TokenFile = Schema.Struct({
   client_id: Schema.NonEmptyString,
   client_secret: Schema.NonEmptyString,
@@ -227,6 +241,27 @@ export function readWindowsCliCredential(
   }
 }
 
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+/**
+ * The CLI saves its sign-in through /usr/bin/security, so that tool is already on the entry's list
+ * of trusted apps. Reading through this app's own keychain access asks for the login password
+ * again whenever its signature changes, which every update does. Not found, or refused: nothing.
+ */
+async function readMacosKeychainSecret(): Promise<Buffer | undefined> {
+  try {
+    const { stdout } = await execFileAsync(
+      "/usr/bin/security",
+      ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"],
+      { timeout: 5_000, maxBuffer: 1 << 20 },
+    );
+    const text = stdout.trim();
+    return text ? Buffer.from(text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Loaded lazily: a native binding that fails to load must not take the provider down.
 const readCliKeyringSecret = (platform: NodeJS.Platform, architecture: NodeJS.Architecture) =>
   Effect.tryPromise({
@@ -234,9 +269,11 @@ const readCliKeyringSecret = (platform: NodeJS.Platform, architecture: NodeJS.Ar
       const secret =
         platform === "win32"
           ? readWindowsCliCredential(architecture)
-          : await new (
-              requireExternal("@napi-rs/keyring") as typeof import("@napi-rs/keyring")
-            ).AsyncEntry("gemini", "antigravity").getSecret();
+          : platform === "darwin"
+            ? await readMacosKeychainSecret()
+            : await new (
+                requireExternal("@napi-rs/keyring") as typeof import("@napi-rs/keyring")
+              ).AsyncEntry("gemini", "antigravity").getSecret();
       return secret ? decodeGoKeyringSecret(secret) : undefined;
     },
     catch: (cause) => new AntigravityKeyringError({ cause }),
@@ -340,12 +377,16 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     | undefined;
   let generation = 0;
 
+  // Google is often reached through a proxy whose new connections stall now and then, so each
+  // request gets 30 seconds and one immediate retry before the read counts as failed. Only a
+  // timeout or a broken connection is retried; an answer from Google, even an error, is final.
   const request = (request: HttpClientRequest.HttpClientRequest) =>
     client.execute(request).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, MANUAL_REDIRECT),
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap((response) => response.json),
-      Effect.timeout("10 seconds"),
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.retry({ times: REQUEST_RETRIES, while: isConnectionFailure }),
     );
   const read = Effect.gen(function* () {
     const startedGeneration = generation;
@@ -359,12 +400,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     let projectId: string | undefined;
     if (!(yield* fs.exists(tokenPath))) {
       cached = undefined;
-      // Google account instances bypass the keyring, whose one entry every profile shares.
+      // Google account instances prefer their own token file, since the keyring's one entry is
+      // shared by every profile. The 1.5.30 CLI writes no file at all (log: "authenticated via
+      // keyring"), so without one a personal sign-in falls back to that entry rather than showing
+      // no limits; a keyring that cannot be read leaves it as it was.
       const stored = (yield* fs.exists(cliTokenPath))
         ? yield* fs.readFileString(cliTokenPath)
         : input.authMethod === "oauth-business"
           ? yield* readKeyringSecret
-          : undefined;
+          : yield* readKeyringSecret.pipe(Effect.orElseSucceed(() => undefined));
       if (stored === undefined) {
         return makeUnavailableUsageLimits({
           checkedAt,
@@ -484,7 +528,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   });
   const probe = read.pipe(
     Effect.provideService(Digest.Digest, crypto),
-    Effect.timeout("30 seconds"),
+    Effect.timeout(PROBE_TIMEOUT),
     Effect.catch(() =>
       Effect.gen(function* () {
         return makeUnavailableUsageLimits({

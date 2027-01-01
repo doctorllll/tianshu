@@ -254,7 +254,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
 export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "sidebar-categories",
-    title: "Sidebar categories",
+    title: msg("Sidebar categories"),
     to: "/settings/threads",
     searchTerms: ["category", "preset", "keyword", "classification", "分类", "预设", "关键词"],
     targetId: "sidebar-categories",
@@ -270,7 +270,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "workbench-change-history",
-    title: "Change history",
+    title: msg("Change history"),
     to: "/settings/general",
     searchTerms: [
       "\u4FEE\u6539\u8BB0\u5F55 \u5DE5\u4F5C\u65B9\u5F0F \u9884\u8BBE \u64A4\u9500 preset undo history",
@@ -377,7 +377,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "interface-style",
-    title: "Interface style",
+    title: msg("Interface style"),
     to: "/settings/appearance",
     searchTerms: ["macOS Mac Apple current standard appearance 界面 风格 苹果 毛玻璃"],
   },
@@ -834,7 +834,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "keep-awake",
-    title: "Keep awake while working",
+    title: msg("Keep awake while working"),
     to: "/settings/general",
     searchTerms: ["sleep screen display caffeinate prevent idle running task macos"],
   },
@@ -872,7 +872,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "artifact-revision",
-    title: "Image revision comments",
+    title: msg("Image revision comments"),
     to: "/settings/chat",
     searchTerms: ["图片 产物 修改意见 修正 返工 批注 image artifact revision feedback notes"],
   },
@@ -1300,6 +1300,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Show mouse presses in recordings"),
     to: "/settings/browser",
     searchTerms: [msg("browser preview clicks buttons drag overlay capture")],
+  },
+  {
+    id: "local-file-opening",
+    title: msg("Default file opener"),
+    to: "/settings/browser",
+    desktopOnly: true,
+    searchTerms: [
+      uiText(
+        "sidebar files documents preview open Finder default application editor Office Word Markdown MD HTML",
+      ),
+    ],
   },
   {
     id: "browser-link-target",

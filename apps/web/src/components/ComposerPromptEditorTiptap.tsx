@@ -155,6 +155,7 @@ import {
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
 
 export interface ComposerPromptEditorHandle {
+  draftInputStatus?: () => "loading" | "ready" | "failed";
   focus: () => void;
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
@@ -1810,6 +1811,16 @@ function ComposerPromptEditorTiptapInner(
   useImperativeHandle(
     editorRef,
     () => ({
+      draftInputStatus: () => {
+        if (
+          !editor?.isInitialized ||
+          editor.isDestroyed ||
+          !editor.view.dom.isConnected ||
+          editor.view.composing
+        )
+          return "loading";
+        return editor.isEditable ? "ready" : "failed";
+      },
       focus: () => {
         // The collapsed cursor cannot say where inside `$name` text a caret
         // sits, so restoring the caret passes along its exact offset.

@@ -255,7 +255,11 @@ export function CollabRoomsSidebarSection() {
                     data-collab-rooms-item={room.id}
                     data-state={needsAttention ? "attention" : room.status}
                     onClick={() =>
-                      void navigate({ to: "/rooms/$roomId", params: { roomId: room.id } })
+                      void navigate({
+                        to: "/rooms/$roomId",
+                        params: { roomId: room.id },
+                        search: { roomEnvironmentId: environmentId },
+                      })
                     }
                   >
                     <span className={SIDEBAR_ROW_TITLE_CLASS}>

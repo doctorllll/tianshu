@@ -15,6 +15,8 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -370,19 +372,19 @@ function getAutoUpdateDisabledReason(args: {
   hasUpdateFeedConfig: boolean;
 }): string | null {
   if (args.policy.mode === "off") {
-    return args.policy.message ?? "Updates are turned off on this machine.";
+    return args.policy.message ?? m(msg("Updates are turned off on this machine."));
   }
   if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
+    return m(msg("Automatic updates are not available because no update feed is configured."));
   }
   if (args.isDevelopment || !args.isPackaged) {
-    return "Automatic updates are only available in packaged production builds.";
+    return m(msg("Automatic updates are only available in packaged production builds."));
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return m(msg("Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting."));
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
+    return m(msg("Automatic updates on Linux require the AppImage or the .deb package."));
   }
   return null;
 }
@@ -591,7 +593,11 @@ export const make = Effect.gen(function* () {
       updateFeedPointsUpstream(bakedFeed)
     )
       return Option.some(
-        "This build's update feed points at the upstream T3 Code project, so automatic updates are off. Download new versions from the release page of this fork.",
+        m(
+          msg(
+            "This build's update feed points at the upstream T3 Code project, so automatic updates are off. Download new versions from the release page of this fork.",
+          ),
+        ),
       );
     const hasFeedConfig = yield* hasUpdateFeedConfig;
     return Option.fromNullishOr(
@@ -613,7 +619,7 @@ export const make = Effect.gen(function* () {
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
     channel === "nightly" && !policy.allowNightly
       ? Option.some(
-          `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
+          `${policy.message ?? m(msg("Nightly updates are turned off on this machine."))} ${m(msg("Switch to the stable channel to keep getting updates."))}`,
         )
       : Option.none();
 
@@ -1778,7 +1784,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage: policy.message ?? m(msg("Your administrator manages T3 Code updates.")),
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.

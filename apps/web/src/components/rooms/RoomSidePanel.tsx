@@ -1,3 +1,4 @@
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
@@ -117,6 +118,7 @@ function MemberApproval(props: {
   member: CollabRoomMember;
   approval: ThreadPendingApproval;
 }) {
+  const copy = useInteractionCopy();
   const uiText = useUiText();
   const messages = useMessages();
   const canRespond = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
@@ -131,9 +133,11 @@ function MemberApproval(props: {
     >
       <p className="text-warning-foreground mb-1 font-medium">{uiText("Needs your approval")}</p>
       <pre className="max-h-32 overflow-auto font-mono text-2xs break-words whitespace-pre-wrap">
-        {approval.detail || approval.requestKind}
+        {approval.detail || copy.kind(approval.requestKind)}
       </pre>
-      {approval.reason ? <p className="text-muted-foreground mt-1">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="text-muted-foreground mt-1">{copy.reason(approval.reason)}</p>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="text-muted-foreground mt-1">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
@@ -175,7 +179,7 @@ function MemberApproval(props: {
       </div>
       {error !== null ? (
         <p role="alert" className="text-destructive mt-1">
-          {error}
+          {copy.error(error)}
         </p>
       ) : null}
     </div>
@@ -188,6 +192,7 @@ function MemberQuestion(props: {
   userInput: ThreadPendingUserInput;
   onOpenSession: () => void;
 }) {
+  const copy = useInteractionCopy();
   const uiText = useUiText();
   const canRespond = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
@@ -263,10 +268,12 @@ function MemberQuestion(props: {
       {activeQuestion !== null ? (
         <div className="flex flex-col gap-1.5">
           {activeQuestion.header ? (
-            <p className="text-muted-foreground text-2xs font-medium">{activeQuestion.header}</p>
+            <p className="text-muted-foreground text-2xs font-medium">
+              {copy.header(activeQuestion.header)}
+            </p>
           ) : null}
           <p className="text-foreground whitespace-pre-wrap break-words">
-            {activeQuestion.question}
+            {copy.prompt(activeQuestion.question)}
           </p>
           {activeQuestion.options.length > 0 ? (
             <div className="flex flex-col gap-1">
@@ -301,10 +308,10 @@ function MemberQuestion(props: {
                       }));
                     }}
                   >
-                    <span className="block font-medium">{option.label}</span>
+                    <span className="block font-medium">{copy.option(option)}</span>
                     {option.description && option.description !== option.label ? (
                       <span className="text-muted-foreground block text-2xs">
-                        {option.description}
+                        {copy.description(option.description)}
                       </span>
                     ) : null}
                   </button>
@@ -401,7 +408,7 @@ function MemberQuestion(props: {
       </div>
       {error !== null ? (
         <p role="alert" className="text-destructive mt-1">
-          {error}
+          {copy.error(error)}
         </p>
       ) : null}
     </div>
@@ -716,6 +723,7 @@ export function RoomSidePanel(props: {
   defaultLearnModelSelection?: ModelSelection | null | undefined;
   onAddMember: () => void;
   onAttachFiles?: (files: File[]) => void;
+  onOpenFileInPanel?: ((path: string, line?: number) => void) | undefined;
   onClose: () => void;
   onMention: (name: string) => void;
   onRemoveMember: (name: string) => void;
@@ -881,6 +889,7 @@ export function RoomSidePanel(props: {
             environmentId={props.environmentId}
             threadId={firstMember.threadId}
             onAttach={props.onAttachFiles}
+            onOpenFileInPanel={props.onOpenFileInPanel}
             defaultScope="project"
             scopeSwitchable={false}
           />

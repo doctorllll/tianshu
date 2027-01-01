@@ -556,6 +556,12 @@ function sameCacheValue(previous: unknown, next: unknown): boolean {
   );
 }
 
+function withoutOperationTargets(config: ServerConfig): ServerConfig {
+  if (config.operationTargets === undefined) return config;
+  const { operationTargets: _targets, ...rest } = config;
+  return rest;
+}
+
 export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConfigState.make")(
   function* (
     subscription: ServerConfigSubscriptionOptions,
@@ -577,11 +583,11 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ),
     );
     const state = yield* SubscriptionRef.make<Option.Option<ServerConfigProjection>>(
-      Option.map(cachedConfig, (cached) => ({
-        config: withoutEnvironmentThemes(cached),
-        latestEvent: cachedConfigSnapshotEvent(withoutEnvironmentThemes(cached)),
-        source: "cache" as const,
-      })),
+      Option.map(cachedConfig, (cached) => {
+        // A cached environment can be reopened with a different session.
+        const config = withoutEnvironmentThemes(withoutOperationTargets(cached));
+        return { config, latestEvent: cachedConfigSnapshotEvent(config), source: "cache" as const };
+      }),
     );
     const persistence = yield* Queue.sliding<ServerConfig>(1);
     const pendingPersistence = yield* Ref.make<Option.Option<ServerConfig>>(Option.none());
@@ -598,7 +604,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
         lastEventLoopStall: _stall,
         serverTime: _serverTime,
         ...cacheable
-      } = config;
+      } = withoutOperationTargets(config);
       if (lastPersisted !== undefined && sameCacheValue(lastPersisted, cacheable)) {
         return true;
       }

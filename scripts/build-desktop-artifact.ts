@@ -4395,6 +4395,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     "electron-builder",
     "--projectDir",
     stageAppDir,
+    ...(buildEnv.LOCAL_ELECTRON_ZIP
+      ? [`--config.electronDist=${buildEnv.LOCAL_ELECTRON_ZIP}`]
+      : []),
     platformConfig.cliFlag,
     `--${options.arch}`,
     "--publish",

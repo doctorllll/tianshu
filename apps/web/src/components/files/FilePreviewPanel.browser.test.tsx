@@ -44,10 +44,18 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
-  const noConfig = Atom.make(null);
+  const desktopConfig = Atom.make({
+    availableEditors: ["file-manager", "vscode"],
+    shellRevealInFileManager: true,
+    shellRevealInFileManagerKind: "finder",
+    environment: { capabilities: {}, platform: { os: "darwin" } },
+  });
   return {
     ...actual,
-    serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => noConfig) as never },
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: (() => desktopConfig) as never,
+    },
   };
 });
 vi.mock(import("~/remoteOpen"), async (original) => ({
@@ -73,6 +81,7 @@ vi.mock(import("~/browser/previewRuntime"), async (original) => ({
 }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
+  usePrimaryEnvironmentId: () => environmentId,
   useEnvironmentHttpBaseUrl: () => "http://environment.test",
 }));
 vi.mock(import("~/state/assets"), async (original) => {
@@ -166,7 +175,7 @@ import FilePreviewPanel from "./FilePreviewPanel";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen", "tianshu.renderMarkdown.v2"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
@@ -401,7 +410,7 @@ describe("source file scroll", () => {
       expectedIncludedLine,
     }) => {
       using _settings = setup();
-      localStorage.setItem("t3code.renderMarkdown", "false");
+      localStorage.setItem("tianshu.renderMarkdown.v2", "false");
       const style = document.createElement("style");
       style.textContent = appCss;
       document.head.append(style);
@@ -702,5 +711,24 @@ describe("rendered Markdown select all", () => {
     // A toggled checkbox keeps focus on an input inside the preview.
     await userEvent.click(screen.getByRole("checkbox"));
     await expectFileOnlySelection();
+  });
+});
+
+it("opens the actual preview path with the system or reveals it without invoking the IDE", async () => {
+  using _settings = setup();
+  await using screen = await render(markdownPreview(false));
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: /^(?:Open with the system default app|用系统默认应用打开)$/,
+    }),
+  );
+  expect(state.writeFile).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { editor: "file-manager", cwd: "/workspace/tasks.md" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: /Finder|访达/ }));
+  expect(state.writeFile).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { editor: "file-manager", cwd: "/workspace/tasks.md", reveal: true },
   });
 });

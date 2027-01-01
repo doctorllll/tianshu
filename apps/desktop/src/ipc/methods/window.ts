@@ -434,7 +434,7 @@ export const readMedia = DesktopIpc.makeIpcMethod({
         }
         return { status: response.status, mimeType, data: Buffer.concat(chunks) };
       },
-      catch: (cause) => new MediaReadError({ message: "Could not read media.", cause }),
+      catch: (cause) => new MediaReadError({ message: m(msg("Could not read media.")), cause }),
     }).pipe(Effect.orElseSucceed(() => null));
   }),
 });

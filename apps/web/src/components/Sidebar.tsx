@@ -265,7 +265,10 @@ import {
   type NativeChatRow,
 } from "../herdr/nativeSidebar.logic";
 import { filterSidebarOrchestrationThreads } from "../sidebarSubtasks";
-import { useCollabRoomThreadKeys } from "../state/collabRooms";
+import { useSidebarRoomSnapshots } from "../state/collabRooms";
+import { ProjectRoomRows, ProjectRoomGroups } from "./rooms/ProjectRoomRows";
+import "./sidebar/projectRows.css";
+import { sidebarRoomIndex, roomsByProject } from "./rooms/sidebarRoomIndex";
 import { useDynamicWorkflowThreadKeys } from "../state/dynamicWorkflows";
 import { useSwarmThreadKeys } from "../state/swarms";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
@@ -1130,7 +1133,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const allThreads = useQuietThreadShells();
   // A room's members and workflow worker steps are reached from their cards, not the thread list.
   const primaryEnvId = usePrimaryEnvironmentId();
-  const roomThreadKeys = useCollabRoomThreadKeys(primaryEnvId);
+  const { roomThreadKeys, rooms } = sidebarRoomIndex(useSidebarRoomSnapshots(), allThreads);
   const workflowThreadKeys = useDynamicWorkflowThreadKeys(primaryEnvId);
   const swarmThreadKeys = useSwarmThreadKeys(primaryEnvId);
   const threads = filterSidebarOrchestrationThreads(allThreads, {
@@ -1222,6 +1225,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const roomGroups = scopedProjectGroups.length ? scopedProjectGroups : projectGroups;
+  const projectRooms = roomsByProject(rooms, roomGroups);
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
@@ -1388,7 +1393,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      projectRooms.has(group.projectKey) ||
+      scopedProjectGroups.length > 0 ||
+      (group.pinned && !group.archived),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -1946,7 +1953,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const confirmed = await settlePromise(() =>
-        api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+        api.dialogs.confirm(gt("Archive thread “{title}”?", { title: thread.title })),
       );
       if (confirmed._tag === "Failure" || !confirmed.value) return;
     }
@@ -1961,8 +1968,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: didArchive ? "Thread archived, but navigation failed" : "Failed to archive thread",
-          description: error instanceof Error ? error.message : "An error occurred.",
+          title: didArchive
+            ? gt("Thread archived, but navigation failed")
+            : gt("Failed to archive thread"),
+          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
         }),
       );
     }
@@ -1986,8 +1995,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Failed to stop thread",
-            description: error instanceof Error ? error.message : "An error occurred.",
+            title: gt("Failed to stop thread"),
+            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
           }),
         );
       }
@@ -3370,6 +3379,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads && projectFolders === null ? (
+            <ProjectRoomGroups groups={roomGroups} byProject={projectRooms} />
+          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 || nativeSearchResults.length > 0 ? (
               <TooltipProvider
@@ -3457,6 +3469,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
           !hasProjectFolders &&
+          projectRooms.size === 0 &&
           visibleDraftSessionCount === 0 &&
           scopedNativeRows.length === 0 &&
           pinnedThreads.length +
@@ -3731,6 +3744,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );
+                            const roomEntries = projectRooms.get(folder.group.projectKey);
+                            if (!folder.collapsed && roomEntries?.length) {
+                              items.push(
+                                <li
+                                  key={`project-rooms:${folder.group.projectKey}`}
+                                  data-project-folder-rooms=""
+                                  className="list-none"
+                                >
+                                  <ProjectRoomRows entries={roomEntries} />
+                                </li>,
+                              );
+                            }
                             for (const nativeRow of folder.collapsed
                               ? folderNativeRows.filter(
                                   (row) => row.terminal.address === activeNativeAddress,

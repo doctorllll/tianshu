@@ -29,6 +29,8 @@ let activeLocale = DEFAULT_LOCALE;
 let activeCatalog: Catalog = {};
 let requestedLocale = DEFAULT_LOCALE;
 
+export const currentLocale = (): string => activeLocale;
+
 /**
  * Resolves a `msg()` string in the active UI language at call time. Variables are strings so
  * ICU never reformats a number (a PID of 12345 would print "12,345").
@@ -66,12 +68,14 @@ const loadCatalog = async (locale: string): Promise<Catalog> => {
 /** Activates the saved `language` client setting; "system" follows the OS language order. */
 export const applyLanguage = Effect.fn("desktop.i18n.applyLanguage")(function* (language: string) {
   const electronApp = yield* ElectronApp.ElectronApp;
-  const locale = resolveLocale(
-    language,
-    yield* electronApp.preferredSystemLanguages,
-    SUPPORTED_LOCALES,
-    DEFAULT_LOCALE,
-  );
+  const locale = SUPPORTED_LOCALES.includes(language)
+    ? language
+    : resolveLocale(
+        language,
+        yield* electronApp.preferredSystemLanguages,
+        SUPPORTED_LOCALES,
+        DEFAULT_LOCALE,
+      );
   requestedLocale = locale;
   if (locale === activeLocale) return;
   const catalog = yield* Effect.promise(() => loadCatalog(locale));

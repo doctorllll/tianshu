@@ -1,4 +1,5 @@
 import { Atom, AsyncResult } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { useState } from "react";
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   connectSshEnvironment: vi.fn<() => Promise<AtomCommandResult<void, Error>>>(async () =>
     AsyncResult.success(undefined),
   ),
+  connectPairing: vi.fn(async () => AsyncResult.success("test-machine")),
   refresh: () => {},
 }));
 
@@ -22,6 +24,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
   connectSshEnvironment: mocks.connectSshEnvironment as never,
+  connectPairing: mocks.connectPairing as never,
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -43,7 +46,7 @@ vi.mock(import("~/state/server"), async (original) => ({
 
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 
-function Owner() {
+function Owner({ renew = false }: { renew?: boolean }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -51,6 +54,15 @@ function Owner() {
       <AddEnvironmentDialog
         open={open}
         routeTarget={null}
+        {...(renew
+          ? {
+              renewal: {
+                environmentId: EnvironmentId.make("test-machine"),
+                label: "Test machine",
+                host: "https://machine.example.test",
+              },
+            }
+          : {})}
         error={error}
         savedEnvironments={[]}
         onOpenChange={setOpen}
@@ -62,6 +74,7 @@ function Owner() {
 
 function setup() {
   mocks.connectSshEnvironment.mockClear();
+  mocks.connectPairing.mockClear();
   return stubGlobal("desktopBridge", {});
 }
 
@@ -83,6 +96,32 @@ async function expectDefaultModeAfterReopen() {
 }
 
 describe("AddEnvironmentDialog", () => {
+  it("renews only the chosen direct route with a masked one-time code", async () => {
+    using _bridge = setup();
+    await using screen = await render(<Owner renew />);
+    await screen.getByRole("button", { name: "Pair again" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(sshCard()).not.toBeInTheDocument();
+    await expect
+      .element(dialog.getByPlaceholder("backend.example.com"))
+      .toHaveAttribute("readonly");
+    const code = dialog.getByPlaceholder("PAIRCODE");
+    await expect.element(code).toHaveAttribute("type", "password");
+    const submit = dialog.getByRole("button", { name: "Pair again" });
+    await expect.element(submit).toBeDisabled();
+    await code.fill("test-code");
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+    await submit.click();
+    expect(mocks.connectPairing).toHaveBeenCalledExactlyOnceWith({
+      host: "https://machine.example.test",
+      expectedEnvironmentId: "test-machine",
+      pairingCode: "test-code",
+    });
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Pair again" }).click();
+    await expect.element(code).toHaveValue("");
+  });
+
   it("reopens on Remote link after adding an SSH environment", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);

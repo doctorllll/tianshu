@@ -1,0 +1,2941 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'"
+    />
+    <title>天枢随行</title>
+    <style>
+      #pocket-trial {
+        --bg: light-dark(#fff, #191c22);
+        --ink: light-dark(#192236, #edf2ff);
+        --sub: light-dark(#606d83, #aeb9cd);
+        --accentBlue: light-dark(#2455b4, #8ab3ff);
+        --tint: light-dark(#edf3ff, #233759);
+        --line: light-dark(#e8ecf2, #343b47);
+        --well: light-dark(#f4f6f9, #252a34);
+        --sage: light-dark(#137260, #77dbc0);
+        --warm: light-dark(#96530a, #ffc582);
+        --tan: light-dark(#fff4e3, #413120);
+        --vio: light-dark(#704aba, #c2a5ff);
+        --rose: light-dark(#af4045, #ffabab);
+        --shadow: light-dark(#243b6417, #0005);
+        --fill: #285ac1;
+        --gap: 12px;
+        --tile: 13px;
+        --screen: 682px;
+        color: var(--ink);
+        font:
+          14px/1.48 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        padding: 12px 0 18px;
+        width: 100%;
+        container-type: inline-size;
+        position: relative;
+      }
+      #pocket-trial * {
+        box-sizing: border-box;
+      }
+      #pocket-trial :is(h2, h3, p) {
+        margin: 0;
+        line-height: 1.45;
+        color: inherit;
+      }
+      #pocket-trial h2 {
+        font-size: 23px;
+        font-weight: 690;
+        letter-spacing: -0.6px;
+      }
+      #pocket-trial h3 {
+        font-size: 16px;
+        font-weight: 630;
+      }
+      #pocket-trial :is(button, textarea, input, select) {
+        margin: 0;
+        border: none;
+        box-shadow: none;
+        color: inherit;
+        font: inherit;
+        min-width: 0;
+        background: transparent;
+      }
+      #pocket-trial button {
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 5px;
+        border-radius: 10px;
+        line-height: 1.38;
+        white-space: normal;
+        text-align: left;
+      }
+      #pocket-trial button:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      #pocket-trial button:active:not(:disabled) {
+        background: var(--tint);
+        color: var(--accentBlue);
+      }
+      #pocket-trial :where(button, input, textarea, select):focus-visible {
+        outline: 2px solid var(--accentBlue);
+        outline-offset: -2px;
+      }
+      #pocket-trial svg {
+        width: 20px;
+        height: 20px;
+        stroke-width: 1.8;
+        flex: none;
+        display: inline-block;
+        vertical-align: middle;
+      }
+      #pocket-trial .small svg {
+        width: 16px;
+        height: 16px;
+      }
+      #pocket-trial .frame {
+        width: min(100%, 400px);
+        margin: auto;
+      }
+      #pocket-trial .lab {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        min-height: 48px;
+        gap: 8px;
+        padding: 0 6px 5px;
+        color: var(--sub);
+        font-weight: 550;
+        font-size: 12px;
+      }
+      #pocket-trial .lab button {
+        color: var(--accentBlue);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        padding: 0 12px;
+        min-height: 36px;
+        border-radius: 22px;
+      }
+      #pocket-trial .device {
+        height: var(--screen);
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        border-radius: 26px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        box-shadow: 0 6px 24px var(--shadow);
+      }
+      #pocket-trial .top {
+        display: flex;
+        align-items: center;
+        padding: 12px 14px 9px 19px;
+        gap: 8px;
+        min-height: 65px;
+        flex: none;
+      }
+      #pocket-trial .top.back {
+        padding: 6px 10px 6px 6px;
+        border-bottom: 1px solid var(--line);
+        gap: 4px;
+      }
+      #pocket-trial .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      #pocket-trial .clip {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      #pocket-trial .dim {
+        color: var(--sub);
+      }
+      #pocket-trial .blue {
+        color: var(--accentBlue);
+      }
+      #pocket-trial .ok {
+        color: var(--sage);
+      }
+      #pocket-trial .wait {
+        color: var(--warm);
+      }
+      #pocket-trial .meta {
+        font-size: 12px;
+        color: var(--sub);
+        display: block;
+        line-height: 1.58;
+      }
+      #pocket-trial .tap {
+        min-width: 44px;
+      }
+      #pocket-trial .top .filter {
+        background: var(--well);
+        font-size: 13px;
+        font-weight: 550;
+        min-height: 36px;
+        padding: 0 11px;
+        border-radius: 20px;
+        gap: 6px;
+      }
+      #pocket-trial .body {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        padding: 0 17px 15px;
+        scroll-padding: 14px;
+      }
+      #pocket-trial .search {
+        background: var(--well);
+        border-radius: var(--tile);
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--sub);
+        height: 43px;
+        margin-bottom: 11px;
+      }
+      #pocket-trial .search input {
+        flex: 1;
+        line-height: 42px;
+        font-size: 15px;
+        color: var(--ink);
+        width: 100%;
+      }
+      #pocket-trial input::placeholder,
+      #pocket-trial textarea::placeholder {
+        color: var(--sub);
+        opacity: 0.9;
+      }
+      #pocket-trial .device {
+        color: var(--ink);
+        --bg: light-dark(#fff, #101622);
+        --ink: light-dark(#192236, #e6ecf7);
+        --sub: light-dark(#606d83, #a5b4cd);
+        --well: light-dark(#f3f6fa, #1c2637);
+        --line: light-dark(#e8ecf2, #263247);
+        --tint: light-dark(#edf3ff, #1c3454);
+        --fill: light-dark(#285ac1, #3563c8);
+        --accentBlue: light-dark(#2455b4, #90b8ff);
+        --shadow: light-dark(#243b6417, #02081057);
+      }
+      #pocket-trial .device[data-mode="light"] {
+        color-scheme: only light;
+      }
+      #pocket-trial .device[data-mode="dark"] {
+        color-scheme: only dark;
+      }
+      #pocket-trial .device[data-mode="system"] {
+        color-scheme: light dark;
+      }
+      #pocket-trial .device .top .brand {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      #pocket-trial .brand svg {
+        width: 100%;
+        height: 100%;
+        stroke-width: initial;
+      }
+      #pocket-trial .device .top:not(.back) {
+        gap: 9px;
+        padding-block: 8px;
+      }
+      #pocket-trial .night {
+        min-width: 44px;
+        min-height: 44px;
+        color: var(--accentBlue);
+        padding: 0;
+      }
+      #pocket-trial .night svg {
+        width: 22px;
+        height: 22px;
+      }
+      #pocket-trial .night:hover {
+        background: var(--well);
+      }
+      #pocket-trial .skycard {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        margin: 0 0 12px;
+        border-radius: calc(var(--tile) + 5px);
+        color: light-dark(#fff, #f2f6ff);
+        background:
+          radial-gradient(ellipse at 91% 0%, #70a9ff27, transparent 62%),
+          linear-gradient(
+            120deg,
+            light-dark(#111e36, #182743),
+            light-dark(#203c67, #1c3559) 84%,
+            light-dark(#294b72, #253f64)
+          );
+        box-shadow:
+          0 4px 12px var(--shadow),
+          inset 0 0 0 1px #aacaff25;
+      }
+      #pocket-trial .skycard svg.sky {
+        width: 225px;
+        height: 160px;
+        position: absolute;
+        right: -30px;
+        top: -11px;
+        pointer-events: none;
+        z-index: -1;
+        stroke-width: initial;
+      }
+      #pocket-trial .skycard .beacon {
+        position: absolute;
+        right: 52px;
+        top: 14px;
+        width: 15px;
+        height: 15px;
+        filter: drop-shadow(0 0 5px #c7e2ff);
+        pointer-events: none;
+      }
+      #pocket-trial .skycard .sky g[stroke] {
+        stroke-opacity: 0.26;
+      }
+      #pocket-trial .skycard .sky g[fill]:not([stroke]) {
+        opacity: 0.93;
+        filter: drop-shadow(0 0 2px #8abfff);
+      }
+      #pocket-trial .skycard .sky circle:nth-of-type(3) {
+        transform: translate(7px, -35px);
+      }
+      #pocket-trial .skycard .sky circle:nth-of-type(2) {
+        transform: translate(2px, -36px);
+      }
+      #pocket-trial .skycard .sky circle:nth-of-type(2),
+      #pocket-trial .skycard .sky circle:nth-of-type(5) {
+        fill: #ffda95;
+      }
+      #pocket-trial .skycard h3 {
+        padding: 12px 16px 2px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 15px;
+        letter-spacing: 0.04em;
+      }
+      #pocket-trial .skycard h3 span {
+        font-size: 11px;
+        color: #cedffb;
+        letter-spacing: 0.04em;
+        font-weight: 440;
+        border-left: 1px solid #ffffff42;
+        padding-left: 10px;
+        line-height: 1.12;
+      }
+      #pocket-trial .numbers {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding: 1px 6px 7px;
+        gap: 2px;
+      }
+      #pocket-trial .numbers button {
+        flex-direction: column-reverse;
+        padding: 4px 0 6px;
+        gap: 1px;
+        min-height: 61px;
+        color: inherit;
+        font-variant-numeric: tabular-nums;
+      }
+      #pocket-trial .numbers button strong {
+        font-size: 25px;
+        line-height: 1.2;
+        font-weight: 610;
+        letter-spacing: -0.03em;
+      }
+      #pocket-trial .numbers button span {
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        color: #e7efff;
+      }
+      #pocket-trial .numbers button span:before {
+        content: "";
+        height: 6px;
+        width: 6px;
+        background: var(--light);
+        border-radius: 50%;
+      }
+      #pocket-trial .numbers button:nth-child(1) {
+        --light: #ffc374;
+      }
+      #pocket-trial .numbers button:nth-child(2) {
+        --light: #90c6ff;
+      }
+      #pocket-trial .numbers button:nth-child(3) {
+        --light: #74e2b6;
+      }
+      #pocket-trial .numbers button:nth-child(4) {
+        --light: #c5baff;
+      }
+      #pocket-trial .numbers button:is(:hover, :focus-visible, :active) {
+        background: #ffffff18;
+        color: inherit;
+        outline-color: #d8e8ff;
+      }
+      #pocket-trial .nav,
+      #pocket-trial .foot {
+        background: light-dark(#fff, #131b2a);
+      }
+      #pocket-trial .panel {
+        background: light-dark(#fff, #151f30);
+      }
+      #pocket-trial .mask {
+        background: light-dark(#101d3745, #030811a8);
+      }
+      #pocket-trial .device .nav button[aria-current] svg {
+        fill: var(--tint);
+      }
+      #pocket-trial .device .modeActive {
+        font-weight: 600;
+        color: var(--accentBlue);
+      }
+      #pocket-trial .field option {
+        background: var(--well);
+        color: var(--ink);
+      }
+      #pocket-trial .device .search {
+        margin-bottom: 4px;
+      }
+      #pocket-trial .row {
+        width: 100%;
+        display: flex;
+        text-align: left;
+        justify-content: flex-start;
+        align-items: center;
+        gap: 11px;
+        padding: var(--gap) 1px;
+        border-radius: 0;
+        border-bottom: 1px solid var(--line);
+        min-height: 58px;
+      }
+      #pocket-trial .row:last-child {
+        border-bottom: 0;
+      }
+      #pocket-trial .row .meta {
+        margin-top: 4px;
+        font-size: 12px;
+      }
+      #pocket-trial .label {
+        display: block;
+        font-size: 15px;
+        font-weight: 570;
+        line-height: 1.42;
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .glyph {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        color: var(--gc, var(--accentBlue));
+        background: color-mix(in srgb, var(--gc, var(--accentBlue)) 10%, var(--bg));
+      }
+      #pocket-trial .glyph svg {
+        width: 21px;
+        height: 21px;
+      }
+      #pocket-trial .aside {
+        flex: none;
+        display: flex;
+        align-items: flex-end;
+        flex-direction: column;
+        font-size: 12px;
+        gap: 5px;
+        color: var(--sub);
+        font-variant-numeric: tabular-nums;
+      }
+      #pocket-trial .group {
+        font-size: 12px;
+        letter-spacing: 0.3px;
+        color: var(--sub);
+        padding: 10px 0 2px;
+        font-weight: 550;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      #pocket-trial .nav {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        padding: 6px 5px 8px;
+        border-top: 1px solid var(--line);
+        flex: none;
+        background: var(--bg);
+      }
+      #pocket-trial .nav button {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 12px;
+        color: var(--sub);
+        min-height: 53px;
+        position: relative;
+      }
+      #pocket-trial .nav button svg {
+        height: 22px;
+        width: 22px;
+      }
+      #pocket-trial .nav button[aria-current] {
+        font-weight: 650;
+        color: var(--accentBlue);
+      }
+      #pocket-trial .nav button[aria-current] svg {
+        stroke-width: 2.1;
+        fill: var(--tint);
+      }
+      #pocket-trial .nav .newIcon {
+        display: grid;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--fill);
+        color: #fff;
+        width: 42px;
+        height: 31px;
+        margin-top: -7px;
+      }
+      #pocket-trial .nav .newIcon svg {
+        stroke-width: 2.3;
+        width: 21px;
+      }
+      #pocket-trial .badge {
+        position: absolute;
+        top: 0;
+        left: 56%;
+        min-width: 16px;
+        padding: 1px 4px;
+        border-radius: 12px;
+        text-align: center;
+        background: var(--fill);
+        font-weight: 650;
+        color: white;
+        font-size: 10px;
+      }
+      #pocket-trial .notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 12px;
+        margin-bottom: 8px;
+        border-radius: var(--tile);
+        font-size: 13px;
+        color: var(--warm);
+        background: var(--tan);
+      }
+      #pocket-trial .notice > svg {
+        margin-top: 1px;
+      }
+      #pocket-trial .notice button {
+        display: flex;
+        padding: 0;
+        color: inherit;
+        font-size: 13px;
+        font-weight: 650;
+        min-height: 36px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      #pocket-trial .info {
+        padding: 13px;
+        background: var(--well);
+        border-radius: var(--tile);
+        font-size: 13px;
+        line-height: 1.65;
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .info p {
+        margin-top: 6px;
+      }
+      #pocket-trial .info + .info {
+        margin-top: 8px;
+      }
+      #pocket-trial .cta {
+        background: var(--fill);
+        font-weight: 600;
+        color: #fff;
+        padding: 0 17px;
+        border-radius: 13px;
+      }
+      #pocket-trial .soft {
+        color: var(--accentBlue);
+        background: var(--tint);
+        font-weight: 550;
+        padding: 0 14px;
+      }
+      #pocket-trial .spread {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      #pocket-trial .all {
+        width: 100%;
+        margin: 12px 0 4px;
+      }
+      #pocket-trial .foot {
+        border-top: 1px solid var(--line);
+        flex: none;
+        padding: 12px 16px 15px;
+        background: var(--bg);
+      }
+      #pocket-trial .foot .all {
+        margin: 0;
+      }
+      #pocket-trial .write {
+        border: 1px solid var(--line);
+        border-radius: 17px;
+        background: var(--well);
+        padding: 10px 12px;
+        margin-top: 8px;
+      }
+      #pocket-trial textarea {
+        display: block;
+        font-size: 16px;
+        width: 100%;
+        line-height: 1.6;
+        resize: none;
+        padding: 2px;
+        min-height: 62px;
+        border-radius: 6px;
+      }
+      #pocket-trial .write .cta {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 12px;
+      }
+      #pocket-trial .write .meta {
+        max-width: 66%;
+      }
+      #pocket-trial .field {
+        display: block;
+        width: 100%;
+        font-size: 13px;
+        font-weight: 550;
+        margin: 14px 0 3px;
+      }
+      #pocket-trial .field input,
+      #pocket-trial .field select {
+        display: block;
+        width: 100%;
+        font-size: 16px;
+        font-weight: 400;
+        height: 46px;
+        padding: 0 10px;
+        border-radius: 10px;
+        background: var(--well);
+        margin: 6px 0;
+      }
+      #pocket-trial .field textarea {
+        margin: 6px 0;
+        border-radius: 10px;
+        background: var(--well);
+        padding: 11px;
+        min-height: 82px;
+      }
+      #pocket-trial .flex {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      #pocket-trial .flex > * {
+        min-width: 0;
+        flex: 1;
+      }
+      #pocket-trial .empty {
+        color: var(--sub);
+        padding: 42px 12px;
+        text-align: center;
+        line-height: 2;
+      }
+      #pocket-trial .chips {
+        display: flex;
+        background: var(--well);
+        border-radius: 12px;
+        padding: 3px;
+        margin: 3px 0 12px;
+      }
+      #pocket-trial .chips button {
+        flex: 1;
+        white-space: nowrap;
+        font-size: 13px;
+        color: var(--sub);
+        padding: 0 4px;
+        min-height: 39px;
+      }
+      #pocket-trial .chips button[aria-pressed="true"] {
+        background: var(--bg);
+        color: var(--accentBlue);
+        font-weight: 620;
+        box-shadow: 0 1px 4px var(--shadow);
+      }
+      #pocket-trial .bubble {
+        padding: 12px 15px;
+        border-radius: 16px 16px 16px 4px;
+        background: var(--well);
+        max-width: 92%;
+        margin: 6px 0 18px;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        font-size: 15px;
+        line-height: 1.65;
+      }
+      #pocket-trial .mine {
+        border-radius: 16px 16px 4px 16px;
+        margin: 18px 0 15px auto;
+        background: var(--tint);
+        width: fit-content;
+      }
+      #pocket-trial .mask {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: flex-end;
+        background: #101d3745;
+        z-index: 3;
+      }
+      #pocket-trial .panel {
+        background: var(--bg);
+        width: 100%;
+        padding: 12px 18px 22px;
+        max-height: 90%;
+        overflow: auto;
+        border-radius: 22px 22px 0 0;
+        box-shadow: 0 -10px 34px var(--shadow);
+      }
+      #pocket-trial .panel .row {
+        min-height: 56px;
+      }
+      #pocket-trial .panel .spread {
+        margin-bottom: 8px;
+      }
+      #pocket-trial .toast {
+        position: absolute;
+        z-index: 5;
+        bottom: 78px;
+        left: 50%;
+        transform: translateX(-50%);
+        border-radius: 14px;
+        color: var(--bg);
+        background: var(--ink);
+        padding: 10px 16px;
+        width: max-content;
+        max-width: 90%;
+        pointer-events: none;
+        font-size: 13px;
+      }
+      #pocket-trial .toast:empty {
+        display: none;
+      }
+      #pocket-trial .contents {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        flex-direction: column;
+      }
+      @media (hover: hover) {
+        #pocket-trial :is(.row, .nav button, .tap):hover:not(:disabled) {
+          background-color: var(--well);
+        }
+        #pocket-trial .cta:hover:not(:disabled) {
+          filter: brightness(1.08);
+        }
+      }
+      @container (max-width:355px) {
+        #pocket-trial .body {
+          padding-inline: 12px;
+        }
+        #pocket-trial .top {
+          padding-inline: 10px;
+        }
+        #pocket-trial .row {
+          gap: 8px;
+        }
+        #pocket-trial .glyph {
+          width: 32px;
+          height: 34px;
+        }
+        #pocket-trial .label {
+          font-size: 14px;
+        }
+        #pocket-trial .nav {
+          padding-inline: 0;
+        }
+        #pocket-trial .device .top:not(.back) {
+          gap: 6px;
+        }
+        #pocket-trial .top .filter {
+          padding-inline: 8px;
+        }
+        #pocket-trial .lab {
+          font-size: 11px;
+        }
+      }
+      @media (pointer: coarse) {
+        #pocket-trial .lab button,
+        #pocket-trial .top .filter,
+        #pocket-trial .chips button,
+        #pocket-trial .notice button {
+          min-height: 44px;
+        }
+        #pocket-trial .search input {
+          font-size: 16px;
+        }
+      }
+      #pocket-trial .moveLine {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        border-bottom: 1px solid var(--line);
+      }
+      #pocket-trial .tempHint {
+        font-size: 13px;
+        line-height: 1.6;
+        margin: 8px 0 14px;
+        color: var(--sub);
+        text-align: center;
+      }
+      #pocket-trial .projectActions {
+        margin: 14px 0 8px;
+      }
+      #pocket-trial .projectActions button {
+        font-size: 13px;
+        padding: 0 5px;
+      }
+      #pocket-trial :is(.meta, .info, .toast) {
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .top.back .meta {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: block;
+      }
+      #pocket-trial #project-error {
+        margin: 10px 0;
+        font-size: 13px;
+      }
+      #pocket-trial .chips svg {
+        vertical-align: middle;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        color-scheme: light dark;
+      }
+      #pocket-trial {
+        padding: 0;
+        height: 100%;
+        --screen: 100%;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #pocket-trial .frame {
+        width: 100%;
+        height: 100%;
+      }
+      #pocket-trial .device {
+        border-radius: 0;
+        border: 0;
+        box-shadow: none;
+      }
+      #pocket-trial :is(.top, .body, .nav) {
+        width: 100%;
+        max-width: 840px;
+        margin: 0 auto;
+      }
+      #pocket-trial .filter {
+        max-width: 43%;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      #pocket-trial .panel {
+        max-width: 660px;
+        margin: 0 auto;
+      }
+      #pocket-trial .small {
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .aside {
+        max-width: 32%;
+      }
+      #pocket-trial .body {
+        overscroll-behavior-y: contain;
+      }
+      #pocket-trial .nav button {
+        min-height: 48px;
+      }
+      @media (max-height: 440px) {
+        #pocket-trial .nav {
+          height: 52px;
+          padding: 1px 0;
+        }
+        #pocket-trial .top {
+          min-height: 44px;
+          padding-block: 2px;
+        }
+      }
+      #pocket-trial .network {
+        --ice: #b7d6ff;
+        --mint: #77eed3;
+        --amber: #ffd497;
+        color: #f5f9ff;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border-radius: 23px;
+        background:
+          radial-gradient(ellipse at 12% 0%, #294d82 0%, transparent 58%),
+          radial-gradient(ellipse at 92% 90%, #343667 0%, transparent 55%), #101e3d;
+        box-shadow:
+          inset 0 1px 1px #fff2,
+          0 8px 18px #10264714;
+        margin: 0 auto 12px;
+        max-width: 570px;
+      }
+      #pocket-trial .net-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px 0 17px;
+        gap: 6px;
+      }
+      #pocket-trial .net-head strong {
+        font-size: 17px;
+        font-weight: 600;
+      }
+      #pocket-trial .net-head small {
+        font-size: 12px;
+        color: #c7d7f6;
+        margin-left: 9px;
+      }
+      #pocket-trial .net-head button {
+        border-radius: 14px;
+        background: #ffffff0e;
+        min-height: 42px;
+        padding: 0 11px;
+        color: #e3eeff;
+        font-size: 12px;
+      }
+      #pocket-trial .net-head svg {
+        width: 16px;
+        height: 16px;
+      }
+      #pocket-trial .orbits {
+        position: relative;
+        margin: auto;
+        max-width: 440px;
+        min-height: 312px;
+      }
+      #pocket-trial .net-lines {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        pointer-events: none;
+      }
+      #pocket-trial .net-lines .path {
+        stroke: #8ac7ff;
+        stroke-width: 1.35;
+        fill: none;
+        vector-effect: non-scaling-stroke;
+      }
+      #pocket-trial .net-lines .relay {
+        stroke: #c3b0ff;
+        stroke-dasharray: 4 4;
+      }
+      #pocket-trial .net-lines .lost {
+        stroke: #b7cbe968;
+        stroke-dasharray: 2 7;
+      }
+      #pocket-trial .station {
+        position: absolute;
+        transform: translate(-50%, -23px);
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        justify-content: flex-start;
+        max-width: 46%;
+        line-height: 1.3;
+        z-index: 1;
+      }
+      #pocket-trial .station .orb {
+        position: relative;
+        display: grid;
+        place-items: center;
+        height: 46px;
+        width: 46px;
+        border-radius: 50%;
+        background: linear-gradient(150deg, #345989, #1c3158);
+        border: 1px solid #c3dbff87;
+        box-shadow:
+          inset 0 2px 4px #ffffff1a,
+          0 0 0 5px #a8cdff10;
+      }
+      #pocket-trial .station .orb svg {
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      #pocket-trial .station[aria-pressed="true"] .orb {
+        border-color: #f3f8ff;
+        box-shadow:
+          0 0 0 4px #8cbfff40,
+          0 0 18px #99ccff88;
+      }
+      #pocket-trial .station.core .orb {
+        color: #132955;
+        background: linear-gradient(155deg, #fff, #92caff);
+        box-shadow:
+          0 0 0 5px #afe1ff25,
+          0 0 0 12px #98cdff12,
+          0 0 26px #75afff87;
+      }
+      #pocket-trial .station.core[aria-pressed="true"] .orb {
+        outline: 1px solid #d1e8ff;
+        outline-offset: 5px;
+      }
+      #pocket-trial .station .orb:after {
+        content: "";
+        position: absolute;
+        right: -2px;
+        bottom: 1px;
+        background: var(--mint);
+        width: 11px;
+        height: 11px;
+        border: 2px solid #172b50;
+        border-radius: 50%;
+      }
+      #pocket-trial .station.down .orb {
+        background: #23365a;
+        color: #b3c0d8;
+        box-shadow: none;
+        border-style: dashed;
+      }
+      #pocket-trial .station.down .orb:after {
+        background: #8293b4;
+      }
+      #pocket-trial .station b,
+      #pocket-trial .station small {
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-shadow: 0 1px 4px #11254b;
+        font-weight: 500;
+      }
+      #pocket-trial .station b {
+        font-size: 13px;
+        color: #fff;
+        margin-top: 5px;
+      }
+      #pocket-trial .station small {
+        color: var(--mint);
+        font-size: 11px;
+      }
+      #pocket-trial .station.down small {
+        color: var(--amber);
+      }
+      #pocket-trial .net-legend {
+        border-top: 1px solid #ffffff17;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 18px;
+        color: #d3e4ff;
+        font-size: 11px;
+        padding: 10px 5px;
+      }
+      #pocket-trial .net-legend i {
+        display: inline-block;
+        width: 17px;
+        border-top: 2px solid #8ac7ff;
+        vertical-align: middle;
+        margin-right: 5px;
+      }
+      #pocket-trial .net-legend i.hop {
+        border-top: 2px dashed #c3b0ff;
+      }
+      #pocket-trial .net-legend i.unknown {
+        border-top: 2px dotted #97aaca;
+      }
+      #pocket-trial .net-detail {
+        padding: 4px 4px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      #pocket-trial .net-detail h3 {
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .net-detail p {
+        font-size: 13px;
+        margin: 4px 0;
+        color: var(--sub);
+        overflow-wrap: anywhere;
+      }
+      #pocket-trial .net-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      #pocket-trial .net-actions button {
+        flex: 1;
+        background: var(--tint);
+        color: var(--accentBlue);
+        border-radius: 14px;
+        min-height: 44px;
+        font-weight: 560;
+      }
+      #pocket-trial .net-actions button:last-child {
+        background: var(--fill);
+        color: #fff;
+      }
+      #pocket-trial .net-actions svg {
+        width: 18px;
+        height: 18px;
+      }
+      #pocket-trial .skycard h3 button {
+        font-size: 12px;
+        color: #e5efff;
+        background: #ffffff16;
+        min-height: 34px;
+        padding: 0 10px;
+        border-radius: 14px;
+        position: relative;
+        z-index: 2;
+      }
+      #pocket-trial .skycard h3 button svg {
+        width: 14px;
+        height: 14px;
+      }
+      #pocket-trial .net-extra {
+        display: flex;
+        gap: 6px;
+        justify-content: center;
+        padding: 0 8px 10px;
+        flex-wrap: wrap;
+      }
+      #pocket-trial .net-extra button {
+        font-size: 12px;
+        background: #ffffff17;
+        border-radius: 14px;
+        padding: 7px 9px;
+        min-height: 42px;
+      }
+      @container (max-width:345px) {
+        #pocket-trial .station b {
+          font-size: 12px;
+        }
+        #pocket-trial .net-legend {
+          gap: 10px;
+        }
+        #pocket-trial .net-head small {
+          margin-left: 6px;
+        }
+      }
+
+      #pocket-trial .contents,
+      #pocket-trial .body {
+        background: var(--bg);
+      }
+      @media (max-height: 760px) {
+        #pocket-trial .net-head {
+          padding-top: 3px;
+        }
+        #pocket-trial .net-legend {
+          padding-block: 6px;
+        }
+        #pocket-trial .net-actions {
+          margin-top: 7px;
+        }
+        #pocket-trial .net-detail {
+          padding-top: 0;
+        }
+        #pocket-trial .network {
+          margin-bottom: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pocket-trial">
+      <div class="frame">
+        <div class="device" aria-label="天枢随行">
+          <div class="contents"></div>
+          <div class="pop"></div>
+          <div role="status" aria-live="polite" class="toast"></div>
+        </div>
+      </div>
+      <template id="trial-art">
+        <svg data-shape="brand" width="31" height="31" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="11" fill="#20395e" />
+          <ellipse
+            cx="18"
+            cy="18"
+            rx="14.2"
+            ry="7.1"
+            fill="none"
+            stroke="#afcff8"
+            stroke-width="1.25"
+            transform="rotate(-35 18 18)"
+          />
+          <path fill="#fff" d="M18 6Q19 17 28 18Q19 19 18 30Q17 19 8 18Q17 17 18 6" />
+          <circle cx="27" cy="8.5" r="2.3" fill="#fbc176" />
+        </svg>
+        <svg
+          data-shape="sky"
+          width="225"
+          height="160"
+          class="sky"
+          aria-hidden="true"
+          viewBox="0 0 225 160"
+        >
+          <g
+            stroke="#99bdf9"
+            stroke-width=".8"
+            stroke-opacity=".17"
+            fill="none"
+            transform="rotate(-28 149 65)"
+          >
+            <ellipse cx="165" cy="81" rx="164" ry="46" />
+            <ellipse cx="165" cy="81" rx="122" ry="54" />
+            <ellipse cx="165" cy="81" rx="83" ry="63" />
+          </g>
+          <g fill="#a3c8ff" opacity=".56">
+            <circle cx="94" cy="22" r="1.35" />
+            <circle cx="176" cy="117" r="1.65" />
+            <circle cx="21" cy="77" r="1" />
+            <circle cx="38" cy="126" r="1.6" />
+            <circle cx="53" cy="47" r="1.4" />
+            <circle cx="67" cy="93" r="1" />
+          </g>
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="moon-stars"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-moon-stars"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"
+          />
+          <path d="M17 4a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2" />
+          <path d="M19 11h2m-1 -1v2" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="sun"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-sun"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+          <path
+            d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="brightness-half"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-brightness-half"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 9a3 3 0 0 0 0 6v-6" />
+          <path
+            d="M6 6h3.5l2.5 -2.5l2.5 2.5h3.5v3.5l2.5 2.5l-2.5 2.5v3.5h-3.5l-2.5 2.5l-2.5 -2.5h-3.5v-3.5l-2.5 -2.5l2.5 -2.5l0 -3.5"
+          />
+        </svg>
+        <!-- Tabler Icons
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+        <svg
+          aria-hidden="true"
+          data-shape="search"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-search"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+          <path d="M21 21l-6 -6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="devices"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-devices"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M13 9a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-10" />
+          <path d="M18 8v-3a1 1 0 0 0 -1 -1h-13a1 1 0 0 0 -1 1v12a1 1 0 0 0 1 1h9" />
+          <path d="M16 9h2" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="device-laptop"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-device-laptop"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 19l18 0" />
+          <path
+            d="M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -8"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="folder"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-folder"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="message-circle"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-message-circle"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="messages"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-messages"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M21 14l-3 -3h-7a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1h9a1 1 0 0 1 1 1v10" />
+          <path d="M14 15v2a1 1 0 0 1 -1 1h-7l-3 3v-10a1 1 0 0 1 1 -1h2" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="clipboard-check"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-clipboard-check"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"
+          />
+          <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" />
+          <path d="M9 14l2 2l4 -4" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="user-circle"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-user-circle"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+          <path d="M9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+          <path d="M6.168 18.849a4 4 0 0 1 3.832 -2.849h4a4 4 0 0 1 3.834 2.855" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="plus"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-plus"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 5l0 14" />
+          <path d="M5 12l14 0" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="chevron-left"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-chevron-left"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M15 6l-6 6l6 6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="chevron-right"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-chevron-right"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M9 6l6 6l-6 6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="chevron-down"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-chevron-down"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M6 9l6 6l6 -6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="check"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-check"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M5 12l5 5l10 -10" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="x"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-x"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M18 6l-12 12" />
+          <path d="M6 6l12 12" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="calendar-time"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-calendar-time"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M11.795 21h-6.795a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4" />
+          <path d="M14 18a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+          <path d="M15 3v4" />
+          <path d="M7 3v4" />
+          <path d="M3 11h16" />
+          <path d="M18 16.496v1.504l1 1" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="robot"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-robot"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4" />
+          <path d="M12 2v2" />
+          <path d="M9 12v9" />
+          <path d="M15 12v9" />
+          <path d="M5 16l4 -2" />
+          <path d="M15 14l4 2" />
+          <path d="M9 18h6" />
+          <path d="M10 8v.01" />
+          <path d="M14 8v.01" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="cloud-off"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-cloud-off"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M9.58 5.548c.24 -.11 .492 -.207 .752 -.286c1.88 -.572 3.956 -.193 5.444 1c1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486c0 .957 -.383 1.824 -1.003 2.454m-2.997 1.033h-11.343c-2.572 -.004 -4.657 -2.011 -4.657 -4.487c0 -2.475 2.085 -4.482 4.657 -4.482c.13 -.582 .37 -1.128 .7 -1.62"
+          />
+          <path d="M3 3l18 18" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="arrow-up"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-arrow-up"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 5l0 14" />
+          <path d="M18 11l-6 -6" />
+          <path d="M6 11l6 -6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="pencil"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-pencil"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+          <path d="M13.5 6.5l4 4" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="bell"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-bell"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"
+          />
+          <path d="M9 17v1a3 3 0 0 0 6 0v-1" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="adjustments-horizontal"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-adjustments-horizontal"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+          <path d="M4 6l8 0" />
+          <path d="M16 6l4 0" />
+          <path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+          <path d="M4 12l2 0" />
+          <path d="M10 12l10 0" />
+          <path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+          <path d="M4 18l11 0" />
+          <path d="M19 18l1 0" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="stack"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-stack"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 6l-8 4l8 4l8 -4l-8 -4" />
+          <path d="M4 14l8 4l8 -4" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="player-pause"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-player-pause"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12"
+          />
+          <path
+            d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="player-play"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-player-play"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M7 4v16l13 -8l-13 -8" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="alert-triangle"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-alert-triangle"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M12 9v4" />
+          <path
+            d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"
+          />
+          <path d="M12 16h.01" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="arrow-right"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-arrow-right"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M5 12l14 0" />
+          <path d="M13 18l6 -6" />
+          <path d="M13 6l6 6" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="circle-check"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-circle-check"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+          <path d="M9 12l2 2l4 -4" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="cpu"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-cpu"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -12"
+          />
+          <path d="M9 9h6v6h-6l0 -6" />
+          <path d="M3 10h2" />
+          <path d="M3 14h2" />
+          <path d="M10 3v2" />
+          <path d="M14 3v2" />
+          <path d="M21 10h-2" />
+          <path d="M21 14h-2" />
+          <path d="M14 21v-2" />
+          <path d="M10 21v-2" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="settings"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-settings"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"
+          />
+          <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="link"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-link"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M9 15l6 -6" />
+          <path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" />
+          <path
+            d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="file-text"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-file-text"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+          <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+          <path d="M9 9l1 0" />
+          <path d="M9 13l6 0" />
+          <path d="M9 17l6 0" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="device-desktop"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-device-desktop"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10"
+          />
+          <path d="M7 20h10" />
+          <path d="M9 16v4" />
+          <path d="M15 16v4" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="book"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-book"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0" />
+          <path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0" />
+          <path d="M3 6l0 13" />
+          <path d="M12 6l0 13" />
+          <path d="M21 6l0 13" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="clock"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-clock"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" />
+          <path d="M12 7v5l3 3" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="code"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-code"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M7 8l-4 4l4 4" />
+          <path d="M17 8l4 4l-4 4" />
+          <path d="M14 4l-4 16" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="user"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-user"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
+          <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="share-3"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-share-3"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M13 4v4c-6.575 1.028 -9.02 6.788 -10 12c-.037 .206 5.384 -5.962 10 -6v4l8 -7l-8 -7"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="arrow-back-up"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-arrow-back-up"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M9 14l-4 -4l4 -4" />
+          <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="filter"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-filter"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path
+            d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227"
+          />
+        </svg>
+        <svg
+          aria-hidden="true"
+          data-shape="circle-dashed"
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="icon icon-tabler icons-tabler-outline icon-tabler-circle-dashed"
+        >
+          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+          <path d="M8.56 3.69a9 9 0 0 0 -2.92 1.95" />
+          <path d="M3.69 8.56a9 9 0 0 0 -.69 3.44" />
+          <path d="M3.69 15.44a9 9 0 0 0 1.95 2.92" />
+          <path d="M8.56 20.31a9 9 0 0 0 3.44 .69" />
+          <path d="M15.44 20.31a9 9 0 0 0 2.92 -1.95" />
+          <path d="M20.31 15.44a9 9 0 0 0 .69 -3.44" />
+          <path d="M20.31 8.56a9 9 0 0 0 -1.95 -2.92" />
+          <path d="M15.44 3.69a9 9 0 0 0 -3.44 -.69" />
+        </svg>
+      </template>
+    </div>
+    <script>
+      (() => {
+        const root = document.getElementById("pocket-trial"),
+          one = (s) => root.querySelector(s),
+          screen = one(".contents"),
+          pop = one(".pop");
+        const icons = Object.fromEntries(
+          [...one("template").content.querySelectorAll("svg")].map((x) => [
+            x.dataset.shape,
+            x.outerHTML,
+          ]),
+        );
+        const I = (k) => icons[k] || "",
+          E = (v) =>
+            String(v ?? "").replace(
+              /[&<>"']/g,
+              (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+            );
+        const btn = (a, label, cls = "", name = "", off = false) =>
+          '<button type="button" data-act="' +
+          a +
+          '" class="cursor-interaction ' +
+          cls +
+          '"' +
+          (name ? ' aria-label="' + E(name) + '"' : "") +
+          (off ? " disabled" : "") +
+          ">" +
+          label +
+          "</button>";
+        const ic = (a, k, n) => btn(a, I(k), "tap", n);
+        const meta = (t) => '<span class="meta">' + t + "</span>";
+        const head = (t) => '<div class="group">' + t + "</div>";
+        const glyph = (k, color = "accentBlue") =>
+          '<span class="glyph" style="--gc:var(--' + color + ')">' + I(k) + "</span>";
+        const row = (a, k, title, sub = "", right = "", color = "accentBlue", disabled = false) =>
+          btn(
+            a,
+            (k ? glyph(k, color) : "") +
+              '<span class="grow"><span class="label">' +
+              title +
+              "</span>" +
+              (sub ? meta(sub) : "") +
+              '</span><span class="aside small">' +
+              (right || I("chevron-right")) +
+              "</span>",
+            "row",
+            "",
+            disabled,
+          );
+        const scheme = window.matchMedia?.("(prefers-color-scheme: dark)"),
+          modes = ["system", "light", "dark"],
+          modeNames = ["跟随系统", "浅色模式", "夜间模式"],
+          modeIcons = ["brightness-half", "sun", "moon-stars"];
+        let mode = "system";
+        const isDark = () => mode === "dark" || (mode === "system" && !!scheme?.matches);
+        function syncTheme() {
+          const device = one(".device"),
+            toggle = one("[data-act=night]");
+          device.dataset.mode = mode;
+          if (toggle) {
+            toggle.innerHTML = I(isDark() ? "sun" : "moon-stars");
+            toggle.setAttribute("aria-label", isDark() ? "切换到浅色模式" : "切换到夜间模式");
+          }
+        }
+        if (scheme?.addEventListener) scheme.addEventListener("change", syncTheme);
+        function nav() {
+          return (
+            '<nav class="nav" aria-label="主导航">' +
+            ["对话", "项目", "新建", "任务", "我的"]
+              .map(
+                (s, i) =>
+                  '<button type="button" class="cursor-interaction" data-act="tab:' +
+                  i +
+                  '"' +
+                  (s === tab ? ' aria-current="page"' : "") +
+                  ">" +
+                  (i === 2
+                    ? '<span class="newIcon">' + I("plus") + "</span>"
+                    : I(["message-circle", "folder", "", "clipboard-check", "user-circle"][i])) +
+                  s +
+                  (i === 3 && pending().length
+                    ? '<span class="badge">' + pending().length + "</span>"
+                    : "") +
+                  "</button>",
+              )
+              .join("") +
+            "</nav>"
+          );
+        }
+        function title(text, desc = "") {
+          return (
+            '<div class="top back">' +
+            ic("back", "chevron-left", "返回") +
+            '<div class="grow"><h3 class="clip">' +
+            E(text) +
+            "</h3>" +
+            meta(E(desc)) +
+            "</div></div>"
+          );
+        }
+        function overview() {
+          const counts = [
+            pending().length,
+            running().length,
+            I("clock"),
+            data.filter((t) => t.s === "完成").length,
+          ];
+          const metric = (name, i) =>
+            btn(
+              "tasks:" + i,
+              "<span>" + name + "</span> <strong>" + counts[i] + "</strong>",
+              "",
+              "全部电脑" + name + " " + (i === 2 ? "管理" : counts[i]),
+            );
+          const star = one("template").content.querySelector("[data-shape=brand] path").outerHTML;
+          const card =
+            '<section aria-label="全部电脑任务概览" class="skycard">' +
+            I("sky") +
+            '<svg aria-hidden="true" class="beacon" viewBox="0 0 36 36">' +
+            star +
+            "</svg><h3>任务概览" +
+            btn(
+              "netmap",
+              "设备星图 " +
+                (hosts.filter((h) => h.online).length + Number(phoneNetwork)) +
+                "/" +
+                (hosts.length + 1) +
+                I("chevron-right"),
+              "",
+              "设备星图",
+            ) +
+            '</h3><div class="numbers">' +
+            metric("待处理", 0) +
+            metric("运行中", 1) +
+            metric("已完成", 3) +
+            metric("定时", 2) +
+            "</div></section>";
+          return (
+            card +
+            notice() +
+            '<div class="search">' +
+            I("search") +
+            '<input aria-label="搜索对话、项目或智能体" data-bind="term" type="search" placeholder="搜索对话、项目或智能体" value="' +
+            E(term) +
+            '"></div>' +
+            '<div id="ts-results">' +
+            list() +
+            "</div>"
+          );
+        }
+
+        let port,
+          hosts = [],
+          data = [],
+          projects = [],
+          tab = "对话",
+          scope = -1,
+          term = "",
+          sub = 0,
+          page = null,
+          limit = 40,
+          sheet = false;
+        const emit = (action, d = -1, id = "", p = "") =>
+          port?.postMessage(
+            JSON.stringify({ action, d, id, p, env: hosts.find((h) => h.key === d)?.env || "" }),
+          );
+        const pending = () => data.filter((t) => ["approval", "input"].includes(t.phase));
+        const running = () => data.filter((t) => ["running", "queued"].includes(t.phase));
+        const coverage = () =>
+          hosts.length && hosts.every((h) => h.online)
+            ? "全部电脑"
+            : hosts.filter((h) => h.online).length + " / " + hosts.length + " 台在线";
+        const device = (d) => hosts.find((h) => h.key === d);
+        const byHost = (x) => scope < 0 || x.d === scope;
+        const match = (t, p) => t.d === p.d && t.projectId === p.id;
+        const label = (t) => projects.find((p) => match(t, p))?.title || "临时会话";
+        const icon = (d) => (d === 0 ? "device-laptop" : "devices");
+        function notice() {
+          const down = hosts.filter((h) => !h.online);
+          return !down.length
+            ? ""
+            : '<div class="notice">' +
+                I("cloud-off") +
+                "<span>" +
+                down.map((h) => E(h.name) + " · " + E(h.route)).join("，") +
+                "。" +
+                btn("refresh", "重新检查", "blue small") +
+                "</span></div>";
+        }
+        function when(t) {
+          const n = Math.floor((Date.now() - Date.parse(t.updatedAt)) / 60000);
+          return !Number.isFinite(n)
+            ? ""
+            : n < 1
+              ? "刚刚"
+              : n < 60
+                ? n + " 分钟"
+                : n < 1440
+                  ? Math.floor(n / 60) + " 小时"
+                  : new Date(t.updatedAt).toLocaleDateString("zh-CN", {
+                      month: "numeric",
+                      day: "numeric",
+                    });
+        }
+        function item(t) {
+          const status = {
+            approval: "待审批",
+            input: "待回复",
+            running: "运行中",
+            queued: "排队中",
+            failed: "失败",
+            stopped: "已停止",
+          }[t.phase];
+          const done = t.groupKind === "room",
+            temp = t.temp;
+          const tag = status
+            ? '<span class="' +
+              (["running", "queued"].includes(t.phase) ? "ok" : "wait") +
+              '">' +
+              status +
+              "</span>"
+            : done
+              ? '<span class="blue">协作室</span>'
+              : "";
+          return row(
+            "thread:" + t.i,
+            done ? "messages" : temp ? "message-circle" : "folder",
+            E(t.title || "未命名对话"),
+            E(label(t)) + " · " + E(device(t.d).name),
+            "<span>" + when(t) + "</span>" + tag,
+            done ? "vio" : temp ? "sub" : "accentBlue",
+          );
+        }
+        function rows(arr, empty = "暂无对话") {
+          return (
+            arr.slice(0, limit).map(item).join("") +
+            (arr.length > limit
+              ? btn("more", "显示更多", "blue all")
+              : arr.length
+                ? ""
+                : '<div class="empty">' + empty + "</div>")
+          );
+        }
+        function list() {
+          const found = data.filter(
+            (t) =>
+              byHost(t) &&
+              [t.title, t.agent, t.model, label(t), device(t.d).name]
+                .join(" ")
+                .toLocaleLowerCase()
+                .includes(term.trim().toLocaleLowerCase()),
+          );
+          return (
+            head(term ? "搜索结果" : "最近对话") +
+            rows(
+              found,
+              term
+                ? "没有匹配的对话"
+                : hosts.some((h) => h.online)
+                  ? "暂无对话，点下方「新建」开始"
+                  : "暂无在线电脑",
+            )
+          );
+        }
+        function projectItem(p, cmd = "project") {
+          return row(
+            cmd + ":" + p.i,
+            "folder",
+            E(p.title),
+            E(device(p.d).name) + " · " + data.filter((t) => match(t, p)).length + " 条对话",
+            "",
+            "sage",
+          );
+        }
+        function projectList() {
+          return (
+            notice() +
+            '<div class="spread">' +
+            head("我的项目") +
+            btn("create", I("plus") + "新建项目", "small blue") +
+            "</div>" +
+            (projects
+              .filter(byHost)
+              .map((p) => projectItem(p))
+              .join("") || '<div class="empty">暂无可用项目</div>')
+          );
+        }
+        function tasks() {
+          return (
+            '<div class="chips">' +
+            ["待处理", "运行中", "定时", "已完成", "失败"]
+              .map(
+                (s, i) =>
+                  '<button type="button" data-act="tasks:' +
+                  i +
+                  '" aria-pressed="' +
+                  (sub === i) +
+                  '">' +
+                  s +
+                  "</button>",
+              )
+              .join("") +
+            "</div>" +
+            notice() +
+            (sub === 2
+              ? head("选择电脑管理定时任务") + hosts.map((h) => hostRow(h, "schedule")).join("")
+              : rows(
+                  [
+                    pending(),
+                    running(),
+                    [],
+                    data.filter((t) => t.phase === "completed"),
+                    data.filter((t) => t.phase === "failed" || t.phase === "stopped"),
+                  ][sub],
+                  "暂无此类任务",
+                ))
+          );
+        }
+        function hostRow(h, cmd) {
+          return row(
+            cmd + ":" + h.key,
+            icon(h.key),
+            E(h.name),
+            E(h.route),
+            "",
+            h.online ? "sage" : "sub",
+            !h.online && cmd !== "manage",
+          );
+        }
+        let selectedDevice = 0,
+          phoneNetwork = true;
+        const netIcon = (k) =>
+          '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+          {
+            phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4M11 19h2"/>',
+            mac: '<rect x="3.5" y="4" width="17" height="13" rx="2"/><path d="M2 19h20M10 16h4"/>',
+            pc: '<rect x="3" y="2.5" width="18" height="14" rx="2.5"/><path d="M12 17v4M8 21h8M4 13h16"/>',
+            tower:
+              '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 7h6M9 10h6"/><circle cx="12" cy="17" r="1.5"/>',
+            refresh:
+              '<path d="M20 6v5h-5M4 18v-5h5M5 8a8 8 0 0 1 14.5 2M19 16a8 8 0 0 1-14.5-2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>',
+          }[k] +
+          "</svg>";
+        function networkMap() {
+          const mobile = {
+            key: -1,
+            online: phoneNetwork,
+            name: "本机 · 手机",
+            route: phoneNetwork ? "在线" : "无网络",
+          };
+          const hub = device(0) || { key: 0, name: "随行主机", route: "连接中", online: false };
+          const peers = hosts.filter((h) => h.key !== 0);
+          const target = selectedDevice === -1 ? mobile : device(selectedDevice) || hub;
+          const shown = peers.slice(0, 2);
+          if (target.key > 0 && !shown.includes(target)) shown[1] = target;
+          const count = hosts.filter((h) => h.online).length + Number(phoneNetwork);
+          const total = hosts.length + 1;
+          const status = (h) =>
+            h.online ? (h.key === -1 ? "在线" : "在线 · " + h.route) : h.route;
+          const title = (h) => (h.key === 0 ? "中枢 · " + h.name : h.name);
+          const active = (h) => h.online && phoneNetwork;
+          const drawNode = (h, x, y, k) =>
+            '<button class="station cursor-interaction ' +
+            (h.key === 0 ? "core " : "") +
+            (active(h) ? "" : "down") +
+            '" data-act="node:' +
+            h.key +
+            '" aria-pressed="' +
+            (h.key === target.key) +
+            '" style="left:' +
+            x +
+            "%;top:" +
+            y +
+            'px"><span class="orb">' +
+            netIcon(k) +
+            "</span><b>" +
+            E(title(h)) +
+            "</b><small>" +
+            E(status(h)) +
+            "</small></button>";
+          const line = (path, style) => '<path class="path ' + style + '" d="' + path + '"/>';
+          const marks = Array.from(
+            { length: 62 },
+            (_, i) =>
+              '<circle cx="' +
+              ((i * 113 + 17) % 360) +
+              '" cy="' +
+              ((i * i * 13 + 53 * i + 9) % 311) +
+              '" r="' +
+              (i % 7 === 0 ? 1.35 : 0.73) +
+              '" opacity="' +
+              (0.12 + (i % 5) * 0.09) +
+              '"/>',
+          ).join("");
+          let paths = line(
+            "M180 100V148",
+            !active(hub) ? "lost" : hub.route === "中转" ? "relay" : "",
+          );
+          let nodes = drawNode(mobile, 50, 32, "phone") + drawNode(hub, 50, 150, "mac");
+          shown.forEach((h, i) => {
+            const x = i === 0 ? 67 : 293;
+            const relay = h.route === "经主机";
+            const d =
+              relay || !active(h)
+                ? "M180 150 Q" + x + " 153 " + x + " 240"
+                : "M180 32 Q" + (i === 0 ? 12 : 348) + " 42 " + x + " 240";
+            paths += line(d, !active(h) ? "lost" : relay ? "relay" : "");
+            nodes += drawNode(
+              h,
+              x / 3.6,
+              240,
+              /工作站|server|workstation/i.test(h.name) ? "tower" : "pc",
+            );
+          });
+          const extras =
+            peers.length > 2
+              ? '<div class="net-extra">' +
+                btn(
+                  "allnodes",
+                  "全部电脑 · " +
+                    hosts.filter((h) => h.online).length +
+                    " / " +
+                    hosts.length +
+                    " 在线  ›",
+                ) +
+                "</div>"
+              : "";
+          const svg =
+            '<svg class="net-lines" viewBox="0 0 360 312" preserveAspectRatio="none" aria-hidden="true"><g fill="#e2eeff">' +
+            marks +
+            '</g><g stroke="#a1cbff" stroke-opacity=".13" fill="none"><ellipse cx="180" cy="150" rx="151" ry="104" transform="rotate(-18 180 150)"/><ellipse cx="180" cy="150" rx="121" ry="81" transform="rotate(18 180 150)"/><circle cx="180" cy="150" r="51"/></g><path d="M34 73l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM292 116l1 4 4 1-4 1-1 4-1-4-4-1 4-1z" fill="#d3e9ff" opacity=".8"/>' +
+            paths +
+            "</svg>";
+          const path =
+            target.key === -1
+              ? phoneNetwork
+                ? "本机网络已连接"
+                : "本机没有可用网络"
+              : !target.online
+                ? target.route +
+                  " · " +
+                  (target.route === "待授权"
+                    ? "请检查中枢的共享设置"
+                    : target.route === "授权失效"
+                      ? "请核对这台电脑的配对"
+                      : "尚未确认从手机到这台电脑的连接")
+                : [
+                    "手机",
+                    ...(target.route === "经主机"
+                      ? [hub.name]
+                      : target.route === "中转"
+                        ? ["中转服务"]
+                        : []),
+                    target.name,
+                  ].join("  →  ");
+          const note =
+            target.key === -1
+              ? "手机是当前操作端，连接状态以各台电脑的响应为准。"
+              : !target.online
+                ? ""
+                : target.key === 0
+                  ? "这台电脑负责同步设备清单，并为无法直连的电脑转接。"
+                  : target.route === "经主机"
+                    ? "当前依赖中枢。手机接入同一私网后可尝试直连。"
+                    : "当前不经过中枢，主机关机也可使用。";
+          const action =
+            target.key === -1
+              ? ""
+              : active(target)
+                ? btn("netproject:" + target.key, I("folder") + "查看项目") +
+                  btn("temp:" + target.key, I("plus") + "新建对话")
+                : btn("manage", "管理配对") + btn("refresh", "重新检查");
+          return (
+            '<section class="network" aria-label="设备星图"><div class="net-head"><strong>设备星图<small>' +
+            count +
+            " / " +
+            total +
+            " 在线</small></strong>" +
+            btn(
+              "refresh",
+              netIcon("refresh") + (hosts.some((h) => h.checking) ? "检测中" : "刷新"),
+              "",
+              "刷新连接",
+            ) +
+            '</div><div class="orbits">' +
+            svg +
+            nodes +
+            "</div>" +
+            extras +
+            '<div class="net-legend"><span><i></i>直连</span><span><i class="hop"></i>转接</span><span><i class="unknown"></i>未连接</span></div></section><section class="net-detail" aria-live="polite"><h3>' +
+            E(title(target)) +
+            "</h3><p>" +
+            E(path) +
+            "</p>" +
+            (note ? "<p>" + E(note) + "</p>" : "") +
+            (action ? '<div class="net-actions">' + action + "</div>" : "") +
+            "</section>"
+          );
+        }
+
+        function settings() {
+          return (
+            networkMap() +
+            head("偏好设置") +
+            row(
+              "appearance",
+              modeIcons[modes.indexOf(mode)],
+              "外观",
+              modeNames[modes.indexOf(mode)],
+            ) +
+            row("watch", "bell", "主机任务提醒", "管理手机通知") +
+            row("manage", "devices", "管理电脑", "配对与连接") +
+            row("update", "download", "检查更新") +
+            row("about", "info", "关于天枢随行", "0.8.2")
+          );
+        }
+        function draw(reset = false) {
+          if (sheet) return;
+          const scroll = reset ? 0 : one(".body")?.scrollTop || 0;
+          const p = page && projects.find((v) => v.id === page.id && v.d === page.d);
+          if (p) {
+            screen.innerHTML =
+              title(p.title, device(p.d).name) +
+              '<div class="body">' +
+              head("项目对话") +
+              rows(data.filter((t) => match(t, p))) +
+              '</div><div class="foot">' +
+              btn("new:" + p.i, I("plus") + "在此项目新建对话", "cta all") +
+              "</div>";
+          } else {
+            page = null;
+            const h = device(scope);
+            const filter = btn(
+              "filter",
+              I("devices") +
+                '<span class="clip">' +
+                E(h?.name || "全部电脑") +
+                "</span>" +
+                I("chevron-down"),
+              "filter small",
+              "筛选电脑",
+            );
+            screen.innerHTML =
+              '<div class="top">' +
+              (tab === "对话" ? '<span class="brand">' + I("brand") + "</span>" : "") +
+              '<h2 class="grow">' +
+              tab +
+              "</h2>" +
+              (["对话", "项目"].includes(tab) ? filter : "") +
+              (tab === "对话" ? btn("night", "", "night", "切换外观") : "") +
+              '</div><div class="body">' +
+              (tab === "对话"
+                ? overview()
+                : tab === "项目"
+                  ? projectList()
+                  : tab === "任务"
+                    ? tasks()
+                    : settings()) +
+              "</div>" +
+              nav();
+          }
+          syncTheme();
+          one(".body").scrollTop = scroll;
+        }
+        function show(name, body) {
+          sheet = true;
+          screen.inert = true;
+          pop.innerHTML =
+            '<div class="mask" data-act="close"><section class="panel" role="dialog" aria-modal="true"><div class="spread"><h3>' +
+            E(name) +
+            "</h3>" +
+            ic("close", "x", "关闭") +
+            "</div>" +
+            body +
+            "</section></div>";
+          one("[data-act=close] button")?.focus({ preventScroll: true });
+        }
+        function close() {
+          pop.innerHTML = "";
+          screen.inert = false;
+          sheet = false;
+        }
+        function pick(cmd) {
+          const h = device(scope);
+          if (h?.online) {
+            emit(cmd, h.key);
+            return;
+          }
+          if (scope === -1 && cmd === "temp" && device(0)?.online) {
+            emit(cmd, 0);
+            return;
+          }
+          show(
+            "选择电脑",
+            hosts.map((h) => hostRow(h, cmd)).join("") + btn("refresh", "刷新连接", "blue all"),
+          );
+        }
+        function back() {
+          if (sheet) close();
+          else if (page) page = null;
+          else if (tab !== "对话") tab = "对话";
+          else if (term) term = "";
+          else return false;
+          draw();
+          return true;
+        }
+        function change(cmd, i) {
+          const t = data[i],
+            p = projects[i];
+          if (cmd === "back" || cmd === "close") {
+            back();
+            return;
+          }
+          close();
+          if (cmd === "tab") {
+            if (i === 2) {
+              pick("temp");
+              return;
+            }
+            tab = ["对话", "项目", "", "任务", "我的"][i];
+            page = null;
+            limit = 40;
+            draw(true);
+            return;
+          }
+          if (cmd === "netmap") {
+            tab = "我的";
+            page = null;
+            draw(true);
+            return;
+          }
+          if (cmd === "allnodes") {
+            const group = (name, rows) =>
+              rows.length
+                ? head(name) +
+                  rows
+                    .map((h) =>
+                      row(
+                        "node:" + h.key,
+                        icon(h.key),
+                        E(h.name),
+                        E(h.online ? "在线 · " + h.route : h.route),
+                        selectedDevice === h.key ? I("check") : I("chevron-right"),
+                        h.online ? "sage" : "sub",
+                      ),
+                    )
+                    .join("")
+                : "";
+            show(
+              "全部电脑",
+              group(
+                "中枢",
+                hosts.filter((h) => h.key === 0),
+              ) +
+                group(
+                  "已连接",
+                  hosts.filter((h) => h.key > 0 && h.online),
+                ) +
+                group(
+                  "待检查",
+                  hosts.filter((h) => h.key > 0 && !h.online),
+                ),
+            );
+            return;
+          }
+          if (cmd === "node") {
+            selectedDevice = i;
+            draw(true);
+            return;
+          }
+          if (cmd === "netproject") {
+            if (!device(i)?.online) return;
+            tab = "项目";
+            scope = i;
+            page = null;
+            limit = 40;
+            draw(true);
+            return;
+          }
+          if (cmd === "filter") {
+            show(
+              "筛选电脑",
+              row("scope:-1", "devices", "全部电脑", "任务概览始终显示全部在线电脑") +
+                hosts.map((h) => hostRow(h, "scope")).join(""),
+            );
+            return;
+          }
+          if (cmd === "scope") {
+            scope = i;
+            limit = 40;
+          } else if (cmd === "tasks") {
+            sub = i;
+            tab = "任务";
+            limit = 40;
+          } else if (cmd === "project") page = p;
+          else if (cmd === "create" && i === undefined) {
+            pick("create");
+            return;
+          } else if (["temp", "create", "schedule"].includes(cmd)) {
+            emit(cmd, i);
+            return;
+          } else if (cmd === "new") {
+            emit("project", p.d, "", p.id);
+            return;
+          } else if (cmd === "thread") {
+            if (t.temp) {
+              show(
+                t.title,
+                row("read:" + i, "message-circle", "继续对话", E(device(t.d).name)) +
+                  row("move:" + i, "folder", "移入项目", "仅调整本机分组，工作目录不变"),
+              );
+              return;
+            }
+            emit("read", t.d, t.id);
+            return;
+          } else if (cmd === "read") {
+            emit("read", t.d, t.id);
+            return;
+          } else if (cmd === "move") {
+            const same = projects.filter((p) => p.d === t.d);
+            show(
+              "移入项目",
+              meta("仅在本手机归类，保留原对话和工作目录。") +
+                same.map((p) => projectItem(p, "assign:" + i)).join("") +
+                (same.length ? "" : '<div class="empty">请先在这台电脑创建项目</div>'),
+            );
+            return;
+          } else if (cmd === "appearance") {
+            show(
+              "外观",
+              modes
+                .map((m, j) =>
+                  row("mode:" + j, modeIcons[j], modeNames[j], "", mode === m ? I("check") : ""),
+                )
+                .join(""),
+            );
+            return;
+          } else if (cmd === "night" || cmd === "mode") {
+            mode = cmd === "night" ? (isDark() ? "light" : "dark") : modes[i];
+            emit(mode);
+            syncTheme();
+            if (tab === "对话") return;
+          } else if (cmd === "more") {
+            limit += 40;
+            draw();
+            return;
+          } else {
+            emit(cmd);
+            return;
+          }
+          draw(true);
+        }
+        root.addEventListener("click", (event) => {
+          const b = event.target.closest("button[data-act],.mask[data-act]");
+          if (!b || b.disabled || (b.classList.contains("mask") && event.target !== b)) return;
+          const [cmd, i, j] = b.dataset.act.split(":");
+          if (cmd === "assign") {
+            const t = data[+i],
+              p = projects[+j];
+            close();
+            if (t && p && t.d === p.d) emit("assign", t.d, t.id, p.id);
+            return;
+          }
+          change(cmd, i === undefined ? undefined : +i);
+        });
+        root.addEventListener("input", (e) => {
+          if (e.target.dataset.bind === "term") {
+            term = e.target.value;
+            limit = 40;
+            one("#ts-results").innerHTML = list();
+          }
+        });
+        let delayed;
+        function receive(message) {
+          if (sheet || document.activeElement?.dataset?.bind === "term") {
+            delayed = message;
+            return;
+          }
+          delayed = null;
+          const focus = one("input") === document.activeElement;
+          const pos = focus ? document.activeElement.selectionStart : 0;
+          mode = modes.includes(message.mode) ? message.mode : "system";
+          phoneNetwork = message.network !== false;
+          hosts = message.hosts;
+          projects = [];
+          data = [];
+          if (scope >= 0 && !device(scope)) scope = -1;
+          for (const h of hosts) {
+            if (!h.online) continue;
+            for (const p of h.projects)
+              if (!p.scratch) projects.push({ ...p, d: h.key, i: projects.length });
+            for (const t of h.threads) data.push({ ...t, d: h.key });
+          }
+          data.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+          data.forEach((t, i) => (t.i = i));
+          draw();
+          if (focus && one("input")) {
+            one("input").focus({ preventScroll: true });
+            one("input").setSelectionRange(pos, pos);
+          }
+        }
+        window.pocketBack = back;
+        window.addEventListener("message", (e) => {
+          if (port || !e.ports?.[0]) return;
+          port = e.ports[0];
+          port.onmessage = (m) => receive(JSON.parse(m.data));
+          emit("ready");
+        });
+        root.addEventListener("click", () => {
+          if (!sheet && delayed && document.activeElement?.dataset?.bind !== "term") {
+            const next = delayed;
+            delayed = null;
+            receive(next);
+          }
+        });
+        draw();
+      })();
+    </script>
+  </body>
+</html>

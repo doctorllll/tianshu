@@ -1,3 +1,7 @@
+import { readEnvironmentScope } from "./state/session";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { isAbsolutePath } from "@t3tools/shared/path";
+import { isPhoneClient } from "./fileOpenPreference";
 import {
   EDITORS,
   type ContextMenuItem,
@@ -99,10 +103,11 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const resolve = useMessages();
 
-  const availableEditors = serverConfig?.availableEditors ?? [];
+  const availableEditors = isPhoneClient() ? [] : (serverConfig?.availableEditors ?? []);
   const capabilities: FileContextMenuCapabilities = {
     // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
     revealLabel:
+      !isPhoneClient() &&
       environmentId !== null &&
       serverConfig?.shellRevealInFileManager === true &&
       serverConfig.availableEditors.includes("file-manager")
@@ -114,12 +119,18 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     editorIds: availableEditors,
   };
 
-  const activate = async (
+  const activateResolved = async (
     action: FileContextMenuAction,
-    target: FileContextMenuTarget,
+    absolutePath: string | null,
   ): Promise<void> => {
-    const absolutePath = resolveFileContextMenuAbsolutePath(target);
-    if (absolutePath === null || environmentId === null) return;
+    if (
+      isPhoneClient() ||
+      absolutePath === null ||
+      !isAbsolutePath(absolutePath) ||
+      environmentId === null ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    )
+      return;
 
     const reveal = action === "reveal-in-folder";
     const editor =
@@ -149,6 +160,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     });
   };
 
+  const activate = (action: FileContextMenuAction, target: FileContextMenuTarget) =>
+    activateResolved(action, resolveFileContextMenuAbsolutePath(target));
+
   const show = async (
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
@@ -173,6 +187,8 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
         resolve,
       }),
     capabilities,
+    activateHostFile: (action: "open" | "reveal-in-folder", absolutePath: string) =>
+      activateResolved(action, absolutePath),
     activate,
     show,
   };

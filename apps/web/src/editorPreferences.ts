@@ -1,3 +1,4 @@
+import { isPhoneClient } from "./fileOpenPreference";
 import {
   AuthOrchestrationOperateScope,
   EDITORS,
@@ -22,7 +23,7 @@ import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
 import { readEnvironmentScope } from "./state/session";
 
-const LAST_EDITOR_KEY = "t3code:last-editor";
+const LAST_EDITOR_KEY = "tianshu:preferred-tool:v2";
 
 export class PreferredEditorEnvironmentRequiredError extends Schema.TaggedError<PreferredEditorEnvironmentRequiredError>()(
   "PreferredEditorEnvironmentRequiredError",
@@ -63,7 +64,9 @@ export function usePreferredEditor(availableEditors: ReadonlyArray<EditorId>) {
   const effectiveEditor =
     lastEditor && availableEditors.includes(lastEditor)
       ? lastEditor
-      : (EDITORS.find((editor) => availableEditors.includes(editor.id))?.id ?? null);
+      : availableEditors.includes("file-manager")
+        ? "file-manager"
+        : (EDITORS.find((editor) => availableEditors.includes(editor.id))?.id ?? null);
 
   return [effectiveEditor, setLastEditor] as const;
 }
@@ -77,7 +80,9 @@ function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[])
     console.warn("Could not read the preferred editor.", error);
   }
   if (stored && availableEditorIds.has(stored)) return stored;
-  const editor = EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null;
+  const editor = availableEditorIds.has("file-manager")
+    ? "file-manager"
+    : (EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null);
   if (editor) {
     try {
       setLocalStorageItem(LAST_EDITOR_KEY, editor, EditorId);
@@ -118,7 +123,7 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
-    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    if (isPhoneClient() || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
       return AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({

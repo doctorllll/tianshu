@@ -1,3 +1,4 @@
+import { serveMobile } from "./mobile-assets.mjs";
 import {
   DAY,
   secret,
@@ -34,7 +35,15 @@ import { createHistory } from "./catchup.mjs";
 import { createTunnel } from "./tunnel.mjs";
 import { createLan } from "./lan.mjs";
 import { apkDownload } from "./download.mjs";
-import { apkSummary, bridgeFingerprint, createApkStore, readPocketPackageVersion } from "./apk.mjs";
+import {
+  verifiedApkBytes,
+  apkSummary,
+  bridgeFingerprint,
+  createApkStore,
+  readPocketPackageVersion,
+} from "./apk.mjs";
+import { phoneEnrollment, phoneMachines, sharedMachines } from "./machines.mjs";
+import { createPeerChannels, resolvePeer } from "./peer-channel.mjs";
 import { openPanel } from "./qr.mjs";
 process.umask(0o077);
 prepareConnection();
@@ -89,6 +98,22 @@ const recordPath =
   (base === NodePath.join(NodeOS.homedir(), ".tianshu")
     ? "trusted-v4.json"
     : "trusted-" + profileId + ".json");
+// Consent belongs to this pairing only. A replacement phone must opt in again.
+const sharingFile = recordPath + ".sharing.json";
+let sharedWith;
+try {
+  sharedWith = readCfg(sharingFile).id;
+} catch {
+  sharedWith = undefined;
+}
+let machines = [];
+function setShare(enabled) {
+  if (!session) throw Error("请先配对手机");
+  const id = enabled ? session.id : null;
+  save(sharingFile, { id });
+  sharedWith = id;
+  peerChannels.prune();
+}
 let environment;
 let session,
   code,
@@ -97,6 +122,20 @@ let session,
   busy = false,
   quitting = false;
 const sockets = new Set();
+function enrollmentPolicy() {
+  try {
+    const file = priv + "fleet-enrollment.json";
+    const st = NodeFS.lstatSync(file);
+    if (st.isFile() && st.uid === process.getuid() && (st.mode & 0o077) === 0 && st.size < 65536)
+      return readCfg(file);
+  } catch {
+    /* A phone may have no peer grants. */
+  }
+}
+const peerChannels = createPeerChannels((req) => {
+  if (quitting || !session || session.id !== sharedWith) return;
+  return resolvePeer(req, session, sharedWith, machines, enrollmentPolicy());
+});
 const tunnel = createTunnel({
   file: priv + "tunnel.sh",
   caPem: NodeFS.readFileSync(priv + "ca.pem"),
@@ -153,6 +192,13 @@ function getState() {
     busy,
     message,
     autoStart,
+    shareMachines: !!session && session.id === sharedWith,
+    machineCount: machines.length,
+    // Report eligibility only, never the addresses, invitations or phone identity.
+    enrollmentCount:
+      session && session.id === sharedWith
+        ? phoneEnrollment(session, sharedWith, machines, enrollmentPolicy()).length
+        : 0,
     lastSeen: session?.seen || 0,
     route: session?.via || "",
     versionName: bundledApk?.versionName || packageVersion,
@@ -210,6 +256,7 @@ function expire() {
   const old = session;
   if (old) save(recordPath, null);
   session = undefined;
+  peerChannels.close();
   if (old)
     revoking = revokeDesktop(base, old.desktop)
       .catch(() => false)
@@ -472,7 +519,12 @@ async function serve(req, res, relay) {
       active.seen = Date.now();
       active.via = relay ? "中转" : "直连";
       if (relay) tunnel.observed();
-      return json(res, 200, data);
+      const visible = sharedMachines(active, sharedWith, machines);
+      let fleet;
+      if (visible.length && req.headers["x-tianshu-fleet"] === "1" && !req.headers.origin) {
+        fleet = phoneEnrollment(active, sharedWith, visible, enrollmentPolicy());
+      }
+      return json(res, 200, { ...data, machines: visible, ...(fleet?.length ? { fleet } : {}) });
     } catch {
       return json(res, session === active ? 503 : 401);
     }
@@ -488,6 +540,13 @@ async function serve(req, res, relay) {
       return json(res, 401);
     const info = apkStore.current();
     if (!info || info.versionCode <= 0) return json(res, 404, { error: "安装包暂不可用" });
+    let bytes;
+    try {
+      bytes = verifiedApkBytes(info);
+    } catch {
+      return json(res, 404, { error: "安装包暂不可用" });
+    }
+    if (!bytes) return json(res, 404, { error: "安装包校验失败" });
     active.seen = Date.now();
     if (relay) tunnel.observed();
     res.writeHead(200, {
@@ -498,11 +557,7 @@ async function serve(req, res, relay) {
       "X-Pocket-Version-Code": String(info.versionCode),
       "X-Pocket-Version-Name": info.versionName,
     });
-    const stream = NodeFS.createReadStream(info.path);
-    stream.on("error", () => {
-      if (!res.destroyed) res.destroy();
-    });
-    stream.pipe(res);
+    res.end(bytes);
     return;
   }
   if (!authorized(req)) return json(res, 401);
@@ -524,6 +579,7 @@ async function serve(req, res, relay) {
   if (p === "/pocket/artifacts" || p.startsWith("/pocket/artifacts/"))
     return preview(req, res, { url, origin, cookie });
   if (!approved(p, req.method)) return json(res, 403);
+  if (serveMobile(req, res, p)) return;
   forward(req, res, port, cookie);
 }
 function listen(relay, ip) {
@@ -560,6 +616,10 @@ function listen(relay, ip) {
   server.once("close", () => clearInterval(rotation));
   server.on("upgrade", async (req, sock, head) => {
     const url = address(req, relay);
+    if (url?.pathname.startsWith("/pocket/peer/")) {
+      if (quitting || url.search) return sock.destroy();
+      return peerChannels.accept(req, sock, head);
+    }
     if (
       !authorized(req) ||
       url?.pathname !== "/ws" ||
@@ -615,6 +675,7 @@ function stop() {
     return setTimeout(stop, 500);
   }
   quitting = true;
+  peerChannels.close();
   code = null;
   management?.close();
   lan.stop();
@@ -634,6 +695,11 @@ management = await openPanel({
   setRelay,
   download,
   setAuto,
+  setShare,
+  setMachines: (items) => {
+    machines = phoneMachines(items);
+    peerChannels.prune();
+  },
   unpair: () => {
     expire();
     reset();

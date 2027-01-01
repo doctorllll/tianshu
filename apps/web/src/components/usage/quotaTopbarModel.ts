@@ -136,14 +136,66 @@ export function quotaShownIds(
     followedId: followed.id,
   };
 }
+const windowKey = (w: ServerProviderUsageWindow) => `${w.kind}:${w.id}`;
+
+/**
+ * Antigravity reports Gemini and "Claude & GPT" (one shared bucket Google meters together) each
+ * with a 5-hour and a weekly window. Each pair can be shown together; the first is the default.
+ */
+const ANTIGRAVITY_WINDOW_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ["session:gemini-5h", "weekly:gemini-weekly"],
+  ["session:3p-5h", "weekly:3p-weekly"],
+];
+
+const windowsByKeys = (account: QuotaAccount, keys: readonly string[]) => {
+  const all = account.limits?.windows ?? [];
+  return keys.flatMap((key) => all.filter((w) => windowKey(w) === key));
+};
+
+/** Pairs of windows an account can show together as one choice; none unless it reports them all. */
+export function quotaWindowPairs(account: QuotaAccount): ServerProviderUsageWindow[][] {
+  if (account.driver !== "antigravity") return [];
+  return ANTIGRAVITY_WINDOW_PAIRS.flatMap((keys) => {
+    const picked = windowsByKeys(account, keys);
+    return picked.length === keys.length ? [picked] : [];
+  });
+}
+
+/**
+ * Every window the account's chip shows: the saved choice (one key, or several joined by a comma),
+ * else for Antigravity the Gemini 5-hour and weekly pair, else the one `quotaWindow` picks.
+ */
+export function quotaWindows(
+  account: QuotaAccount,
+  preferences: QuotaPreferences,
+): ServerProviderUsageWindow[] {
+  if (account.limits?.unavailable?.reason === "unsupported") return [];
+  const wanted = preferences.windows[account.id];
+  const picked = windowsByKeys(
+    account,
+    wanted
+      ? wanted.split(",")
+      : account.driver === "antigravity"
+        ? (ANTIGRAVITY_WINDOW_PAIRS[0] ?? [])
+        : [],
+  );
+  if (picked.length > 0) return picked;
+  if (wanted) return [];
+  const one = quotaWindow(account, preferences);
+  return one ? [one] : [];
+}
+
 export function quotaWindow(
   account: QuotaAccount,
   preferences: QuotaPreferences,
 ): ServerProviderUsageWindow | null {
   if (account.limits?.unavailable?.reason === "unsupported") return null;
   const wanted = preferences.windows[account.id];
-  if (wanted) return account.limits?.windows.find((w) => `${w.kind}:${w.id}` === wanted) ?? null;
+  if (wanted) return windowsByKeys(account, wanted.split(","))[0] ?? null;
   return (
+    (account.driver === "antigravity"
+      ? account.limits?.windows.find((w) => windowKey(w) === "weekly:gemini-weekly")
+      : undefined) ??
     account.limits?.windows.find((w) => w.primary === true) ??
     account.limits?.windows.find((w) => w.kind === "weekly") ??
     account.limits?.windows[0] ??

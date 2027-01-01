@@ -8,6 +8,7 @@ import * as NodeUtil from "node:util";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
+import { setPocketPanel, watchPocketDirectory } from "./PocketMachines.ts";
 
 let backend: { baseDir: string; port: number } | undefined;
 export function configurePocketBackend(baseDir: string, port: number) {
@@ -79,7 +80,10 @@ const launch = async (auto: boolean) => {
   const runtime = await resolvePocketRuntime();
   const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(
     runtime.command,
-    [NodePath.join(root, "bridge", "launch-panel.mjs"), ...(auto ? ["--auto"] : [])],
+    [
+      NodePath.join(root, "bridge", "launch-panel.mjs"),
+      ...(auto ? ["--auto", "--return-panel"] : []),
+    ],
     {
       cwd: root,
       env: {
@@ -87,15 +91,17 @@ const launch = async (auto: boolean) => {
         T3CODE_HOME: backend.baseDir,
         TIANSHU_POCKET_PORT: String(backend.port),
       },
-      timeout: 15000,
+      timeout: auto ? 25000 : 15000,
       encoding: "utf8",
       maxBuffer: 4096,
     },
   );
+  setPocketPanel(stdout);
   return stdout;
 };
 
 export function autoStartPocket() {
+  if (backend) watchPocketDirectory(backend.baseDir);
   void launch(true).catch(() => {});
 }
 

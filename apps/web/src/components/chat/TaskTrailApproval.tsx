@@ -1,11 +1,11 @@
-import { useMessages } from "gt-react";
+import { useInteractionCopy } from "../../i18n/useInteractionCopy";
 import { useUiText } from "~/i18n/useUiText";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ShieldCheckIcon, FilePenIcon, TerminalIcon } from "lucide-react";
 import type { ProviderApprovalDecision, RuntimeRequestId } from "@t3tools/contracts";
 import type { PendingApproval } from "../../session-logic";
 import { approvalPresentation, approvalResultLabel } from "../../approvalPresentation";
-import { approvalOptionLabel } from "../../i18n/approval";
+import { useMessages } from "gt-react";
 import { fullAccessOverrideExplanation } from "@t3tools/client-runtime/state/thread-requests";
 import { animateWorkbenchOnce } from "../../lib/workbenchMotion";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -50,8 +50,9 @@ function ApprovalCard({
   approval: PendingApproval;
   input: TrailApprovalInput;
 }) {
-  const uiText = useUiText();
+  const copy = useInteractionCopy();
   const m = useMessages();
+  const uiText = useUiText();
   const ref = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
@@ -179,7 +180,7 @@ function ApprovalCard({
       {approval.reason ? (
         <p>
           {uiText("Why:")}
-          {approval.reason}
+          {copy.reason(approval.reason)}
         </p>
       ) : null}
       {info.detail ? (
@@ -211,7 +212,7 @@ function ApprovalCard({
         </p>
       ) : null}
       {held ? <p role="status">{uiText("Finish typing to respond to this request.")}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <p role="alert">{copy.error(error)}</p> : null}
       <div className="trail-approval-actions">
         {options.map((option) => (
           <button
@@ -219,13 +220,11 @@ function ApprovalCard({
             type="button"
             data-decision={option.decision}
             disabled={disabled}
-            aria-description={option.warning}
+            aria-description={option.warning && copy.warning(option.warning)}
             onClick={() => void respond(option.decision)}
           >
-            {options === DEFAULT_APPROVAL_OPTIONS
-              ? m(option.label)
-              : approvalOptionLabel(option.label)}
-            {option.warning ? <small>{uiText(option.warning)}</small> : null}
+            {options === DEFAULT_APPROVAL_OPTIONS ? m(option.label) : copy.approval(option)}
+            {option.warning ? <small>{copy.warning(option.warning)}</small> : null}
           </button>
         ))}
       </div>

@@ -1,3 +1,12 @@
+import { PocketDraftControls, canUsePocketAgent, pocketAgents } from "./pocket/PocketDraftControls";
+import { OperationTargetPicker } from "./operation/OperationTargetPicker";
+import {
+  chatOperationError,
+  readChatOperationTarget,
+  setChatOperationTarget,
+  useChatOperationTarget,
+} from "./chat/chatOperationTarget";
+import { DraftMachinePicker } from "./chat/DraftMachinePicker";
 import { uiText } from "~/i18n";
 import { SendFeedback } from "./chat/SendFeedback";
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
@@ -494,9 +503,13 @@ export default function ChatView(props: ChatViewProps) {
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
+  const pocketDraftId = useLocation({ select: (location) => location.state.pocketDraftId });
+  const pocketDraft = !embedded && draftId !== null && pocketDraftId === draftId;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
   const routeThreadKey = scopedThreadKey(routeThreadRef);
+  const operationTargetId = useChatOperationTarget(routeThreadKey);
+  const operationTargets = useEnvironment(environmentId)?.serverConfig?.operationTargets ?? [];
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
   useLayoutEffect(() => {
@@ -1310,7 +1323,8 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectIsScratch && draftId !== null,
   );
   const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;
-  const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
+  const canAutoBalanceEnvironments =
+    !pocketDraft && hasMultipleEnvironments && !activeProjectIsScratch && !operationTargetId;
   const activeEnvironmentOption =
     logicalProjectEnvironments.find(
       (environment) => environment.environmentId === activeThread?.environmentId,
@@ -1447,6 +1461,23 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const pocketOptions = pocketDraft ? pocketAgents(providerInstanceEntries) : [];
+  const pocketAgentId =
+    pocketDraft && composerModelSelectionExplicit
+      ? composerActiveProvider
+      : activeProviderInstanceId;
+  const pocketSendBlock = !pocketDraft
+    ? null
+    : primaryEnvironment?.environmentId !== environmentId ||
+        !activeProject ||
+        activeProject.archivedAt != null
+      ? uiText("The computer or project is unavailable. Choose again.")
+      : !pocketOptions.some(
+            (agent) =>
+              agent.instanceId === pocketAgentId && agent.instanceId === activeProviderInstanceId,
+          )
+        ? uiText("Choose an available agent for this project.")
+        : null;
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -1975,6 +2006,7 @@ export default function ChatView(props: ChatViewProps) {
     isEnvironmentChanging,
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,
+    canChangeWorkspace,
   } = useDraftEnvironmentRouting({
     draftId,
     draftThread,
@@ -2040,6 +2072,9 @@ export default function ChatView(props: ChatViewProps) {
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
   const sendAppMessage = async (text: string) => {
+    if (operationTargetId || readChatOperationTarget(routeThreadKey)) {
+      throw new Error(chatOperationError("unsupported"));
+    }
     if (!isServerThread || activeThreadId === null) {
       throw new Error(gt("Messages from apps need a started thread."));
     }
@@ -3121,6 +3156,8 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, sendFeedback, captureDetachedSend } = useComposerSend({
     environmentId,
+    operationTargetId,
+    automaticEnvironment,
     routeThreadKey,
     currentRouteThreadKeyRef,
     draftId,
@@ -3138,7 +3175,23 @@ export default function ChatView(props: ChatViewProps) {
     phase,
     runtimeMode,
     interactionMode,
-    beforeSend: orchestrationBeforeSend,
+    beforeSend: pocketDraft
+      ? async () => {
+          if (
+            pocketSendBlock ||
+            !activeProject ||
+            !pocketAgentId ||
+            !canUsePocketAgent(activeProject, pocketAgentId)
+          ) {
+            toastManager.add({
+              type: "warning",
+              title: pocketSendBlock ?? uiText("The computer or agent changed. Choose again."),
+            });
+            return false;
+          }
+          return orchestrationBeforeSend();
+        }
+      : orchestrationBeforeSend,
     sendEnvMode,
     worktreeRepositories,
     startFromOrigin,
@@ -3251,10 +3304,19 @@ export default function ChatView(props: ChatViewProps) {
     return accepted;
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
-  const onComposerResumeStable = useStableCallback(onResume);
+  const onComposerResumeStable = useStableCallback(async () => {
+    if (operationTargetId || readChatOperationTarget(routeThreadKey)) {
+      toastManager.add({ type: "warning", title: chatOperationError("unsupported") });
+      return false;
+    }
+    return onResume();
+  });
   const onInboxContinue = useStableCallback(async () => {
     if (currentRouteThreadKeyRef.current !== routeThreadKey)
       throw new Error(uiText("Return to the original conversation to continue."));
+    if (operationTargetId || readChatOperationTarget(routeThreadKey)) {
+      throw new Error(chatOperationError("unsupported"));
+    }
     if (canResume) {
       if (!(await onResume()))
         throw new Error(uiText("The task hasn’t resumed. Check the conversation and try again."));
@@ -3562,36 +3624,92 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommand: runSideChatShellCommandStable,
   };
 
+  const operationControl =
+    composerMounted && (operationTargets.length > 0 || operationTargetId) ? (
+      <OperationTargetPicker
+        key={routeThreadKey}
+        targets={operationTargets}
+        value={operationTargetId}
+        disabled={
+          !canOperateThread ||
+          isEnvironmentChanging ||
+          isSendBusy ||
+          isResuming ||
+          queuedRunEdit.isSaving
+        }
+        onChange={(id) => {
+          if (sendInFlightRef.current || currentRouteThreadKeyRef.current !== routeThreadKey)
+            return;
+          if (id && automaticEnvironment) {
+            toastManager.add({ type: "warning", title: chatOperationError("automatic") });
+            return;
+          }
+          if (id && (multipleModelSelections !== null || queuedRunEdit.isEditing)) {
+            toastManager.add({ type: "warning", title: chatOperationError("unsupported") });
+            return;
+          }
+          if (!setChatOperationTarget(routeThreadKey, id)) {
+            toastManager.add({ type: "error", title: chatOperationError("storage") });
+          }
+        }}
+      />
+    ) : null;
   // V10 home: the draft's folder and machine sit under the composer as light chips;
   // threads keep them in the footer.
   const draftWorkspaceNotice =
-    draftId && activeProject ? (
+    !pocketDraft && draftId && activeProject ? (
       <DraftWorkspaceNotice
         draftId={draftId}
         project={activeProject}
         workspacePath={activeWorkspaceRoot ?? activeProject.workspaceRoot}
-        canChange={() => !envLocked && !sendInFlightRef.current}
+        canChange={() => !isEnvironmentChanging && canChangeWorkspace()}
         environmentControl={
-          <BranchToolbarEnvironmentSelector
-            compactLabel={
-              environmentId === primaryEnvironment?.environmentId
-                ? uiText("Local machine")
-                : undefined
-            }
-            envLocked={envLocked}
-            environmentId={environmentId}
-            availableEnvironments={logicalProjectEnvironments}
-            {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
-            autoEnvironmentLabel={autoEnvironmentLabel}
-            onAutoEnvironment={
-              !envLocked && canAutoBalanceEnvironments && loadBalancingSettings.loadBalancingEnabled
-                ? onAutoEnvironmentStable
-                : undefined
-            }
-          />
+          <>
+            {environments.length > 1 && !envLocked && !draftThread?.promotedTo ? (
+              <DraftMachinePicker
+                current={environmentId}
+                matching={logicalProjectEnvironments}
+                automaticLabel={autoEnvironmentLabel}
+                busy={isEnvironmentChanging}
+                onChoose={onEnvironmentChangeStable}
+                onAuto={
+                  canAutoBalanceEnvironments && loadBalancingSettings.loadBalancingEnabled
+                    ? onAutoEnvironmentStable
+                    : undefined
+                }
+              />
+            ) : (
+              <BranchToolbarEnvironmentSelector
+                compactLabel={
+                  environmentId === primaryEnvironment?.environmentId
+                    ? uiText("Local machine")
+                    : undefined
+                }
+                envLocked={envLocked}
+                environmentId={environmentId}
+                availableEnvironments={logicalProjectEnvironments}
+                {...(canChangeEnvironment
+                  ? { onEnvironmentChange: onEnvironmentChangeStable }
+                  : {})}
+                autoEnvironmentLabel={autoEnvironmentLabel}
+                onAutoEnvironment={
+                  !envLocked &&
+                  canAutoBalanceEnvironments &&
+                  loadBalancingSettings.loadBalancingEnabled
+                    ? onAutoEnvironmentStable
+                    : undefined
+                }
+              />
+            )}
+            {isDraftHeroState ? operationControl : null}
+          </>
         }
       />
     ) : null;
+  const operationBelowComposer = !(isDraftHeroState && draftWorkspaceNotice)
+    ? operationControl
+    : null;
+  const branchRowVisible = showComposerContextStrip && !isDraftHeroState && activeProject !== null;
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
   }
@@ -4043,11 +4161,32 @@ export default function ChatView(props: ChatViewProps) {
                             : undefined
                         }
                       >
-                        <DraftHeroHeadline
-                          draftId={draftId}
-                          activeProjectRef={activeProjectRef}
-                          activeProjectTitle={activeProject?.title ?? null}
-                        />
+                        {pocketDraft ? (
+                          <PocketDraftControls
+                            draftId={draftId}
+                            environmentId={environmentId}
+                            project={activeProject}
+                            agents={pocketOptions}
+                            selected={pocketAgentId}
+                            disabled={
+                              !canOperateThread ||
+                              isSendBusy ||
+                              isEnvironmentChanging ||
+                              isResuming ||
+                              !!multipleModelSelections?.length
+                            }
+                            canChange={canChangeWorkspace}
+                            onAgent={(id, model) =>
+                              onProviderModelSelectStable(id, model, { focusComposer: false })
+                            }
+                          />
+                        ) : (
+                          <DraftHeroHeadline
+                            draftId={draftId}
+                            activeProjectRef={activeProjectRef}
+                            activeProjectTitle={activeProject?.title ?? null}
+                          />
+                        )}
                       </div>
                     </div>
                   ) : null}
@@ -4074,7 +4213,9 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
 
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell
+                        contextRow={showComposerContextStrip || Boolean(operationBelowComposer)}
+                      >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -4106,6 +4247,7 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                sdkOnly={pocketDraft}
                                 floatingPlan={taskTrail}
                                 scrollToEnd={
                                   !isDraftHeroState ? (
@@ -4194,7 +4336,8 @@ export default function ChatView(props: ChatViewProps) {
                                 canResume={canResume}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
-                                  !canOperateThread
+                                  pocketSendBlock ??
+                                  (!canOperateThread
                                     ? gt("This connection cannot change threads.")
                                     : isEnvironmentChanging
                                       ? gt("Preparing machine")
@@ -4206,7 +4349,7 @@ export default function ChatView(props: ChatViewProps) {
                                             ? gt("Messages loading")
                                             : worktreeSetupBlocksSend
                                               ? gt("Preparing worktree")
-                                              : projectCloneSendBlockReason
+                                              : projectCloneSendBlockReason)
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 bannerItems={
@@ -4327,11 +4470,31 @@ export default function ChatView(props: ChatViewProps) {
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
-                            {showComposerContextStrip && !isDraftHeroState && (
+                            {operationBelowComposer && !branchRowVisible ? (
+                              <ComposerSurface.ContextStrip className="pointer-events-auto flex-wrap gap-1 text-xs">
+                                {!pocketDraft && !draftWorkspaceNotice && activeEnvironment ? (
+                                  <BranchToolbarEnvironmentSelector
+                                    compactLabel={activeEnvironment.label}
+                                    envLocked
+                                    environmentId={environmentId}
+                                    availableEnvironments={logicalProjectEnvironments}
+                                  />
+                                ) : null}
+                                {operationBelowComposer}
+                              </ComposerSurface.ContextStrip>
+                            ) : null}
+                            {branchRowVisible && (
                               <div className="pointer-events-auto">
                                 <BranchToolbar
                                   forceNewWorktree={multipleModelSelections !== null}
                                   ref={branchToolbarRef}
+                                  trailing={
+                                    operationBelowComposer ? (
+                                      <div className="flex min-w-0 max-w-[50%] shrink-0 items-center">
+                                        {operationBelowComposer}
+                                      </div>
+                                    ) : null
+                                  }
                                   environmentId={activeThread.environmentId}
                                   threadId={activeThread.id}
                                   projectId={activeThread.projectId}

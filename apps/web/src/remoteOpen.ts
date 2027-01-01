@@ -1,3 +1,4 @@
+import { isPhoneClient } from "./fileOpenPreference";
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
@@ -57,6 +58,7 @@ export function resolveRemoteOpenState(input: {
   readonly isDesktopRenderer: boolean;
   readonly hostEnvironmentId: string | null;
 }): RemoteOpenState {
+  if (isPhoneClient()) return REMOTE_UNAVAILABLE;
   const { target } = input;
   if (target === null || target.environmentId === input.hostEnvironmentId) {
     return LOCAL_EXEC;

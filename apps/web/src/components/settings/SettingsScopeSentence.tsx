@@ -28,6 +28,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { SettingsMachinePicker } from "./SettingsMachinePicker";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
@@ -86,7 +87,7 @@ export function SettingsScopeSentence() {
   const environment = <EnvironmentScopeMenu {...props} />;
   const checkout = <CheckoutScopeMenu {...props} />;
   const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
-  return (
+  const sentence = (
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
       {onEnvironment && hasCheckouts ? (
         <T context="settings scope sentence; each variable is a menu">
@@ -142,6 +143,19 @@ export function SettingsScopeSentence() {
         </T>
       )}
     </p>
+  );
+  if (pathname !== "/settings/providers" && pathname !== "/settings/labs") return sentence;
+  return (
+    <div className="space-y-3">
+      <SettingsMachinePicker
+        page={pathname === "/settings/providers" ? "providers" : "labs"}
+        value={scope.search}
+        environments={environments}
+        group={group}
+        onChange={scope.selectScope}
+      />
+      {sentence}
+    </div>
   );
 }
 

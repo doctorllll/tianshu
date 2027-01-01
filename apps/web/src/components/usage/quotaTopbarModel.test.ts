@@ -15,6 +15,8 @@ import {
   quotaShownIds,
   quotaState,
   quotaWindow,
+  quotaWindowPairs,
+  quotaWindows,
   withQuotaIcons,
 } from "./quotaTopbarModel";
 
@@ -148,6 +150,49 @@ describe("quota topbar data", () => {
       ["fastctx", "Claude · machine"],
       ["Antigravity", "Google AI Pro"],
     ]);
+  });
+  it("shows Antigravity's Gemini 5-hour and weekly windows by default, and lets you pick others", () => {
+    const window = (id: string, kind: "session" | "weekly", usedPercent: number) => ({
+      id,
+      kind,
+      label: id,
+      usedPercent,
+    });
+    const agy = quotaAccounts(
+      present([
+        provider({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          driver: ProviderDriverKind.make("antigravity"),
+          usageLimits: {
+            checkedAt: new Date(now).toISOString(),
+            // The order Google returns them in: the shared Claude & GPT bucket comes first.
+            windows: [
+              window("3p-5h", "session", 0),
+              window("gemini-5h", "session", 11),
+              window("3p-weekly", "weekly", 0),
+              window("gemini-weekly", "weekly", 8),
+            ],
+          },
+        }),
+      ]),
+    )[0]!;
+    const ids = (preferences = DEFAULT_QUOTA_PREFERENCES) =>
+      quotaWindows(agy, preferences).map((w) => w.id);
+    expect(ids()).toEqual(["gemini-5h", "gemini-weekly"]);
+    expect(quotaWindow(agy, DEFAULT_QUOTA_PREFERENCES)?.id).toBe("gemini-weekly");
+    // One window, or the Claude & GPT pair, chosen by hand.
+    const choose = (key: string) => ({ ...DEFAULT_QUOTA_PREFERENCES, windows: { [agy.id]: key } });
+    expect(ids(choose("weekly:3p-weekly"))).toEqual(["3p-weekly"]);
+    expect(ids(choose("session:3p-5h,weekly:3p-weekly"))).toEqual(["3p-5h", "3p-weekly"]);
+    expect(ids(choose("weekly:removed"))).toEqual([]);
+    expect(quotaWindowPairs(agy).map((pair) => pair.map((w) => w.id))).toEqual([
+      ["gemini-5h", "gemini-weekly"],
+      ["3p-5h", "3p-weekly"],
+    ]);
+    // Other agents still show one window and offer no pairs.
+    const codex = quotaAccounts(present([provider()]))[0]!;
+    expect(quotaWindows(codex, DEFAULT_QUOTA_PREFERENCES)).toHaveLength(1);
+    expect(quotaWindowPairs(codex)).toEqual([]);
   });
   it("preserves selected windows and never silently substitutes a missing window", () => {
     const a = quotaAccounts(present([provider()]))[0]!;

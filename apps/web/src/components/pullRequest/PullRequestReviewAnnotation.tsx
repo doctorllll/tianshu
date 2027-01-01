@@ -333,7 +333,7 @@ export function ReviewThreadCard({
             count: commentCount,
           })}
         </button>
-        {thread.isOutdated ? <span>outdated</span> : null}
+        {thread.isOutdated ? <span>{gt("outdated")}</span> : null}
         {onFix ? (
           <Button
             size="compact"

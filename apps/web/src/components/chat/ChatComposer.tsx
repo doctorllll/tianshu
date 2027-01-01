@@ -2,6 +2,7 @@ import { m } from "~/i18n/messages";
 import { resumeRequestHidden } from "../../resumeCard";
 import { useUiText } from "~/i18n/useUiText";
 import { DraftPersistenceNotice } from "./DraftPersistenceNotice";
+import { attachPocketEditor } from "../pocket/pocketDraftTransfer";
 import { InboxStrip } from "./InboxStrip";
 import { useResumeCardStore } from "../../resumeCardStore";
 import { inboxStripCopy, inboxStripState } from "../../inboxStrip";
@@ -410,6 +411,7 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  sdkOnly?: boolean;
   /** Floating plan capsule, hung above the composer and its notices. */
   floatingPlan?: ReactNode;
   /** Circular scroll-to-end button sharing the float-anchor coordinate frame with floatingPlan. */
@@ -568,10 +570,15 @@ const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const editor = <ProviderComposer {...props} />;
   return trialChat &&
+    !props.sdkOnly &&
     props.routeKind === "draft" &&
     props.draftId &&
     !props.multipleModelSelections ? (
-    <NativeDraft id={props.draftId} key={props.draftId}>
+    <NativeDraft
+      id={props.draftId}
+      key={props.draftId}
+      threadKey={scopedThreadKey(props.routeThreadRef)}
+    >
       {editor}
     </NativeDraft>
   ) : (
@@ -3161,6 +3168,29 @@ const ProviderComposer = memo(function ProviderComposer(props: ChatComposerProps
   // The editor is memoized; fresh closures here re-render it on every parent
   // render, which during a stream is every delta.
   const onComposerPasteStable = useStableCallback(onComposerPaste);
+  const pocketInputBusy = useStableCallback(
+    () =>
+      !canOperateThread ||
+      isSendBusy ||
+      isEditingQueuedMessage ||
+      !!activePendingProgress ||
+      !!activePendingApproval ||
+      speechInput.freezesEditor ||
+      projectSelectionRequired ||
+      countPreparingComposerImages(attachmentTargetKey) > 0 ||
+      pendingDraftWork.has(attachmentTargetKey) ||
+      !!composerFormRef.current?.querySelector('[data-testid="composer-editor"]')?.textContent,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give this pending native input only its own mounted SDK editor
+  useLayoutEffect(() => {
+    if (!props.sdkOnly || !draftId || composerDraftTarget !== draftId) return;
+    return attachPocketEditor({
+      draftId,
+      editor: composerEditorRef,
+      prompt: promptRef,
+      busy: pocketInputBusy,
+    });
+  }, [props.sdkOnly, draftId, composerDraftTarget, pocketInputBusy, promptRef]);
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
   ): boolean =>
@@ -3491,8 +3521,12 @@ const ProviderComposer = memo(function ProviderComposer(props: ChatComposerProps
         }
         flushSync(() => setIsComposerFocused(true));
         const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
+        const controls =
+          command === "composer.host"
+            ? (shell?.closest('[data-chat-composer-stack="true"]') ?? shell)
+            : shell;
         const trigger = Array.from(
-          shell?.querySelectorAll<HTMLButtonElement>(
+          controls?.querySelectorAll<HTMLButtonElement>(
             `button[data-composer-shortcut~="${command}"]:not(:disabled)`,
           ) ?? [],
         ).find(

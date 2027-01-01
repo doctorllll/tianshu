@@ -1078,15 +1078,26 @@ describe("ChatMarkdown editor deep links", () => {
   const hrefs = (container: HTMLElement) =>
     [...container.querySelectorAll("a")].map((link) => link.getAttribute("href"));
 
-  it("keeps local editor file links", async () => {
+  it("intercepts editor file links for local preview", async () => {
     setup();
+    const threadRef = {
+      environmentId: EnvironmentId.make("workspace"),
+      threadId: ThreadId.make("thread"),
+    };
+    const onOpenFileInPanel = vi.fn();
     await using screen = await renderText(
       "[file.md line 3](cursor://file/Users/me/repo/file.md:3) and [same](vscode://file/Users/me/repo/file.md:3:7)",
+      { threadRef, cwd: "/Users/me/repo", onOpenFileInPanel },
     );
     expect(hrefs(screen.container)).toEqual([
-      "cursor://file/Users/me/repo/file.md:3",
-      "vscode://file/Users/me/repo/file.md:3:7",
+      "/Users/me/repo/file.md:3",
+      "/Users/me/repo/file.md:3:7",
     ]);
+    for (const anchor of screen.container.querySelectorAll("a")) {
+      await act(async () => anchor.click());
+    }
+    expect(onOpenFileInPanel).toHaveBeenCalledTimes(2);
+    expect(onOpenFileInPanel).toHaveBeenCalledWith("file.md", 3);
   });
 
   it("still drops other editor links and unknown schemes", async () => {

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useUiText } from "~/i18n/useUiText";
 
 import { useLegendListRef } from "~/hooks/useLegendListRef";
@@ -261,6 +262,8 @@ function ModelPickerProviderNotices({
   onOpenProviderSetup: ((instanceId: ProviderInstanceId) => void) | undefined;
 }) {
   const navigate = useNavigate();
+  const gt = useGT();
+  const uiText = useUiText();
   return (
     <>
       {setupEntries.length > 0 ? (
@@ -277,7 +280,9 @@ function ModelPickerProviderNotices({
                   onOpenProviderSetup?.(entry.instanceId);
                 }}
               >
-                {setupEntries.length > 1 ? `Set up ${entry.displayName}` : "Open provider setup"}
+                {setupEntries.length > 1
+                  ? gt("Set up {provider}", { provider: entry.displayName })
+                  : uiText("Open provider setup")}
               </InlineButton>
             </div>
           ))}
@@ -300,7 +305,7 @@ function ModelPickerProviderNotices({
                   void navigate({ to: "/settings/providers" });
                 }}
               >
-                Provider settings
+                {uiText("Provider settings")}
               </InlineButton>
             </>
           ) : null}
@@ -423,6 +428,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   listFooter?: ReactNode;
 }) {
   const uiText = useUiText();
+  const gt = useGT();
   const {
     searchInputRef,
     keybindings: providedKeybindings,
@@ -896,9 +902,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       handleSelectInstance(next);
       announce(
         next === "favorites"
-          ? "Frequent"
+          ? uiText("Frequent")
           : next === "all"
-            ? "All"
+            ? uiText("All")
             : (entryByInstanceId.get(next)?.displayName ?? next),
         "model-picker",
       );
@@ -924,7 +930,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const name = flatModels.find(
       (item) => item.slug === selectedSlug && item.instanceId === model.instanceId,
     )?.name;
-    announce(`Model: ${name ?? selectedSlug}`, "model-picker");
+    announce(gt("Model: {model}", { model: name ?? selectedSlug }), "model-picker");
   };
 
   const toggleShortcutHint = shortcutLabelForCommand(keybindings, "modelPicker.toggle") || "⌘/";
@@ -1090,7 +1096,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   ? {
                       disabledInstanceIds: lockedDisabledInstanceIds,
                       getDisabledInstanceTooltip: (entry: ProviderInstanceEntry) =>
-                        `${entry.displayName} is unavailable in this thread. Start a new thread to switch providers.`,
+                        gt(
+                          "{provider} is unavailable in this thread. Start a new thread to switch providers.",
+                          { provider: entry.displayName },
+                        ),
                     }
                   : {})}
               />

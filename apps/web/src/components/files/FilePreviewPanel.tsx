@@ -1,3 +1,9 @@
+import { uiText } from "~/i18n";
+import { OfficeFallback } from "./officeFallback";
+import { ExternalLinkIcon, FolderOpenIcon } from "lucide-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useFileContextMenu } from "~/fileContextMenu";
+import { isPhoneClient, canOpenWithSystem, takeOfficeFallback } from "~/fileOpenPreference";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -146,6 +152,7 @@ import {
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
+  previewOnly?: boolean;
   environmentId: EnvironmentId;
   cwd: string;
   projectName: string;
@@ -173,8 +180,8 @@ const MermaidFilePreview = lazy(() =>
 );
 
 const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
-const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
-const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
+const RENDER_MARKDOWN_STORAGE_KEY = "tianshu.renderMarkdown.v2";
+const RENDER_BROWSER_FILE_STORAGE_KEY = "tianshu.renderBrowserFile.v2";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
 type FilePostRender = <LAnnotation>(
   fileContainer: HTMLElement,
@@ -1272,6 +1279,7 @@ export default function FilePreviewPanel({
   cwd,
   projectName,
   projectId,
+  previewOnly = false,
   relativePath: requestedPath,
   attachment,
   threadRef,
@@ -1326,7 +1334,10 @@ export default function FilePreviewPanel({
     attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
-  const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
+  const canWriteFiles =
+    useEnvironmentScope(environmentId, AuthFilesystemWriteScope) && !previewOnly;
+  const canUseHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const fileMenu = useFileContextMenu(environmentId);
   const file = useProjectFileQuery(
     environmentId,
     cwd,
@@ -1364,7 +1375,7 @@ export default function FilePreviewPanel({
   });
   const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
     RENDER_MARKDOWN_STORAGE_KEY,
-    false,
+    true,
     Schema.Boolean,
   );
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
@@ -1520,6 +1531,16 @@ export default function FilePreviewPanel({
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
+  const hostPath =
+    absolutePath &&
+    !attachment &&
+    !isPhoneClient() &&
+    canUseHost &&
+    remoteOpenState.mode === "local-exec" &&
+    (environmentId === primaryEnvironmentId || environmentId === hostEnvironmentId) &&
+    fileMenu.capabilities.canOpenDefault
+      ? absolutePath
+      : null;
   const onFilePostRender = useFileLineReveal(relativePath, revealLine, revealRequestId);
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
@@ -1625,10 +1646,31 @@ export default function FilePreviewPanel({
               />
             </div>
           </ScrollArea>
-          {absolutePath &&
-          (environmentId === primaryEnvironmentId ||
-            environmentId === hostEnvironmentId ||
-            remoteOpenState.mode !== "local-exec") ? (
+          {hostPath ? (
+            <>
+              {(isFolder || canOpenWithSystem(hostPath)) && (
+                <FileSurfaceAction
+                  label={
+                    isFolder ? uiText("Open folder") : uiText("Open with the system default app")
+                  }
+                  onPress={() => void fileMenu.activateHostFile("open", hostPath)}
+                >
+                  <ExternalLinkIcon className="size-3.5" />
+                </FileSurfaceAction>
+              )}
+              {!isFolder && fileMenu.capabilities.revealLabel && (
+                <FileSurfaceAction
+                  label={fileMenu.capabilities.revealLabel}
+                  onPress={() => void fileMenu.activateHostFile("reveal-in-folder", hostPath)}
+                >
+                  <FolderOpenIcon className="size-3.5" />
+                </FileSurfaceAction>
+              )}
+            </>
+          ) : absolutePath &&
+            !attachment &&
+            !isPhoneClient() &&
+            remoteOpenState.mode === "remote-links" ? (
             <OpenInPicker
               environmentId={environmentId}
               keybindings={keybindings}
@@ -1699,7 +1741,12 @@ export default function FilePreviewPanel({
           ) : null}
         </div>
       ) : null}
-      {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
+      {!previewOnly &&
+      relativePath &&
+      !attachment &&
+      !isHostFile &&
+      !canWriteFiles &&
+      !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
         </div>
@@ -1812,18 +1859,32 @@ export default function FilePreviewPanel({
           ) : relativePath &&
             absolutePath &&
             (isDocument || file.readError?.failure === "binary_file") ? (
-            <WorkspaceDocumentPreview
-              key={`${environmentId}:${absolutePath}`}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              draft={draft}
-              document={isDocument}
-              absolutePath={absolutePath}
-              workspaceRoot={cwd}
-              name={relativePath.split(/[\\/]/).at(-1) || relativePath}
-              workspaceMutationId={workspaceMutationId}
-              refreshRevision={fileRefreshRevision}
-            />
+            <OfficeFallback
+              value={
+                hostPath && !draft
+                  ? () => {
+                      if (
+                        document.visibilityState === "visible" &&
+                        takeOfficeFallback(threadRef, hostPath)
+                      )
+                        void fileMenu.activateHostFile("open", hostPath);
+                    }
+                  : null
+              }
+            >
+              <WorkspaceDocumentPreview
+                key={`${environmentId}:${absolutePath}`}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                draft={draft}
+                document={isDocument}
+                absolutePath={absolutePath}
+                workspaceRoot={cwd}
+                name={relativePath.split(/[\\/]/).at(-1) || relativePath}
+                workspaceMutationId={workspaceMutationId}
+                refreshRevision={fileRefreshRevision}
+              />
+            </OfficeFallback>
           ) : relativePath && file.error && file.data === null ? (
             <div
               role="alert"
